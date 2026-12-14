@@ -1,0 +1,18 @@
+[package]
+name = "crisp-guard"
+description = "Privacy and safety monitor for the Crisp browser. Watches the browser from outside, using Windows' own records."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Deliberately no dependencies: every line of the safety monitor is in this repo.
+[dependencies]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "crisp-guard"
+path = "src/main.rs"

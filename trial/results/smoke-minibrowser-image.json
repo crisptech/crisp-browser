@@ -1,0 +1,296 @@
+{
+  "tool": "crisp-guard 0.1.0",
+  "unixTime": 1797144730,
+  "rootPid": 38492,
+  "rootName": "MiniBrowser.exe",
+  "score": 50,
+  "categories": [
+    {
+      "key": "sandbox",
+      "name": "Sandbox",
+      "points": 0,
+      "max": 30,
+      "measured": true,
+      "detail": "0 of 4 child processes are sandboxed (below Medium integrity or in an AppContainer)."
+    },
+    {
+      "key": "mitigations",
+      "name": "Exploit protections",
+      "points": 10,
+      "max": 20,
+      "measured": true,
+      "detail": "10 of 20 protections on (DEP, ASLR, Control Flow Guard, Arbitrary Code Guard across 5 processes)."
+    },
+    {
+      "key": "idle",
+      "name": "Self-initiated traffic",
+      "points": 0,
+      "max": 20,
+      "measured": false,
+      "detail": "Not measured: run an idle test."
+    },
+    {
+      "key": "google",
+      "name": "Google contact",
+      "points": 15,
+      "max": 15,
+      "measured": true,
+      "detail": "0 connection(s) to Google-owned servers."
+    },
+    {
+      "key": "memory",
+      "name": "Memory",
+      "points": 15,
+      "max": 15,
+      "measured": true,
+      "detail": "Using 208 MB of a 1000 MB cap."
+    }
+  ],
+  "ramCapMB": 1000,
+  "totalPrivateWorkingSetMB": 211.68,
+  "processes": [
+    {
+      "pid": 38492,
+      "ppid": 7840,
+      "name": "MiniBrowser.exe",
+      "ignored": false,
+      "privateWorkingSetMB": 9.38,
+      "workingSetMB": 38.38,
+      "privateCommitMB": 252.78,
+      "integrity": "Medium",
+      "integrityRid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "sandboxed": false,
+      "mitigations": {
+        "dep": true,
+        "aslr": true,
+        "cfg": false,
+        "noDynamicCode": false
+      },
+      "cpuMs": 1281
+    },
+    {
+      "pid": 14972,
+      "ppid": 38492,
+      "name": "SystemSettingsAdminFlows.exe",
+      "ignored": false,
+      "privateWorkingSetMB": 0,
+      "workingSetMB": 0,
+      "privateCommitMB": 3.39,
+      "integrity": "High",
+      "integrityRid": 12288,
+      "appContainer": false,
+      "restricted": false,
+      "sandboxed": false,
+      "mitigations": {
+        "dep": false,
+        "aslr": true,
+        "cfg": true,
+        "noDynamicCode": false
+      },
+      "cpuMs": 15
+    },
+    {
+      "pid": 30088,
+      "ppid": 38492,
+      "name": "WebKitGPUProcess.exe",
+      "ignored": false,
+      "privateWorkingSetMB": 6.93,
+      "workingSetMB": 28.13,
+      "privateCommitMB": 263.13,
+      "integrity": "Medium",
+      "integrityRid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "sandboxed": false,
+      "mitigations": {
+        "dep": true,
+        "aslr": true,
+        "cfg": false,
+        "noDynamicCode": false
+      },
+      "cpuMs": 1531
+    },
+    {
+      "pid": 46432,
+      "ppid": 38492,
+      "name": "WebKitNetworkProcess.exe",
+      "ignored": false,
+      "privateWorkingSetMB": 15.78,
+      "workingSetMB": 41.97,
+      "privateCommitMB": 250.82,
+      "integrity": "Medium",
+      "integrityRid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "sandboxed": false,
+      "mitigations": {
+        "dep": true,
+        "aslr": true,
+        "cfg": false,
+        "noDynamicCode": false
+      },
+      "cpuMs": 359
+    },
+    {
+      "pid": 34936,
+      "ppid": 38492,
+      "name": "WebKitWebProcess.exe",
+      "ignored": false,
+      "privateWorkingSetMB": 176.13,
+      "workingSetMB": 286.14,
+      "privateCommitMB": 481.12,
+      "integrity": "Medium",
+      "integrityRid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "sandboxed": false,
+      "mitigations": {
+        "dep": true,
+        "aslr": true,
+        "cfg": false,
+        "noDynamicCode": false
+      },
+      "cpuMs": 7093
+    },
+    {
+      "pid": 52640,
+      "ppid": 30088,
+      "name": "conhost.exe",
+      "ignored": true,
+      "privateWorkingSetMB": 1.12,
+      "workingSetMB": 9.74,
+      "privateCommitMB": 1.65,
+      "integrity": "Medium",
+      "integrityRid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "sandboxed": false,
+      "mitigations": {
+        "dep": true,
+        "aslr": true,
+        "cfg": true,
+        "noDynamicCode": false
+      },
+      "cpuMs": 15
+    },
+    {
+      "pid": 3632,
+      "ppid": 46432,
+      "name": "conhost.exe",
+      "ignored": true,
+      "privateWorkingSetMB": 1.14,
+      "workingSetMB": 9.76,
+      "privateCommitMB": 1.77,
+      "integrity": "Medium",
+      "integrityRid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "sandboxed": false,
+      "mitigations": {
+        "dep": true,
+        "aslr": true,
+        "cfg": true,
+        "noDynamicCode": false
+      },
+      "cpuMs": 46
+    },
+    {
+      "pid": 38632,
+      "ppid": 34936,
+      "name": "conhost.exe",
+      "ignored": true,
+      "privateWorkingSetMB": 1.21,
+      "workingSetMB": 9.8,
+      "privateCommitMB": 1.75,
+      "integrity": "Medium",
+      "integrityRid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "sandboxed": false,
+      "mitigations": {
+        "dep": true,
+        "aslr": true,
+        "cfg": true,
+        "noDynamicCode": false
+      },
+      "cpuMs": 31
+    }
+  ],
+  "connections": [
+    {
+      "process": "WebKitWebProcess.exe",
+      "pid": 34936,
+      "remote": "2620:0:861:ed1a::2:b",
+      "port": 443,
+      "state": "established",
+      "names": [],
+      "google": false,
+      "localNetwork": false
+    },
+    {
+      "process": "WebKitWebProcess.exe",
+      "pid": 34936,
+      "remote": "2620:0:861:ed1a::2:b",
+      "port": 443,
+      "state": "established",
+      "names": [],
+      "google": false,
+      "localNetwork": false
+    },
+    {
+      "process": "WebKitWebProcess.exe",
+      "pid": 34936,
+      "remote": "2620:0:861:ed1a::2:b",
+      "port": 443,
+      "state": "established",
+      "names": [],
+      "google": false,
+      "localNetwork": false
+    },
+    {
+      "process": "WebKitNetworkProcess.exe",
+      "pid": 46432,
+      "remote": "2620:0:861:ed1a::1",
+      "port": 443,
+      "state": "established",
+      "names": [],
+      "google": false,
+      "localNetwork": false
+    },
+    {
+      "process": "WebKitNetworkProcess.exe",
+      "pid": 46432,
+      "remote": "2620:0:861:ed1a::1",
+      "port": 443,
+      "state": "established",
+      "names": [],
+      "google": false,
+      "localNetwork": false
+    },
+    {
+      "process": "WebKitNetworkProcess.exe",
+      "pid": 46432,
+      "remote": "2620:0:861:ed1a::1",
+      "port": 443,
+      "state": "established",
+      "names": [],
+      "google": false,
+      "localNetwork": false
+    },
+    {
+      "process": "WebKitNetworkProcess.exe",
+      "pid": 46432,
+      "remote": "2620:0:861:ed1a::2:b",
+      "port": 443,
+      "state": "last-ack",
+      "names": [],
+      "google": false,
+      "localNetwork": false
+    }
+  ],
+  "udpPorts": [],
+  "idle": null,
+  "inspectMs": 9
+}

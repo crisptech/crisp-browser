@@ -1,0 +1,12 @@
+diff --git a/Source/WebKit/PlatformWin.cmake b/Source/WebKit/PlatformWin.cmake
+index 50fa29fca..94cdc64dc 100644
+--- a/Source/WebKit/PlatformWin.cmake
++++ b/Source/WebKit/PlatformWin.cmake
+@@ -37,6 +37,7 @@ list(APPEND WebKit_SOURCES
+     UIProcess/Automation/win/WebAutomationSessionWin.cpp
+ 
+     UIProcess/DefaultUndoController.cpp
++    UIProcess/API/glib/APIContentRuleListStoreGLib.cpp
+     UIProcess/LegacySessionStateCodingNone.cpp
+     UIProcess/WebGrammarDetail.cpp
+     UIProcess/WebMemoryPressureHandler.cpp

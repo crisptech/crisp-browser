@@ -1,0 +1,178 @@
+{
+  "summary": {
+    "engine": "brave",
+    "waitS": 20,
+    "sites": 11,
+    "connections": 104,
+    "hosts": 56,
+    "adHosts": 5,
+    "kB": 10657,
+    "ownConnections": 46,
+    "ownKB": 179
+  },
+  "results": [
+    {
+      "site": "wikipedia-article",
+      "connections": 2,
+      "hosts": 1,
+      "adHosts": 0,
+      "kB": 25,
+      "ownConnections": 4,
+      "ownKB": 17,
+      "adHostList": [],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "wikipedia-main",
+      "connections": 6,
+      "hosts": 2,
+      "adHosts": 0,
+      "kB": 70,
+      "ownConnections": 3,
+      "ownKB": 14,
+      "adHostList": [],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "bbc-news",
+      "connections": 19,
+      "hosts": 12,
+      "adHosts": 1,
+      "kB": 937,
+      "ownConnections": 4,
+      "ownKB": 17,
+      "adHostList": [
+        "a1.api.bbc.com"
+      ],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "npr-news",
+      "connections": 25,
+      "hosts": 16,
+      "adHosts": 0,
+      "kB": 5442,
+      "ownConnections": 4,
+      "ownKB": 17,
+      "adHostList": [],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "guardian",
+      "connections": 11,
+      "hosts": 4,
+      "adHosts": 1,
+      "kB": 236,
+      "ownConnections": 4,
+      "ownKB": 17,
+      "adHostList": [
+        "ophan.theguardian.com"
+      ],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "mdn-docs",
+      "connections": 5,
+      "hosts": 2,
+      "adHosts": 0,
+      "kB": 30,
+      "ownConnections": 5,
+      "ownKB": 15,
+      "adHostList": [],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "python-docs",
+      "connections": 3,
+      "hosts": 2,
+      "adHosts": 1,
+      "kB": 16,
+      "ownConnections": 5,
+      "ownKB": 17,
+      "adHostList": [
+        "analytics.python.org"
+      ],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "duckduckgo",
+      "connections": 7,
+      "hosts": 2,
+      "adHosts": 0,
+      "kB": 50,
+      "ownConnections": 4,
+      "ownKB": 17,
+      "adHostList": [],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "ebay-shopping",
+      "connections": 21,
+      "hosts": 12,
+      "adHosts": 2,
+      "kB": 3694,
+      "ownConnections": 4,
+      "ownKB": 17,
+      "adHostList": [
+        "sherlock-events-sampler.ebay.com",
+        "monitor.ebay.com"
+      ],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "hacker-news",
+      "connections": 2,
+      "hosts": 1,
+      "adHosts": 0,
+      "kB": 16,
+      "ownConnections": 5,
+      "ownKB": 17,
+      "adHostList": [],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    },
+    {
+      "site": "discourse-forum",
+      "connections": 3,
+      "hosts": 2,
+      "adHosts": 0,
+      "kB": 141,
+      "ownConnections": 4,
+      "ownKB": 14,
+      "adHostList": [],
+      "ownHosts": [
+        "variations.brave.com",
+        "go-updater.brave.com"
+      ]
+    }
+  ]
+}

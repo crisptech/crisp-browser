@@ -1,0 +1,36 @@
+{
+  "_about": "Human review of the final-run screenshots (results/contact-<engine>.png), 2026-12-13. Overrides the automated title/selector check where the screenshot shows the page did not really work. 'excluded' = blocked automated browsers on every engine including Brave, so it says nothing about the engine; it moves to the hand-test list.",
+  "excluded": {
+    "paypal-signin": "PayPal blocked or challenged every automated browser (Brave: 'You have been blocked'; WebKit and Servo: 'Confirm you're human' slider)."
+  },
+  "brave": {
+    "overrides": {},
+    "notes": {}
+  },
+  "webkit": {
+    "overrides": {
+      "ebay-shopping": { "pass": false, "why": "eBay served an error page ('Sorry, something went wrong'); Brave got the real page" }
+    },
+    "notes": {
+      "wikipedia-article": "screenshot timed out, but 21,827 characters of article text loaded (Brave: 21,834), so it rendered",
+      "codepen": "editor rendered; a Cloudflare 'verify you are human' widget sat at the bottom",
+      "youtube-watch": "page renders, player shows 'Your browser can't play this video' (no Media Source Extensions)",
+      "commons-webm": "VP9 WebM never loads (readyState 0) even though canPlayType claims support"
+    }
+  },
+  "servo": {
+    "overrides": {
+      "ebay-shopping": { "pass": false, "why": "eBay served an error page ('Sorry, something went wrong'); Brave got the real page" },
+      "discord-app": { "pass": false, "why": "page title loads but nothing renders (blank screen)" },
+      "proton-mail": { "pass": false, "why": "Proton shows its own 'Unsupported browser' page" },
+      "figma": { "pass": false, "why": "Figma shows 'Sorry, you've stumbled upon a temporary technical issue'" }
+    },
+    "notes": {
+      "npr-news": "froze the whole browser; every later page timed out until restart",
+      "guardian": "page load timed out after the NPR freeze; in an earlier run it matched by title but never produced a screenshot",
+      "discourse-forum": "only the plain no-JavaScript fallback rendered; readable, counted as a pass",
+      "youtube-watch": "page renders, player shows 'Your browser can't play this video' (no Media Source Extensions)",
+      "notion": "Notion shows 'Sorry, an error occurred on the page'"
+    }
+  }
+}

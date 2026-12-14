@@ -1,0 +1,15 @@
+diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
+index 3207b155f..36e103bde 100644
+--- a/Source/WebCore/PlatformWin.cmake
++++ b/Source/WebCore/PlatformWin.cmake
+@@ -8,6 +8,10 @@ include(platform/TextureMapper.cmake)
+ 
+ if (USE_CAIRO)
+     include(platform/Cairo.cmake)
++    # Windows always uses HarfBuzz (OptionsWin.cmake), but only Skia.cmake adds its headers.
++    list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES "${WEBCORE_DIR}/platform/graphics/harfbuzz")
++    list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS platform/graphics/harfbuzz/HbUniquePtr.h)
++    list(APPEND WebCore_LIBRARIES HarfBuzz::HarfBuzz HarfBuzz::ICU)
+ elseif (USE_SKIA)
+     include(platform/Skia.cmake)
+ endif ()

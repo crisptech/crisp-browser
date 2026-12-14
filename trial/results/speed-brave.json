@@ -1,0 +1,329 @@
+{
+  "engine": "brave",
+  "date": "2026-12-13T04:25:49.892Z",
+  "startup": {
+    "runs_ms": [
+      500,
+      330,
+      355
+    ],
+    "median_ms": 355,
+    "note": "Playwright/WebDriver connection overhead is included for every engine."
+  },
+  "page_load": {
+    "results": [
+      {
+        "url": "https://en.wikipedia.org/wiki/Web_browser",
+        "round": 1,
+        "phase": "cold",
+        "ms": 792,
+        "nav": {
+          "domContentLoadedEventEnd": 464.1999999284744,
+          "loadEventEnd": 702.1999999284744
+        },
+        "err": null
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Main_Page",
+        "round": 1,
+        "phase": "cold",
+        "ms": 344,
+        "nav": {
+          "domContentLoadedEventEnd": 227.5,
+          "loadEventEnd": 237.69999992847443
+        },
+        "err": null
+      },
+      {
+        "url": "https://www.bbc.com/news",
+        "round": 1,
+        "phase": "cold",
+        "ms": 3229,
+        "nav": {
+          "domContentLoadedEventEnd": 702.6000000238419,
+          "loadEventEnd": 3127.7000000476837
+        },
+        "err": null
+      },
+      {
+        "url": "https://developer.mozilla.org/en-US/docs/Web/HTML",
+        "round": 1,
+        "phase": "cold",
+        "ms": 733,
+        "nav": {
+          "domContentLoadedEventEnd": 605.1000000238419,
+          "loadEventEnd": 630.6000000238419
+        },
+        "err": null
+      },
+      {
+        "url": "https://docs.python.org/3/",
+        "round": 1,
+        "phase": "cold",
+        "ms": 376,
+        "nav": {
+          "domContentLoadedEventEnd": 314.60000002384186,
+          "loadEventEnd": 346.60000002384186
+        },
+        "err": null
+      },
+      {
+        "url": "https://news.ycombinator.com/",
+        "round": 1,
+        "phase": "cold",
+        "ms": 597,
+        "nav": {
+          "domContentLoadedEventEnd": 472.10000002384186,
+          "loadEventEnd": 544.2000000476837
+        },
+        "err": null
+      },
+      {
+        "url": "https://github.com/login",
+        "round": 1,
+        "phase": "cold",
+        "ms": 898,
+        "nav": {
+          "domContentLoadedEventEnd": 866.2999999523163,
+          "loadEventEnd": 870.2000000476837
+        },
+        "err": null
+      },
+      {
+        "url": "https://www.amazon.com/",
+        "round": 1,
+        "phase": "cold",
+        "ms": 543,
+        "nav": {
+          "domContentLoadedEventEnd": 516.1999999284744,
+          "loadEventEnd": 516.3999999761581
+        },
+        "err": null
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Web_browser",
+        "round": 2,
+        "phase": "warm",
+        "ms": 446,
+        "nav": {
+          "domContentLoadedEventEnd": 277.3000000715256,
+          "loadEventEnd": 348.7000000476837
+        },
+        "err": null
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Main_Page",
+        "round": 2,
+        "phase": "warm",
+        "ms": 314,
+        "nav": {
+          "domContentLoadedEventEnd": 188.39999997615814,
+          "loadEventEnd": 217.29999995231628
+        },
+        "err": null
+      },
+      {
+        "url": "https://www.bbc.com/news",
+        "round": 2,
+        "phase": "warm",
+        "ms": 1527,
+        "nav": {
+          "domContentLoadedEventEnd": 388,
+          "loadEventEnd": 1480.7000000476837
+        },
+        "err": null
+      },
+      {
+        "url": "https://developer.mozilla.org/en-US/docs/Web/HTML",
+        "round": 2,
+        "phase": "warm",
+        "ms": 212,
+        "nav": {
+          "domContentLoadedEventEnd": 144.89999997615814,
+          "loadEventEnd": 160.39999997615814
+        },
+        "err": null
+      },
+      {
+        "url": "https://docs.python.org/3/",
+        "round": 2,
+        "phase": "warm",
+        "ms": 131,
+        "nav": {
+          "domContentLoadedEventEnd": 92.80000007152557,
+          "loadEventEnd": 115.5
+        },
+        "err": null
+      },
+      {
+        "url": "https://news.ycombinator.com/",
+        "round": 2,
+        "phase": "warm",
+        "ms": 233,
+        "nav": {
+          "domContentLoadedEventEnd": 201.69999992847443,
+          "loadEventEnd": 202.79999995231628
+        },
+        "err": null
+      },
+      {
+        "url": "https://github.com/login",
+        "round": 2,
+        "phase": "warm",
+        "ms": 357,
+        "nav": {
+          "domContentLoadedEventEnd": 315.3000000715256,
+          "loadEventEnd": 326.39999997615814
+        },
+        "err": null
+      },
+      {
+        "url": "https://www.amazon.com/",
+        "round": 2,
+        "phase": "warm",
+        "ms": 155,
+        "nav": {
+          "domContentLoadedEventEnd": 138.09999990463257,
+          "loadEventEnd": 138.29999995231628
+        },
+        "err": null
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Web_browser",
+        "round": 3,
+        "phase": "warm",
+        "ms": 359,
+        "nav": {
+          "domContentLoadedEventEnd": 220.10000002384186,
+          "loadEventEnd": 253.10000002384186
+        },
+        "err": null
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Main_Page",
+        "round": 3,
+        "phase": "warm",
+        "ms": 336,
+        "nav": {
+          "domContentLoadedEventEnd": 136.79999995231628,
+          "loadEventEnd": 236.60000002384186
+        },
+        "err": null
+      },
+      {
+        "url": "https://www.bbc.com/news",
+        "round": 3,
+        "phase": "warm",
+        "ms": 1331,
+        "nav": {
+          "domContentLoadedEventEnd": 314.60000002384186,
+          "loadEventEnd": 1302.2000000476837
+        },
+        "err": null
+      },
+      {
+        "url": "https://developer.mozilla.org/en-US/docs/Web/HTML",
+        "round": 3,
+        "phase": "warm",
+        "ms": 217,
+        "nav": {
+          "domContentLoadedEventEnd": 168.09999990463257,
+          "loadEventEnd": 183.29999995231628
+        },
+        "err": null
+      },
+      {
+        "url": "https://docs.python.org/3/",
+        "round": 3,
+        "phase": "warm",
+        "ms": 134,
+        "nav": {
+          "domContentLoadedEventEnd": 94.79999995231628,
+          "loadEventEnd": 119.60000002384186
+        },
+        "err": null
+      },
+      {
+        "url": "https://news.ycombinator.com/",
+        "round": 3,
+        "phase": "warm",
+        "ms": 172,
+        "nav": {
+          "domContentLoadedEventEnd": 160.40000009536743,
+          "loadEventEnd": 161.20000004768372
+        },
+        "err": null
+      },
+      {
+        "url": "https://github.com/login",
+        "round": 3,
+        "phase": "warm",
+        "ms": 268,
+        "nav": {
+          "domContentLoadedEventEnd": 232.30000007152557,
+          "loadEventEnd": 236.20000004768372
+        },
+        "err": null
+      },
+      {
+        "url": "https://www.amazon.com/",
+        "round": 3,
+        "phase": "warm",
+        "ms": 139,
+        "nav": {
+          "domContentLoadedEventEnd": 123,
+          "loadEventEnd": 123.29999995231628
+        },
+        "err": null
+      }
+    ],
+    "per_url": {
+      "https://en.wikipedia.org/wiki/Web_browser": {
+        "cold_ms": 792,
+        "warm_median_ms": 403
+      },
+      "https://en.wikipedia.org/wiki/Main_Page": {
+        "cold_ms": 344,
+        "warm_median_ms": 325
+      },
+      "https://www.bbc.com/news": {
+        "cold_ms": 3229,
+        "warm_median_ms": 1429
+      },
+      "https://developer.mozilla.org/en-US/docs/Web/HTML": {
+        "cold_ms": 733,
+        "warm_median_ms": 215
+      },
+      "https://docs.python.org/3/": {
+        "cold_ms": 376,
+        "warm_median_ms": 133
+      },
+      "https://news.ycombinator.com/": {
+        "cold_ms": 597,
+        "warm_median_ms": 203
+      },
+      "https://github.com/login": {
+        "cold_ms": 898,
+        "warm_median_ms": 313
+      },
+      "https://www.amazon.com/": {
+        "cold_ms": 543,
+        "warm_median_ms": 147
+      }
+    },
+    "cold_median_ms": 665,
+    "warm_median_ms": 251,
+    "timeouts": 0,
+    "cpu_seconds": 12.03,
+    "cpu_note": "Sum of Get-Process CPU over the process tree at rootPid, after minus before. Processes that exited in between are not counted.",
+    "phase_wall_s": 14.7
+  },
+  "speedometer": {
+    "url": "https://browserbench.org/Speedometer3.1/?startAutomatically",
+    "completed": true,
+    "score": 15.1,
+    "score_text": "15.1",
+    "confidence": "± 0.66",
+    "elapsed_s": 41
+  }
+}

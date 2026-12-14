@@ -1,0 +1,34 @@
+{
+  "engine": "servo",
+  "rootPid": 2432,
+  "processes": {
+    "guard": 1,
+    "powershell": 1
+  },
+  "token": {
+    "compared": 1,
+    "matching": 1,
+    "mismatches": []
+  },
+  "privateWorkingSetMB": {
+    "guardBefore": 190.25,
+    "powershell": 190.29,
+    "guardAfter": 190.28,
+    "powershellVsGuardMeanPct": 0.01
+  },
+  "score": 50,
+  "categories": [
+    "Sandbox: 0.0/30",
+    "Exploit protections: 10.0/20",
+    "Self-initiated traffic: not measured",
+    "Google contact: 15.0/15",
+    "Memory: 15.0/15"
+  ],
+  "connections": 4,
+  "ms": {
+    "guardProcess": 28,
+    "guardInternal": 10,
+    "sandboxCheckPs1": 740,
+    "measureRamPs1": 1396
+  }
+}

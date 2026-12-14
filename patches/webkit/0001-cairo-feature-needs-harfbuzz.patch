@@ -1,0 +1,21 @@
+diff --git a/vcpkg.json b/vcpkg.json
+index 9a2fcb842..6b3078b1f 100644
+--- a/vcpkg.json
++++ b/vcpkg.json
+@@ -18,7 +18,15 @@
+     "cairo": {
+       "description": "Build with cairo graphics backend",
+       "dependencies": [
+-        "cairo"
++        "cairo",
++        {
++          "name": "harfbuzz",
++          "default-features": false,
++          "features": [
++            "directwrite",
++            "icu"
++          ]
++        }
+       ]
+     },
+     "jpeg-xl": {

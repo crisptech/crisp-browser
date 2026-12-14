@@ -1,0 +1,20 @@
+[
+    {
+        "run":  "first start",
+        "title":  "tracker:blocked app:loaded",
+        "pageMs":  469,
+        "blocking":  "49 ms: Blocking 2 rules"
+    },
+    {
+        "run":  "second start",
+        "title":  "tracker:blocked app:loaded",
+        "pageMs":  254,
+        "blocking":  "13 ms: Blocking 2 rules"
+    },
+    {
+        "run":  "no-block control",
+        "title":  "tracker:loaded app:loaded",
+        "pageMs":  248,
+        "blocking":  "0 ms: Ad blocking off"
+    }
+]

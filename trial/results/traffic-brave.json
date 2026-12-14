@@ -1,0 +1,39 @@
+{
+  "engine": "brave",
+  "seconds": 300,
+  "proxyUrl": "http://127.0.0.1:59940",
+  "proxy": {
+    "uniqueHosts": [
+      "variations.brave.com",
+      "go-updater.brave.com",
+      "componentupdater.brave.com",
+      "brave-core-ext.s3.brave.com",
+      "redirector.brave.com",
+      "usage-ping.brave.com",
+      "star-randsrv.bsg.brave.com",
+      "collector.bsg.brave.com",
+      "safebrowsing.brave.com"
+    ],
+    "total": 40
+  },
+  "tcp": {
+    "uniqueRemotes": [
+      {
+        "ip": "LAN device (redacted)",
+        "port": 8009,
+        "firstSeenSec": 6.4,
+        "process": "brave.exe",
+        "state": "Established",
+        "ptr": "redacted"
+      }
+    ],
+    "samples": 277
+  },
+  "udp": {
+    "localPorts": [
+      5353
+    ],
+    "count": 1
+  },
+  "selfInitiatedConnections": 10
+}

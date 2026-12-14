@@ -1,0 +1,77 @@
+# RAM run for the Crisp shell, matching run-ram.js: the same 20 pages opened one tab at a
+# time (New Tab, address bar, Go), whole process tree measured with measure-ram.ps1 after a
+# settle, then the 17 oldest tabs closed so 3 stay live. Throwaway profile in trial\profiles.
+# About 4 minutes. Writes results\ram-shell.json.
+param([int]$Settle = 20, [int]$LoadWait = 6)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$repo = Split-Path $root -Parent
+$exe = Join-Path $repo 'target\release\crisp.exe'
+$profile = Join-Path $root "profiles\shell-ram-$(Get-Date -Format yyyyMMddHHmmss)"
+New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp" | Out-Null
+
+# Same list and order as run-ram.js.
+$sites = Get-Content (Join-Path $root 'sites.json') -Raw | ConvertFrom-Json
+$urls = @(
+  $sites | Where-Object { $_.category -eq 'reading' -and $_.id -ne 'npr-news' }
+  $sites | Where-Object { $_.category -eq 'webapps' }
+  $sites | Where-Object { @('github-login', 'reddit-login', 'microsoft-login') -contains $_.id }
+) | Select-Object -First 20 | ForEach-Object { $_.url }
+
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class W {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, string l);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+}
+'@
+function Child($main, $cls) { [W]::FindWindowEx($main, [IntPtr]::Zero, $cls, [NullString]::Value) }
+function Command($main, $id) { [W]::PostMessage($main, 0x0111, [IntPtr]$id, [IntPtr]::Zero) | Out-Null }
+function TabCount($main) { [int][W]::SendMessage((Child $main 'SysTabControl32'), 0x1304, [IntPtr]::Zero, [IntPtr]::Zero) }
+
+$psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "about:blank --profile `"$profile\Crisp`""
+$psi.UseShellExecute = $false
+$psi.EnvironmentVariables['USERPROFILE'] = $profile
+$psi.EnvironmentVariables['LOCALAPPDATA'] = "$profile\AppData\Local"
+$psi.EnvironmentVariables['APPDATA'] = "$profile\AppData\Roaming"
+$psi.EnvironmentVariables['TEMP'] = "$profile\Temp"; $psi.EnvironmentVariables['TMP'] = "$profile\Temp"
+$p = [Diagnostics.Process]::Start($psi)
+$t0 = Get-Date
+while ($p.MainWindowHandle -eq 0 -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50; $p.Refresh() }
+$main = $p.MainWindowHandle
+
+$steps = @()
+function Get-TreeRam($label) {
+  $tmp = Join-Path $env:TEMP "ram-shell-$label.json"
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'measure-ram.ps1') -RootPid $p.Id -SettleSeconds $Settle -OutJson $tmp | Out-Null
+  $m = Get-Content $tmp -Raw | ConvertFrom-Json
+  Remove-Item $tmp
+  $script:steps += [pscustomobject]@{ label = $label; tabs = (TabCount $main); privateWsMB = $m.totalPrivateWorkingSetMB; processes = $m.processCount }
+  "{0,-22} tabs={1,-3} {2,6} MB  ({3} processes)" -f $label, (TabCount $main), $m.totalPrivateWorkingSetMB, $m.processCount
+}
+
+Get-TreeRam 'blank'
+$edit = Child $main 'Edit'
+for ($i = 0; $i -lt $urls.Count; $i++) {
+  if ($i -gt 0) { Command $main 105; Start-Sleep -Milliseconds 400 }   # New Tab
+  [W]::SendMessage($edit, 0x000C, [IntPtr]::Zero, $urls[$i]) | Out-Null  # WM_SETTEXT
+  Command $main 104                                                     # Go
+  Start-Sleep -Seconds $LoadWait
+  if (@(1, 5, 10, 20) -contains ($i + 1)) { Get-TreeRam "$($i + 1) live" }
+}
+
+# Close the 17 oldest: select the first tab, then Close Tab (the next one slides into place).
+$tabs = Child $main 'SysTabControl32'
+[W]::PostMessage($tabs, 0x0201, [IntPtr]1, [IntPtr]((10 -shl 16) -bor 25)) | Out-Null
+[W]::PostMessage($tabs, 0x0202, [IntPtr]::Zero, [IntPtr]((10 -shl 16) -bor 25)) | Out-Null
+Start-Sleep -Milliseconds 500
+for ($i = 0; $i -lt 17; $i++) { Command $main 106; Start-Sleep -Milliseconds 300 }
+Get-TreeRam '20 open, 3 live'
+
+taskkill /PID $p.Id /T /F | Out-Null
+$out = Join-Path $root 'results\ram-shell.json'
+[pscustomobject]@{ engine = 'crisp-shell (WebKit Cairo build)'; when = (Get-Date).ToString('o'); settleSeconds = $Settle; urls = $urls; steps = $steps } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $out
+"wrote $out"

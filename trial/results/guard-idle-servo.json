@@ -1,0 +1,84 @@
+{
+  "tool": "crisp-guard 0.1.0",
+  "unixTime": 1797140399,
+  "rootPid": 24308,
+  "rootName": "servoshell.exe",
+  "score": 60,
+  "categories": [
+    {
+      "key": "sandbox",
+      "name": "Sandbox",
+      "points": 0,
+      "max": 30,
+      "measured": true,
+      "detail": "No separate page processes: pages run inside the main process with your full user rights."
+    },
+    {
+      "key": "mitigations",
+      "name": "Exploit protections",
+      "points": 10,
+      "max": 20,
+      "measured": true,
+      "detail": "2 of 4 protections on (DEP, ASLR, Control Flow Guard, Arbitrary Code Guard across 1 processes)."
+    },
+    {
+      "key": "idle",
+      "name": "Self-initiated traffic",
+      "points": 20,
+      "max": 20,
+      "measured": true,
+      "detail": "Contacted 0 server(s) by itself while idle."
+    },
+    {
+      "key": "google",
+      "name": "Google contact",
+      "points": 15,
+      "max": 15,
+      "measured": true,
+      "detail": "0 connection(s) to Google-owned servers."
+    },
+    {
+      "key": "memory",
+      "name": "Memory",
+      "points": 15,
+      "max": 15,
+      "measured": true,
+      "detail": "Using 110 MB of a 1000 MB cap."
+    }
+  ],
+  "ramCapMB": 1000,
+  "totalPrivateWorkingSetMB": 109.93,
+  "processes": [
+    {
+      "pid": 24308,
+      "ppid": 35724,
+      "name": "servoshell.exe",
+      "ignored": false,
+      "privateWorkingSetMB": 109.93,
+      "workingSetMB": 182.5,
+      "privateCommitMB": 207.92,
+      "integrity": "Medium",
+      "integrityRid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "sandboxed": false,
+      "mitigations": {
+        "dep": true,
+        "aslr": true,
+        "cfg": false,
+        "noDynamicCode": false
+      },
+      "cpuMs": 4234
+    }
+  ],
+  "connections": [],
+  "udpPorts": [],
+  "idle": {
+    "seconds": 300,
+    "samples": 1144,
+    "endpoints": [],
+    "udpPorts": [],
+    "newDnsNamesOnMachine": []
+  },
+  "inspectMs": 14
+}

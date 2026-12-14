@@ -1,0 +1,22 @@
+{
+  "rootPid": 44988,
+  "processes": [
+    {
+      "pid": 44988,
+      "name": "servoshell.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "<repo>\\engines\\servo\\servo\\servoshell.exe --webdriver=7333 --config-dir=<repo>\\profiles\\servo-1797131499362 --temporary-storage --window-size=1280x800 about:blank"
+    }
+  ],
+  "summary": {
+    "totalProcesses": 1,
+    "belowMediumOrAppContainer": 0,
+    "errors": 0
+  },
+  "engine": "servo",
+  "servoArgs": null,
+  "pageLoaded": true
+}

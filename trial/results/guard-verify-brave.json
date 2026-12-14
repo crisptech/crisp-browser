@@ -1,0 +1,34 @@
+{
+  "engine": "brave",
+  "rootPid": 14992,
+  "processes": {
+    "guard": 7,
+    "powershell": 7
+  },
+  "token": {
+    "compared": 7,
+    "matching": 7,
+    "mismatches": []
+  },
+  "privateWorkingSetMB": {
+    "guardBefore": 151.55,
+    "powershell": 152.06,
+    "guardAfter": 152.06,
+    "powershellVsGuardMeanPct": 0.17
+  },
+  "score": 82,
+  "categories": [
+    "Sandbox: 20.0/30",
+    "Exploit protections: 15.7/20",
+    "Self-initiated traffic: not measured",
+    "Google contact: 15.0/15",
+    "Memory: 15.0/15"
+  ],
+  "connections": 3,
+  "ms": {
+    "guardProcess": 25,
+    "guardInternal": 11,
+    "sandboxCheckPs1": 776,
+    "measureRamPs1": 883
+  }
+}

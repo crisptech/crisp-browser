@@ -1,0 +1,65 @@
+diff --git a/Tools/TestWebKitAPI/Tests/WTF/BitVector.cpp b/Tools/TestWebKitAPI/Tests/WTF/BitVector.cpp
+index da07286c7..eea2746fd 100644
+--- a/Tools/TestWebKitAPI/Tests/WTF/BitVector.cpp
++++ b/Tools/TestWebKitAPI/Tests/WTF/BitVector.cpp
+@@ -43,20 +43,20 @@ TEST(WTF_BitVector, MergeLargerIntoSmaller)
+     large.quickSet(200);
+ 
+     // Create a smaller BitVector (128 bits = 2 words on 64-bit).
+-    BitVector small(128);
+-    small.quickSet(42);
+-    small.quickSet(100);
++    BitVector smallVector(128);
++    smallVector.quickSet(42);
++    smallVector.quickSet(100);
+ 
+-    // large.merge(small) should OR small's bits into large.
++    // large.merge(smallVector) should OR smallVector's bits into large.
+     // Bug: the loop uses large's word count as the bound but indexes into
+-    // small's word span, reading words out of bounds.
+-    large.merge(small);
++    // smallVector's word span, reading words out of bounds.
++    large.merge(smallVector);
+ 
+     // Bits originally in large must survive.
+     EXPECT_TRUE(large.get(0));
+     EXPECT_TRUE(large.get(200));
+ 
+-    // Bits from small must be merged in.
++    // Bits from smallVector must be merged in.
+     EXPECT_TRUE(large.get(42));
+     EXPECT_TRUE(large.get(100));
+ 
+@@ -207,13 +207,13 @@ TEST(WTF_BitVector, FilterOutOfLineWithInline)
+ 
+     // Create an inline BitVector (fits in maxInlineBits = 63 bits)
+     // with only bit 5 set.
+-    BitVector small;
+-    small.set(5);
++    BitVector smallVector;
++    smallVector.set(5);
+ 
+     // filter is AND: only bits set in both should survive.
+     // Bit 5 is in both, so it survives. Bits 42, 100, 200 are not in
+-    // small (which has no bits beyond 62), so they must be cleared.
+-    large.filter(small);
++    // smallVector (which has no bits beyond 62), so they must be cleared.
++    large.filter(smallVector);
+ 
+     EXPECT_TRUE(large.get(5));
+     EXPECT_FALSE(large.get(42));
+diff --git a/Tools/TestWebKitAPI/Tests/WebCore/PlanarImageConverterTests.cpp b/Tools/TestWebKitAPI/Tests/WebCore/PlanarImageConverterTests.cpp
+index 89743eabc..2197159a0 100644
+--- a/Tools/TestWebKitAPI/Tests/WebCore/PlanarImageConverterTests.cpp
++++ b/Tools/TestWebKitAPI/Tests/WebCore/PlanarImageConverterTests.cpp
+@@ -276,8 +276,8 @@ TEST(PlanarImageConverter, CopyPlaneRejectsUnsupportedConversions)
+     EXPECT_FALSE(copyPlane(asSource(tenBit), twelveBit));
+ 
+     Vector<uint8_t> smallStorage;
+-    auto small = allocatePlane(smallStorage, 1, 2, tenBitLSB);
+-    EXPECT_FALSE(copyPlane(asSource(tenBit), small));
++    auto smallPlane = allocatePlane(smallStorage, 1, 2, tenBitLSB);
++    EXPECT_FALSE(copyPlane(asSource(tenBit), smallPlane));
+ }
+ 
+ TEST(PlanarImageConverter, CopyBackendOnlyCopies)

@@ -1,0 +1,139 @@
+{
+  "summary": {
+    "engine": "crisp",
+    "waitS": 20,
+    "sites": 11,
+    "connections": 60,
+    "hosts": 49,
+    "adHosts": 2,
+    "kB": 8556,
+    "ownConnections": 0,
+    "ownKB": 0
+  },
+  "results": [
+    {
+      "site": "wikipedia-article",
+      "connections": 2,
+      "hosts": 2,
+      "adHosts": 0,
+      "kB": 149,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    },
+    {
+      "site": "wikipedia-main",
+      "connections": 2,
+      "hosts": 2,
+      "adHosts": 0,
+      "kB": 99,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    },
+    {
+      "site": "bbc-news",
+      "connections": 12,
+      "hosts": 10,
+      "adHosts": 2,
+      "kB": 165,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [
+        "pub.doubleverify.com",
+        "identity.mparticle.com"
+      ],
+      "ownHosts": []
+    },
+    {
+      "site": "npr-news",
+      "connections": 12,
+      "hosts": 9,
+      "adHosts": 0,
+      "kB": 255,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    },
+    {
+      "site": "guardian",
+      "connections": 7,
+      "hosts": 6,
+      "adHosts": 0,
+      "kB": 182,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    },
+    {
+      "site": "mdn-docs",
+      "connections": 3,
+      "hosts": 3,
+      "adHosts": 0,
+      "kB": 11,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    },
+    {
+      "site": "python-docs",
+      "connections": 1,
+      "hosts": 1,
+      "adHosts": 0,
+      "kB": 5,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    },
+    {
+      "site": "duckduckgo",
+      "connections": 2,
+      "hosts": 2,
+      "adHosts": 0,
+      "kB": 14,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    },
+    {
+      "site": "ebay-shopping",
+      "connections": 10,
+      "hosts": 8,
+      "adHosts": 0,
+      "kB": 4618,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    },
+    {
+      "site": "hacker-news",
+      "connections": 1,
+      "hosts": 1,
+      "adHosts": 0,
+      "kB": 10,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    },
+    {
+      "site": "discourse-forum",
+      "connections": 8,
+      "hosts": 5,
+      "adHosts": 0,
+      "kB": 3048,
+      "ownConnections": 0,
+      "ownKB": 0,
+      "adHostList": [],
+      "ownHosts": []
+    }
+  ]
+}

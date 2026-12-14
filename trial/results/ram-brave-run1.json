@@ -1,0 +1,132 @@
+{
+  "engine": "brave",
+  "servoArgs": null,
+  "when": "2026-12-13T03:52:16.585Z",
+  "settleSeconds": 20,
+  "steps": [
+    {
+      "label": "blank",
+      "processCount": 7,
+      "privateWorkingSetMB": 87.17,
+      "privateMB": 202.36,
+      "workingSetMB": 359.91
+    },
+    {
+      "label": "1-live",
+      "processCount": 7,
+      "privateWorkingSetMB": 168.16,
+      "privateMB": 267.91,
+      "workingSetMB": 488.41
+    },
+    {
+      "label": "5-live",
+      "processCount": 21,
+      "privateWorkingSetMB": 730.47,
+      "privateMB": 1036.71,
+      "workingSetMB": 1672.7
+    },
+    {
+      "label": "10-live",
+      "processCount": 29,
+      "privateWorkingSetMB": 1333.48,
+      "privateMB": 1946.47,
+      "workingSetMB": 2931.64
+    },
+    {
+      "label": "20-live",
+      "processCount": 37,
+      "privateWorkingSetMB": 2414.89,
+      "privateMB": 3306.32,
+      "workingSetMB": 4670.29
+    },
+    {
+      "label": "20-tabs-3-live",
+      "processCount": 15,
+      "privateWorkingSetMB": 721.8,
+      "privateMB": 1111.58,
+      "workingSetMB": 1559.56
+    }
+  ],
+  "loaded": [
+    {
+      "id": "wikipedia-article",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "wikipedia-main",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "bbc-news",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "guardian",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "mdn-docs",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "python-docs",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "duckduckgo",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "ebay-shopping",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "hacker-news",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "discourse-forum",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "discord-app",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "proton-mail",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "excalidraw",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "codepen",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "openstreetmap",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "figma",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "notion",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "github-login",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "microsoft-login",
+      "loadedWithoutError": true
+    },
+    {
+      "id": "reddit-login",
+      "loadedWithoutError": true
+    }
+  ]
+}

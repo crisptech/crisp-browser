@@ -1,0 +1,79 @@
+[
+    {
+        "url":  "https://badssl.com/",
+        "expected":  "load",
+        "result":  "load",
+        "ok":  true,
+        "title":  "badssl.com"
+    },
+    {
+        "url":  "https://sha256.badssl.com/",
+        "expected":  "load",
+        "result":  "load",
+        "ok":  true,
+        "title":  "sha256.badssl.com"
+    },
+    {
+        "url":  "https://expired.badssl.com/",
+        "expected":  "refuse",
+        "result":  "refuse",
+        "ok":  true,
+        "title":  ""
+    },
+    {
+        "url":  "https://wrong.host.badssl.com/",
+        "expected":  "refuse",
+        "result":  "refuse",
+        "ok":  true,
+        "title":  ""
+    },
+    {
+        "url":  "https://self-signed.badssl.com/",
+        "expected":  "refuse",
+        "result":  "refuse",
+        "ok":  true,
+        "title":  ""
+    },
+    {
+        "url":  "https://untrusted-root.badssl.com/",
+        "expected":  "refuse",
+        "result":  "refuse",
+        "ok":  true,
+        "title":  ""
+    },
+    {
+        "url":  "https://revoked.badssl.com/",
+        "expected":  "refuse",
+        "result":  "load",
+        "ok":  false,
+        "title":  "revoked.badssl.com"
+    },
+    {
+        "url":  "https://tls-v1-0.badssl.com:1010/",
+        "expected":  "refuse",
+        "result":  "refuse",
+        "ok":  true,
+        "title":  ""
+    },
+    {
+        "url":  "https://rc4.badssl.com/",
+        "expected":  "refuse",
+        "result":  "refuse",
+        "ok":  true,
+        "title":  ""
+    },
+    {
+        "url":  "https://dh512.badssl.com/",
+        "expected":  "refuse",
+        "result":  "refuse",
+        "ok":  true,
+        "title":  ""
+    },
+    {
+        "url":  "http://http.badssl.com/",
+        "expected":  "load",
+        "result":  "load",
+        "ok":  true,
+        "title":  "http.badssl.com"
+    }
+]

@@ -1,0 +1,21 @@
+diff --git a/Source/WebCore/platform/graphics/cairo/ShareableBitmapCairo.cpp b/Source/WebCore/platform/graphics/cairo/ShareableBitmapCairo.cpp
+index 46bfe90e9..7ce4000f3 100644
+--- a/Source/WebCore/platform/graphics/cairo/ShareableBitmapCairo.cpp
++++ b/Source/WebCore/platform/graphics/cairo/ShareableBitmapCairo.cpp
+@@ -96,11 +96,12 @@ void ShareableBitmap::paint(GraphicsContext& context, float scaleFactor, const I
+     Cairo::drawSurface(*context.platformContext(), surface.get(), destRect, srcRect, state.imageInterpolationQuality(), state.alpha(), Cairo::ShadowState(state));
+ }
+ 
+-PlatformImagePtr ShareableBitmap::createBasePlatformImage(BackingStoreCopy, ShouldInterpolate)
++PlatformImagePtr ShareableBitmap::createBasePlatformImage(BackingStoreCopy copyBehavior, ShouldInterpolate)
+ {
+-    // FIXME: Implement and remove createPersistentCairoSurface(), createCairoSurface().
+-    ASSERT_NOT_REACHED();
+-    return nullptr;
++    RefPtr<cairo_surface_t> surface = createCairoSurface();
++    if (copyBehavior == CopyBackingStore)
++        return copyCairoImageSurface(surface.get());
++    return surface;
+ }
+ 
+ PlatformImagePtr ShareableBitmap::createPlatformImage(BackingStoreCopy copyBehavior, ShouldInterpolate shouldInterpolate)

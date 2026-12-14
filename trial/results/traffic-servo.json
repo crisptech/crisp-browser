@@ -1,0 +1,18 @@
+{
+  "engine": "servo",
+  "seconds": 300,
+  "proxyUrl": "http://127.0.0.1:17227",
+  "proxy": {
+    "uniqueHosts": [],
+    "total": 0
+  },
+  "tcp": {
+    "uniqueRemotes": [],
+    "samples": 233
+  },
+  "udp": {
+    "localPorts": [],
+    "count": 0
+  },
+  "selfInitiatedConnections": 0
+}

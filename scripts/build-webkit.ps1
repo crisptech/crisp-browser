@@ -1,0 +1,65 @@
+# Builds the WebKit Windows port from third_party\WebKit with Cairo instead of Skia.
+# Caches and downloads stay inside third_party\, vcpkg telemetry is off, and the build
+# uses at most 12 of 16 CPU threads at below-normal priority.
+# Tested with WebKit commit 7340174b9 (2026-12-12).
+# Usage: powershell -File scripts\build-webkit.ps1 [-Jobs 12] [-Clean]
+param([int]$Jobs = 12, [switch]$Clean)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$src = Join-Path $repo 'third_party\WebKit'
+$cache = Join-Path $repo 'third_party\vcpkg-cache'
+$log = Join-Path $repo 'third_party\webkit-build.log'
+if (-not (Test-Path "$src\Tools\Scripts\build-webkit")) { throw "WebKit source not found in $src" }
+
+# Our fixes to WebKit live in patches\webkit and are applied once (skipped if already applied).
+foreach ($patch in Get-ChildItem (Join-Path $repo 'patches\webkit\*.patch') | Sort-Object Name) {
+    cmd /c "git -C `"$src`" apply --reverse --check `"$($patch.FullName)`" 2>nul"
+    if ($LASTEXITCODE -eq 0) { "patch already applied: $($patch.Name)"; continue }
+    git -C $src apply $patch.FullName
+    if ($LASTEXITCODE -ne 0) { throw "patch failed: $($patch.Name)" }
+    "patch applied: $($patch.Name)"
+}
+
+function Find-First([string[]]$paths) { foreach ($p in $paths) { if (Test-Path $p) { return $p } }; throw "not found: $($paths -join ', ')" }
+$vsRoot = (& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+$vcvars = Find-First @("$vsRoot\VC\Auxiliary\Build\vcvars64.bat")
+$vcpkgRoot = Find-First @("$vsRoot\VC\vcpkg")
+$llvm = Find-First @("$env:ProgramFiles\LLVM\bin")
+$ninja = Split-Path (Find-First @((Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Ninja-build.Ninja*\ninja.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName), "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ninja.exe"))
+$gperf = Find-First @("${env:ProgramFiles(x86)}\GnuWin32\bin")
+$python = Split-Path (Find-First @((Get-ChildItem "$env:APPDATA\uv\python\cpython-3.11*\python.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName), "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe"))
+
+# Fresh PATH from the registry (new installs), minus Strawberry's gcc so CMake cannot pick it.
+$path = (([Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')) -split ';' |
+    Where-Object { $_ -and $_ -notmatch '\\Strawberry\\c\\bin' }) -join ';'
+$env:Path = "$python;$python\Scripts;$llvm;$ninja;$gperf;${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$path"
+
+New-Item -ItemType Directory -Force "$cache\downloads", "$cache\archives", "$cache\registries", "$cache\buildtrees" | Out-Null
+$env:VCPKG_ROOT = $vcpkgRoot
+$env:VCPKG_DISABLE_METRICS = '1'
+$env:VCPKG_DOWNLOADS = "$cache\downloads"
+$env:VCPKG_DEFAULT_BINARY_CACHE = "$cache\archives"
+$env:X_VCPKG_REGISTRIES_CACHE = "$cache\registries"
+$env:VCPKG_MAX_CONCURRENCY = "$Jobs"
+$env:NUMBER_OF_PROCESSORS = "$Jobs"
+$env:CC = 'clang-cl'
+$env:CXX = 'clang-cl'
+
+# -k 0 keeps compiling past failures so one run reports every broken file.
+# Content extensions (WebKit's content rule lists, used by crisp-block) are set explicitly
+# because an older build cache may still hold OFF; patch 0006 makes ON the Windows default.
+$buildArgs = "--release --no-skia --skip-library-update --makeargs=`"-k 0`" --cmakeargs=`"-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON -DENABLE_CONTENT_EXTENSIONS=ON -DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$cache\buildtrees`""
+if ($Clean) { $buildArgs = "--clean $buildArgs" }
+$cmd = "call `"$vcvars`" >nul && cd /d `"$src`" && perl Tools\Scripts\build-webkit $buildArgs > `"$log`" 2>&1"
+
+"Building WebKit (Cairo, $Jobs jobs). Log: $log"
+$t0 = Get-Date
+$p = Start-Process cmd.exe -ArgumentList '/c', $cmd -PassThru -NoNewWindow
+$null = $p.Handle  # keeps the handle open so ExitCode is readable after exit
+$p.PriorityClass = 'BelowNormal'
+$p.WaitForExit()
+$mins = ((Get-Date) - $t0).TotalMinutes
+"exit code $($p.ExitCode) after {0:N1} minutes" -f $mins
+Get-Content $log -Tail 15
+exit $p.ExitCode

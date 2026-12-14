@@ -1,0 +1,49 @@
+{
+  "rootPid": 50652,
+  "processes": [
+    {
+      "pid": 50652,
+      "name": "servoshell.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "<repo>\\engines\\servo\\servo\\servoshell.exe --webdriver=7333 --config-dir=<repo>\\profiles\\servo-1797131508516 --temporary-storage --window-size=1280x800 -M about:blank"
+    },
+    {
+      "pid": 13676,
+      "name": "servoshell.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\"<repo>\\engines\\servo\\servo\\servoshell.exe\" --content-process 2f718de3-bb27-47f9-8bc1-82d1dc884c09"
+    },
+    {
+      "pid": 50036,
+      "name": "servoshell.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\"<repo>\\engines\\servo\\servo\\servoshell.exe\" --content-process 4548441e-e773-468f-908a-9f619bb65f89"
+    },
+    {
+      "pid": 53304,
+      "name": "servoshell.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\"<repo>\\engines\\servo\\servo\\servoshell.exe\" --content-process 1f65600f-c473-41fa-bb00-96dc6200e2f1"
+    }
+  ],
+  "summary": {
+    "totalProcesses": 4,
+    "belowMediumOrAppContainer": 0,
+    "errors": 0
+  },
+  "engine": "servo",
+  "servoArgs": "-M",
+  "pageLoaded": true
+}

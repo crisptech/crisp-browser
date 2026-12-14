@@ -1,0 +1,24 @@
+'use strict';
+// Serves one folder on 127.0.0.1 for the shell test scripts, so test pages show an
+// http://127.0.0.1 address instead of a file path in the user's folder.
+// Usage: node serve.js <folder>   Prints the port on the first line; ends when stdin closes.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const dir = path.resolve(process.argv[2] || '.');
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain' };
+
+const server = http.createServer((req, res) => {
+  const name = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'index.html';
+  const file = path.resolve(dir, name);
+  if (!file.startsWith(dir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404); res.end('not found'); return;
+  }
+  res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+process.stdin.on('end', () => process.exit(0));
+process.stdin.on('error', () => process.exit(0));
+process.stdin.resume();

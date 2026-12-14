@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/crisp-guard", "crates/crisp-block", "crates/crisp-shell"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["Crisp Tech"]
+license = "MIT"
+publish = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

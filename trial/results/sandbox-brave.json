@@ -1,0 +1,76 @@
+{
+  "rootPid": 51540,
+  "processes": [
+    {
+      "pid": 51540,
+      "name": "brave.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe\" --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-backgro"
+    },
+    {
+      "pid": 50724,
+      "name": "brave.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe\" --type=crashpad-handler --user-data-dir=%USERPROFILE%\\AppData\\Local\\Temp\\playwright_chromiumdev_profile-qKHHZe /prefetch:4 --monitor-self-annotation=ptype=crashpad-handler --user-stream-region=232,65568 --database=%USERPROFILE%"
+    },
+    {
+      "pid": 33500,
+      "name": "brave.exe",
+      "integrity": "Low",
+      "rid": 4096,
+      "appContainer": false,
+      "restricted": true,
+      "commandLine": "\"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe\" --type=gpu-process --gpu-recent-crash-count=0 --disable-breakpad --enable-unsafe-swiftshader --user-data-dir=\"%USERPROFILE%\\AppData\\Local\\Temp\\playwright_chromiumdev_profile-qKHHZe\" --no-pre-read-main-dll --gpu-preferences=WAAAAA"
+    },
+    {
+      "pid": 48216,
+      "name": "brave.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe\" --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none --user-data-dir=\"%USERPROFILE%\\AppData\\Local\\Temp\\playwright_chromiumdev_profile-qKHHZe\" --no-pre-read-main-dll --metrics-shm"
+    },
+    {
+      "pid": 53484,
+      "name": "brave.exe",
+      "integrity": "Untrusted",
+      "rid": 0,
+      "appContainer": false,
+      "restricted": true,
+      "commandLine": "\"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe\" --type=utility --utility-sub-type=storage.mojom.StorageService --lang=en-US --service-sandbox-type=service --user-data-dir=\"%USERPROFILE%\\AppData\\Local\\Temp\\playwright_chromiumdev_profile-qKHHZe\" --no-pre-read-main-dll --metrics-"
+    },
+    {
+      "pid": 53652,
+      "name": "brave.exe",
+      "integrity": "Untrusted",
+      "rid": 0,
+      "appContainer": false,
+      "restricted": true,
+      "commandLine": "\"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe\" --type=renderer --user-data-dir=\"%USERPROFILE%\\AppData\\Local\\Temp\\playwright_chromiumdev_profile-qKHHZe\" --enable-distillability-service --origin-trial-public-key=bYUKPJoPnCxeNvu72j4EmPuK7tr1PAC7SHh8ld9Mw3E=,fMS4mpO6buLQ/QMd+zJmx"
+    },
+    {
+      "pid": 6732,
+      "name": "brave.exe",
+      "integrity": "Untrusted",
+      "rid": 0,
+      "appContainer": false,
+      "restricted": true,
+      "commandLine": "\"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe\" --type=renderer --user-data-dir=\"%USERPROFILE%\\AppData\\Local\\Temp\\playwright_chromiumdev_profile-qKHHZe\" --enable-distillability-service --origin-trial-public-key=bYUKPJoPnCxeNvu72j4EmPuK7tr1PAC7SHh8ld9Mw3E=,fMS4mpO6buLQ/QMd+zJmx"
+    }
+  ],
+  "summary": {
+    "totalProcesses": 7,
+    "belowMediumOrAppContainer": 4,
+    "errors": 0
+  },
+  "engine": "brave",
+  "servoArgs": null,
+  "pageLoaded": true
+}

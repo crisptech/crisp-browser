@@ -1,0 +1,11 @@
+[package]
+name = "crisp-block"
+description = "Ad and tracker filter engine for the Crisp browser. Parses standard filter lists and matches requests."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Deliberately no dependencies: the filter engine is written from scratch in this repo.
+[dependencies]

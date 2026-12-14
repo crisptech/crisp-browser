@@ -1,0 +1,18 @@
+{
+  "engine": "webkit",
+  "seconds": 300,
+  "proxyUrl": "http://127.0.0.1:28410",
+  "proxy": {
+    "uniqueHosts": [],
+    "total": 0
+  },
+  "tcp": {
+    "uniqueRemotes": [],
+    "samples": 291
+  },
+  "udp": {
+    "localPorts": [],
+    "count": 0
+  },
+  "selfInitiatedConnections": 0
+}

@@ -1,0 +1,11 @@
+{
+  "name": "crisp-browser-trial",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Engine viability trial",
+  "license": "UNLICENSED",
+  "author": "Crisp Tech",
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}

@@ -1,0 +1,33 @@
+# Dependencies, build output and downloaded engines
+node_modules/
+target/
+dist/
+build/
+out/
+engines/
+.playwright/
+__pycache__/
+.venv/
+.cache/
+.pytest_cache/
+
+# Throwaway browser profiles and temp output
+profiles/
+tmp/
+*.log
+
+# Secrets
+.env*
+!.env.example
+*.key
+*.pem
+credentials*.json
+
+# Editor and OS junk
+.DS_Store
+.idea/
+.vscode/
+Thumbs.db
+
+# Third-party source trees (WebKit), fetched separately
+third_party/

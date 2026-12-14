@@ -1,0 +1,274 @@
+[
+  {
+    "id": "wikipedia-article",
+    "category": "reading",
+    "url": "https://en.wikipedia.org/wiki/Web_browser",
+    "check": {
+      "type": "title",
+      "value": "Web browser"
+    }
+  },
+  {
+    "id": "wikipedia-main",
+    "category": "reading",
+    "url": "https://en.wikipedia.org/wiki/Main_Page",
+    "check": {
+      "type": "title",
+      "value": "Wikipedia"
+    }
+  },
+  {
+    "id": "bbc-news",
+    "category": "reading",
+    "url": "https://www.bbc.com/news",
+    "check": {
+      "type": "title",
+      "value": "BBC"
+    }
+  },
+  {
+    "id": "npr-news",
+    "category": "reading",
+    "url": "https://www.npr.org/",
+    "check": {
+      "type": "title",
+      "value": "NPR"
+    }
+  },
+  {
+    "id": "guardian",
+    "category": "reading",
+    "url": "https://www.theguardian.com/international",
+    "check": {
+      "type": "title",
+      "value": "Guardian"
+    }
+  },
+  {
+    "id": "mdn-docs",
+    "category": "reading",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/HTML",
+    "check": {
+      "type": "title",
+      "value": "HTML"
+    }
+  },
+  {
+    "id": "python-docs",
+    "category": "reading",
+    "url": "https://docs.python.org/3/",
+    "check": {
+      "type": "title",
+      "value": "Python"
+    }
+  },
+  {
+    "id": "duckduckgo",
+    "category": "reading",
+    "url": "https://duckduckgo.com/",
+    "check": {
+      "type": "title",
+      "value": "DuckDuckGo"
+    }
+  },
+  {
+    "id": "ebay-shopping",
+    "category": "reading",
+    "url": "https://www.ebay.com/",
+    "check": {
+      "type": "title",
+      "value": "eBay"
+    }
+  },
+  {
+    "id": "hacker-news",
+    "category": "reading",
+    "url": "https://news.ycombinator.com/",
+    "check": {
+      "type": "title",
+      "value": "Hacker News"
+    }
+  },
+  {
+    "id": "discourse-forum",
+    "category": "reading",
+    "url": "https://meta.discourse.org/",
+    "check": {
+      "type": "title",
+      "value": "Discourse Meta"
+    }
+  },
+  {
+    "id": "github-login",
+    "category": "logins",
+    "url": "https://github.com/login",
+    "check": {
+      "type": "selector",
+      "value": "input[name=login]"
+    }
+  },
+  {
+    "id": "microsoft-login",
+    "category": "logins",
+    "url": "https://login.microsoftonline.com/",
+    "check": {
+      "type": "selector",
+      "value": "input[name=loginfmt]"
+    }
+  },
+  {
+    "id": "chase-login",
+    "category": "logins",
+    "url": "https://www.chase.com/",
+    "check": {
+      "type": "title",
+      "value": "Chase"
+    }
+  },
+  {
+    "id": "ing-eu-bank",
+    "category": "logins",
+    "url": "https://www.ing.nl/particulier/index.html",
+    "check": {
+      "type": "title",
+      "value": "ING"
+    }
+  },
+  {
+    "id": "paypal-signin",
+    "category": "logins",
+    "url": "https://www.paypal.com/signin",
+    "check": {
+      "type": "title",
+      "value": "PayPal"
+    }
+  },
+  {
+    "id": "reddit-login",
+    "category": "logins",
+    "url": "https://www.reddit.com/login/",
+    "check": {
+      "type": "title",
+      "value": "Reddit"
+    }
+  },
+  {
+    "id": "amazon-signin",
+    "category": "logins",
+    "url": "https://www.amazon.com/ap/signin?openid.pape.max_auth_age=0&openid.return_to=https%3A%2F%2Fwww.amazon.com%2F&openid.identity=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.assoc_handle=usflex&openid.mode=checkid_setup&openid.claimed_id=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.ns=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0",
+    "check": {
+      "type": "selector",
+      "value": "input[name=email]"
+    }
+  },
+  {
+    "id": "youtube-watch",
+    "category": "video",
+    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+    "check": {
+      "type": "video",
+      "value": "video",
+      "clickFirst": ".ytp-large-play-button"
+    }
+  },
+  {
+    "id": "youtube-watch-2",
+    "category": "video",
+    "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+    "check": {
+      "type": "video",
+      "value": "video",
+      "clickFirst": ".ytp-large-play-button"
+    }
+  },
+  {
+    "id": "commons-webm",
+    "category": "video",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c0/Big_Buck_Bunny_4K.webm/Big_Buck_Bunny_4K.webm.480p.vp9.webm",
+    "check": {
+      "type": "video",
+      "value": "video"
+    }
+  },
+  {
+    "id": "w3schools-mp4",
+    "category": "video",
+    "url": "https://www.w3schools.com/html/mov_bbb.mp4",
+    "check": {
+      "type": "video",
+      "value": "video"
+    }
+  },
+  {
+    "id": "mdn-video-sample",
+    "category": "video",
+    "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+    "check": {
+      "type": "video",
+      "value": "video"
+    }
+  },
+  {
+    "id": "discord-app",
+    "category": "webapps",
+    "url": "https://discord.com/app",
+    "check": {
+      "type": "title",
+      "value": "Discord"
+    }
+  },
+  {
+    "id": "proton-mail",
+    "category": "webapps",
+    "url": "https://mail.proton.me/",
+    "check": {
+      "type": "title",
+      "value": "Proton"
+    }
+  },
+  {
+    "id": "excalidraw",
+    "category": "webapps",
+    "url": "https://excalidraw.com/",
+    "check": {
+      "type": "selector",
+      "value": "canvas"
+    }
+  },
+  {
+    "id": "codepen",
+    "category": "webapps",
+    "url": "https://codepen.io/pen/",
+    "check": {
+      "type": "title",
+      "value": "CodePen"
+    }
+  },
+  {
+    "id": "openstreetmap",
+    "category": "webapps",
+    "url": "https://www.openstreetmap.org/",
+    "check": {
+      "type": "selector",
+      "value": "#map"
+    }
+  },
+  {
+    "id": "figma",
+    "category": "webapps",
+    "url": "https://www.figma.com/",
+    "check": {
+      "type": "title",
+      "value": "Figma"
+    }
+  },
+  {
+    "id": "notion",
+    "category": "webapps",
+    "url": "https://www.notion.so/",
+    "check": {
+      "type": "title",
+      "value": "Notion"
+    }
+  }
+]

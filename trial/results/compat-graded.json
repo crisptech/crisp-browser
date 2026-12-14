@@ -1,0 +1,167 @@
+{
+  "brave": {
+    "passed": 29,
+    "total": 29,
+    "autoPassed": 29,
+    "byCategory": {
+      "reading": {
+        "pass": 11,
+        "total": 11
+      },
+      "logins": {
+        "pass": 6,
+        "total": 6
+      },
+      "video": {
+        "pass": 5,
+        "total": 5
+      },
+      "webapps": {
+        "pass": 7,
+        "total": 7
+      }
+    },
+    "failures": []
+  },
+  "webkit": {
+    "passed": 25,
+    "total": 29,
+    "autoPassed": 26,
+    "byCategory": {
+      "reading": {
+        "pass": 10,
+        "total": 11
+      },
+      "logins": {
+        "pass": 6,
+        "total": 6
+      },
+      "video": {
+        "pass": 2,
+        "total": 5
+      },
+      "webapps": {
+        "pass": 7,
+        "total": 7
+      }
+    },
+    "failures": [
+      {
+        "id": "ebay-shopping",
+        "category": "reading",
+        "auto": true,
+        "pass": false,
+        "why": "eBay served an error page ('Sorry, something went wrong'); Brave got the real page"
+      },
+      {
+        "id": "youtube-watch",
+        "category": "video",
+        "auto": false,
+        "pass": false,
+        "why": "page renders, player shows 'Your browser can't play this video' (no Media Source Extensions)"
+      },
+      {
+        "id": "youtube-watch-2",
+        "category": "video",
+        "auto": false,
+        "pass": false,
+        "why": ""
+      },
+      {
+        "id": "commons-webm",
+        "category": "video",
+        "auto": false,
+        "pass": false,
+        "why": "VP9 WebM never loads (readyState 0) even though canPlayType claims support"
+      }
+    ]
+  },
+  "servo": {
+    "passed": 20,
+    "total": 29,
+    "autoPassed": 24,
+    "byCategory": {
+      "reading": {
+        "pass": 8,
+        "total": 11
+      },
+      "logins": {
+        "pass": 6,
+        "total": 6
+      },
+      "video": {
+        "pass": 3,
+        "total": 5
+      },
+      "webapps": {
+        "pass": 3,
+        "total": 7
+      }
+    },
+    "failures": [
+      {
+        "id": "npr-news",
+        "category": "reading",
+        "auto": false,
+        "pass": false,
+        "why": "froze the whole browser; every later page timed out until restart"
+      },
+      {
+        "id": "guardian",
+        "category": "reading",
+        "auto": false,
+        "pass": false,
+        "why": "page load timed out after the NPR freeze; in an earlier run it matched by title but never produced a screenshot"
+      },
+      {
+        "id": "ebay-shopping",
+        "category": "reading",
+        "auto": true,
+        "pass": false,
+        "why": "eBay served an error page ('Sorry, something went wrong'); Brave got the real page"
+      },
+      {
+        "id": "youtube-watch",
+        "category": "video",
+        "auto": false,
+        "pass": false,
+        "why": "page renders, player shows 'Your browser can't play this video' (no Media Source Extensions)"
+      },
+      {
+        "id": "youtube-watch-2",
+        "category": "video",
+        "auto": false,
+        "pass": false,
+        "why": ""
+      },
+      {
+        "id": "discord-app",
+        "category": "webapps",
+        "auto": true,
+        "pass": false,
+        "why": "page title loads but nothing renders (blank screen)"
+      },
+      {
+        "id": "proton-mail",
+        "category": "webapps",
+        "auto": true,
+        "pass": false,
+        "why": "Proton shows its own 'Unsupported browser' page"
+      },
+      {
+        "id": "figma",
+        "category": "webapps",
+        "auto": true,
+        "pass": false,
+        "why": "Figma shows 'Sorry, you've stumbled upon a temporary technical issue'"
+      },
+      {
+        "id": "notion",
+        "category": "webapps",
+        "auto": false,
+        "pass": false,
+        "why": "Notion shows 'Sorry, an error occurred on the page'"
+      }
+    ]
+  }
+}

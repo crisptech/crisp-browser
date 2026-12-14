@@ -1,0 +1,76 @@
+{
+  "rootPid": 25736,
+  "processes": [
+    {
+      "pid": 25736,
+      "name": "Playwright.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "<repo>\\engines\\pw\\webkit-2405\\Playwright.exe --inspector-pipe --disable-accelerated-compositing --no-startup-window"
+    },
+    {
+      "pid": 6284,
+      "name": "WebKitNetworkProcess.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\"<repo>\\engines\\pw\\webkit-2405\\WebKitNetworkProcess.exe\" -type 1 -processIdentifier 2 -clientIdentifier 696"
+    },
+    {
+      "pid": 3480,
+      "name": "WebKitGPUProcess.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\"<repo>\\engines\\pw\\webkit-2405\\WebKitGPUProcess.exe\" -type 2 -processIdentifier 4 -clientIdentifier 820"
+    },
+    {
+      "pid": 31196,
+      "name": "WebKitWebProcess.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\"<repo>\\engines\\pw\\webkit-2405\\WebKitWebProcess.exe\" -type 0 -processIdentifier 5 -clientIdentifier 904"
+    },
+    {
+      "pid": 44968,
+      "name": "conhost.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\\??\\C:\\WINDOWS\\system32\\conhost.exe 0x4"
+    },
+    {
+      "pid": 9348,
+      "name": "conhost.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\\??\\C:\\WINDOWS\\system32\\conhost.exe 0x4"
+    },
+    {
+      "pid": 38092,
+      "name": "conhost.exe",
+      "integrity": "Medium",
+      "rid": 8192,
+      "appContainer": false,
+      "restricted": false,
+      "commandLine": "\\??\\C:\\WINDOWS\\system32\\conhost.exe 0x4"
+    }
+  ],
+  "summary": {
+    "totalProcesses": 7,
+    "belowMediumOrAppContainer": 0,
+    "errors": 0
+  },
+  "engine": "webkit",
+  "servoArgs": null,
+  "pageLoaded": true
+}

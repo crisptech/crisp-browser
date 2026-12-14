@@ -1,0 +1,110 @@
+//! crisp: the Crisp browser.
+//!
+//! Usage: `crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--compositing]`
+//!
+//! - `URL`: page to open (anything the address bar accepts, including a search).
+//! - `--profile DIR`: where cookies, cache and site data are kept.
+//!   Default `%LOCALAPPDATA%\Crisp\Profile`.
+//! - `--filters FILE`: filter list (Adblock Plus / uBlock Origin syntax) for ad and tracker
+//!   blocking. Repeat for more lists. Default: every `*.txt` in `filters\` next to crisp.exe.
+//! - `--no-block`: turn ad and tracker blocking off.
+//! - `--compositing`: turn GPU compositing on (it renders a black page in the current
+//!   WebKit Cairo build, so it is off by default).
+//!
+//! WebKit2.dll is found through `CRISP_WEBKIT_BIN`, next to crisp.exe, or in this repo's
+//! `third_party\WebKit\WebKitBuild\Release\bin`.
+
+#![windows_subsystem = "windows"]
+
+mod address;
+mod blocking;
+mod browser;
+mod tabs;
+mod webkit;
+mod win32;
+
+use std::path::PathBuf;
+
+fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, String> {
+    let mut url = None;
+    let mut profile = None;
+    let mut compositing = false;
+    let mut filters = Vec::new();
+    let mut no_block = false;
+    let mut args = args.peekable();
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--profile" => profile = Some(PathBuf::from(args.next().ok_or("--profile needs a folder")?)),
+            "--compositing" => compositing = true,
+            "--filters" => filters.push(PathBuf::from(args.next().ok_or("--filters needs a file")?)),
+            "--no-block" => no_block = true,
+            s if s.starts_with("--") => return Err(format!("unknown option {s}")),
+            _ => url = address::resolve(&a),
+        }
+    }
+    let filters = match (no_block, filters.is_empty()) {
+        (true, _) => Vec::new(),
+        (false, true) => blocking::default_lists(),
+        (false, false) => filters,
+    };
+    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), compositing, filters })
+}
+
+fn main() {
+    let opts = match parse_args(std::env::args().skip(1)) {
+        Ok(o) => o,
+        Err(e) => {
+            win32::message_box(std::ptr::null_mut(), &e, "Crisp", win32::MB_OK | win32::MB_ICONERROR);
+            std::process::exit(2);
+        }
+    };
+    let api = webkit::find_bin()
+        .ok_or_else(|| "WebKit2.dll was not found. Build WebKit (scripts\\build-webkit.ps1) or set CRISP_WEBKIT_BIN.".to_string())
+        .and_then(|bin| webkit::load(&bin));
+    match api {
+        Ok(api) => std::process::exit(browser::run(api, opts)),
+        Err(e) => {
+            win32::message_box(std::ptr::null_mut(), &e, "Crisp", win32::MB_OK | win32::MB_ICONERROR);
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<browser::Options, String> {
+        parse_args(args.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn parses_url_profile_and_compositing() {
+        let o = parse(&["example.com", "--profile", r"C:\tmp\p", "--compositing"]).unwrap();
+        assert_eq!(o.url.as_deref(), Some("https://example.com"));
+        assert_eq!(o.profile, PathBuf::from(r"C:\tmp\p"));
+        assert!(o.compositing);
+    }
+
+    #[test]
+    fn defaults() {
+        let o = parse(&[]).unwrap();
+        assert_eq!(o.url, None);
+        assert!(!o.compositing);
+        assert!(o.profile.ends_with(r"Crisp\Profile"));
+    }
+
+    #[test]
+    fn filters_and_no_block() {
+        let o = parse(&["--filters", "a.txt", "--filters", "b.txt"]).unwrap();
+        assert_eq!(o.filters, [PathBuf::from("a.txt"), PathBuf::from("b.txt")]);
+        assert!(parse(&["--filters", "a.txt", "--no-block"]).unwrap().filters.is_empty());
+    }
+
+    #[test]
+    fn rejects_bad_options() {
+        assert!(parse(&["--filters"]).is_err());
+        assert!(parse(&["--profile"]).is_err());
+        assert!(parse(&["--nope"]).is_err());
+    }
+}
