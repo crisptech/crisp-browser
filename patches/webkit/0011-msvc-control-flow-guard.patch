@@ -1,0 +1,24 @@
+diff --git a/Source/cmake/OptionsMSVC.cmake b/Source/cmake/OptionsMSVC.cmake
+index 4b4d676b3..05e97a5c3 100644
+--- a/Source/cmake/OptionsMSVC.cmake
++++ b/Source/cmake/OptionsMSVC.cmake
+@@ -82,6 +82,19 @@ MSVC_ADD_COMPILE_OPTIONS(/Zi /GS)
+ # as it makes it unsafe to pointer-compare functions with identical definitions.
+ add_link_options(/DEBUG /OPT:NOICF /OPT:REF)
+ 
++# Control Flow Guard: Windows checks each indirect call against the image's list of valid call
++# targets. Executable memory allocated at run time (JIT code) stays callable by default.
++# clang-cl's default x64 "dispatch" mechanism passes the call target in RAX, but its SysV
++# calling convention (SYSV_ABI, used for JIT operations and compiled code on Windows) has no
++# slot for it: the target lands in the next argument register and the call jumps to whatever
++# RAX held. The "check" mechanism validates the target in a separate call first, so every
++# calling convention works.
++MSVC_ADD_COMPILE_OPTIONS(/guard:cf)
++if (COMPILER_IS_CLANG_CL)
++    MSVC_ADD_COMPILE_OPTIONS(/clang:-fwin-cfg-mechanism=check)
++endif ()
++add_link_options(/guard:cf)
++
+ # We do not use exceptions
+ add_definitions(-D_HAS_EXCEPTIONS=0)
+ string(REGEX REPLACE "/EH[-a-z]+" "" CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS})

@@ -1,0 +1,22 @@
+{
+    "secret":  "955549ea109a6af4ed313d2f",
+    "set":  "set",
+    "cookieFiles":  [
+                        "Cookies.db 4096 bytes",
+                        "Cookies.db-shm 32768 bytes",
+                        "Cookies.db-wal 65952 bytes"
+                    ],
+    "keyFile":  false,
+    "plainTextFiles":  [
+                           "Cookies.db-wal"
+                       ],
+    "encryptedValueFiles":  [
+
+                            ],
+    "readBack":  "read:955549ea109a6af4ed313d2f",
+    "readBackOk":  true,
+    "plainTextFilesAfterRead":  [
+                                    "Cookies.db"
+                                ],
+    "profile":  "cookie-baseline-010"
+}

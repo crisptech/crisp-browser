@@ -11,28 +11,28 @@ dashboard shows its gaps in red until they are fixed.
 
 **Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
-public pages and test accounts only. This is a developer preview, measured on 2026-12-13
-(v0.1.0, WebKit commit 7340174b9):
+public pages and test accounts only. This is a developer preview, measured on 2026-12-13 and
+2026-12-14 (0.2.0, WebKit commit 7340174b9 with patches 0001 to 0012):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
 | Page processes sandboxed | **No.** 0 of 3 WebKit processes are below Medium integrity or in an AppContainer (crisp-guard). A page that exploits a WebKit bug runs with your full user rights: your files, other programs' data and this browser's cookies. | 4 of 6 (renderers at Untrusted integrity) |
-| Exploit protections | 8 of 16: DEP and ASLR on; Control Flow Guard and Arbitrary Code Guard off in all 4 processes. | 22 of 28 |
-| crisp-guard score | 50 of 100 (sandbox 0/30, protections 10/20, Google contact 15/15, memory 15/15) | 66 of 100 |
-| Broken HTTPS refused | 9 of 9 refused (expired, wrong host, self-signed, untrusted root, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
-| Error shown when HTTPS is refused | **No.** The page stays blank and the status bar says "Done". | Warning page |
-| Revoked certificates | **Not checked.** revoked.badssl.com loads. | Partly checked |
-| HTTP vs HTTPS indicator | **None** beyond the address text. | Yes |
+| Exploit protections | 13 of 16 (8 in 0.1.0): DEP, ASLR and Control Flow Guard on in all 4 processes, Arbitrary Code Guard on in the network process. The WebKit processes also block legacy DLL injection points and DLLs from network shares or low-integrity files, and inherit only their IPC handle (`trial\security-shell.ps1`, `trial\mitigations-shell.ps1`). Arbitrary Code Guard cannot go on in the page process while it runs a JavaScript JIT. WebKit's third-party libraries (curl, LibreSSL, SQLite and others from vcpkg) are not built with Control Flow Guard yet. | 22 of 28 |
+| crisp-guard score | 58 of 100 (50 in 0.1.0; sandbox 0/30, protections 16.25/20, Google contact 15/15, memory 15/15) | 66 of 100 |
+| Broken HTTPS refused | 7 of 7 refused (expired, wrong host, self-signed, untrusted root, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
+| Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 8 of 8 refused pages explained (the 7 above plus an unknown site), against 0 in 0.1.0. | Warning page |
+| Revoked certificates | **Not checked.** revoked.badssl.com loads and is labelled "Secure (HTTPS)". | Partly checked |
+| HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". It does not yet flag HTTPS pages that pull in plain HTTP parts. | Yes |
 | Phishing and malware warnings | **None** (Safe Browsing is a Google service; no replacement yet). | Yes |
-| Cookies on disk | **Unencrypted.** Login sessions are stored in plain SQLite (`Cookies.db` in the profile), readable by any program running as you. | Encrypted |
+| Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
 | Security updates | **None.** WebKit is built from a development snapshot and nothing updates it, or the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4. Filter lists do not update either. | Automatic |
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
-What would change this verdict: a sandbox for WebKit's page process, Control Flow Guard and
-Arbitrary Code Guard on, encrypted cookies, visible certificate errors and an HTTPS indicator,
-and a way to ship security updates. These are on the roadmap below (stages 3 and 5). Brave
-cells without a number are its documented behaviour, not measured here.
+What would change this verdict: above all a sandbox for WebKit's page process and a way to
+ship security updates, then revocation checks.
+These are on the roadmap below (stages 3 and 5). Brave cells without a number are its
+documented behaviour, not measured here.
 
 ## Layout
 
@@ -149,7 +149,10 @@ Without them the status bar says "Ad blocking off" and pages load unfiltered.
 What works: tabs (New Tab, Close Tab, click a tab, middle-click to close), links that open a
 new tab, Back, Forward, Reload and Stop, the address bar (a web address gets `https://`; other
 text searches DuckDuckGo), page alerts and confirm boxes, page titles in tabs and the window,
-load progress in the status bar, and per-monitor DPI scaling. Network ad and tracker blocking:
+load progress in the status bar, the connection in the status bar ("Secure (HTTPS)", "Not
+secure (HTTP)" or "Not loaded"), an error page when a page cannot load (refused certificate,
+weak encryption, unknown site, no answer; there is no way past a refused certificate), and
+per-monitor DPI scaling. Network ad and tracker blocking:
 crisp-block turns the filter lists into one WebKit content rule list, which WebKit compiles
 once and keeps in the profile (`ContentRules`); later starts reuse it until a list changes.
 Tabs wait for the rules before loading, so no page is fetched unfiltered, and the status bar
@@ -174,15 +177,18 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
 
 | | Crisp shell | Trial WebKit | Brave |
 |---|---|---|---|
-| Blank | 38 MB | 40 MB | 87 MB |
-| 1 tab | 133 MB | 141 MB | 166 MB |
-| 5 tabs | 1,057 MB | 1,144 MB | 719 MB |
-| 10 tabs | 1,496 MB | 1,995 MB | 1,289 MB |
-| 20 tabs | 3,038 MB | 4,022 MB | 2,647 MB |
-| 20 opened, 17 closed | 645 MB | 417 MB | 689 MB |
+| Blank | 41 MB | 40 MB | 87 MB |
+| 1 tab | 136 MB | 141 MB | 166 MB |
+| 5 tabs | 1,097 MB | 1,144 MB | 719 MB |
+| 10 tabs | 1,527 MB | 1,995 MB | 1,289 MB |
+| 20 tabs | 3,429 MB | 4,022 MB | 2,647 MB |
+| 20 opened, 17 closed | 633 MB | 417 MB | 689 MB |
 
 With every tab live, Brave still uses less memory from 5 tabs up. The under-1 GB goal depends
-on tab sleeping (crisp-tabs), which is not built yet.
+on tab sleeping (crisp-tabs), which is not built yet. The Crisp column was measured on
+2026-12-14, the other two on 2026-12-12, and the live sites change daily. Control Flow Guard
+costs about 2.5 MB at a blank start and nothing measurable with tabs: in a same-day run with
+it forced off, 20 tabs took 3,507 MB.
 
 Ad and tracker blocking with EasyList plus EasyPrivacy (one run each, 20 seconds per page,
 11 "reading" sites from `trial\sites.json`, `node trial\run-block.js <crisp|crisp-noblock|brave>`).
@@ -211,12 +217,29 @@ YouTube ads.
 - `trial\block-shell.ps1` checks blocking on a local page: a script matched by the list is
   blocked, one that is not still loads, and both load with `--no-block`.
 
+Security checks (the results feed the "Security status" table above):
+
+- `trial\tls-shell.ps1`: broken HTTPS on badssl.com, one launch per case (about 3 minutes);
+  checks that each refusal shows an error page and reads the connection label.
+- `trial\cookie-shell.ps1`: sets a random cookie on a local page, searches the cookie files
+  for it in plain text, then restarts and reads it back. `trial\cookie-crypto-bench.ps1`
+  times the encryption.
+- `trial\security-shell.ps1` (crisp-guard score) and `trial\mitigations-shell.ps1` (the
+  exploit mitigations Windows reports for each process).
+- `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
+  (about 1 minute), to check that a protection does not slow pages down.
+
 ## Building WebKit
 
 The browser engine is WebKit's Windows port, built from source with Cairo (an independent
 graphics library) instead of Google's Skia. Our fixes to WebKit live in `patches/webkit/` and are
 applied automatically. They also turn on WebKit's content rule lists (off by default on Windows),
-which crisp-block uses for network blocking.
+which crisp-block uses for network blocking, encrypt stored cookie values (0009), and start
+WebKit's processes with Windows exploit mitigations and only the handles they need (0010).
+0011 builds WebKit with Control Flow Guard in clang's "check" mode: the default "dispatch" mode
+sends calls that use the SysV convention (WebKit's JIT code on Windows) to the wrong address.
+0012 reserves the JIT's 1 GB of address space as no-access until it is used, so Control Flow
+Guard does not spend 16 MB per process marking all of it as valid call targets.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
@@ -272,8 +295,9 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
 3. **Daily use:** RAM cap with tab sleeping (under 1 GB with 20 tabs), ad blocking that beats
    Brave on measured counts, local-only bookmarks, history, downloads and settings,
    themes (the classic Win95-style look, a dark mode and others), and the basics for safe
-   sign-in: a certificate error page, an HTTPS indicator, encrypted cookies, Control Flow
-   Guard and Arbitrary Code Guard, and a way to ship security updates.
+   sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies
+   (done), Control Flow Guard (done) and Arbitrary Code Guard
+   (done for the network process), revocation checks, and a way to ship security updates.
 4. **Public alpha:** public repository, contribution guide, automated builds, and a Crisp Tech
    home page.
 5. **Closing engine gaps:** a sandbox for page processes, YouTube playback (Media Source

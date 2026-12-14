@@ -7,6 +7,7 @@
 
 use crate::address;
 use crate::blocking::{self, Built};
+use crate::security::{self, Connection};
 use crate::tabs::Tabs;
 use crate::webkit::{self, Api, Ref};
 use crate::win32::*;
@@ -63,6 +64,10 @@ struct Tab {
     loading: bool,
     can_back: bool,
     can_forward: bool,
+    /// The tab shows Crisp's error page (set when that page commits).
+    error: bool,
+    /// An error page was requested; the next commit is that page.
+    error_pending: bool,
 }
 
 struct Controls {
@@ -355,6 +360,8 @@ fn open_tab(config: Option<Ref>, url: Option<&str>, activate: bool) -> Ref {
             loading: false,
             can_back: false,
             can_forward: false,
+            error: false,
+            error_pending: false,
         };
         // Opened in the background; select_tab below hides the old view and shows this one.
         let at = a.tabs.open(tab, false);
@@ -526,11 +533,55 @@ unsafe fn install_clients(page: Ref, id: usize) {
     ui.slots[webkit::ui::RUN_JAVASCRIPT_ALERT] = on_alert as *const c_void;
     ui.slots[webkit::ui::RUN_JAVASCRIPT_CONFIRM] = on_confirm as *const c_void;
     ui.slots[webkit::ui::RUN_JAVASCRIPT_PROMPT] = on_prompt as *const c_void;
-    // SAFETY: both structs match WebKit's layouts (tested in webkit.rs) and are copied.
+
+    let mut nav = webkit::NavigationClientV0 { version: 0, client_info: id as *const c_void, slots: [std::ptr::null(); 21] };
+    nav.slots[webkit::nav::DID_FAIL_PROVISIONAL_NAVIGATION] = on_load_failed as *const c_void;
+    nav.slots[webkit::nav::DID_COMMIT_NAVIGATION] = on_commit as *const c_void;
+    // SAFETY: the structs match WebKit's layouts (tested in webkit.rs) and are copied.
     unsafe {
         (wk.WKPageSetPageStateClient)(page, &state as *const _ as *const c_void);
         (wk.WKPageSetPageUIClient)(page, &ui as *const _ as *const c_void);
+        (wk.WKPageSetPageNavigationClient)(page, &nav as *const _ as *const c_void);
     }
+}
+
+/// A page failed before anything was shown (refused certificate, unknown host, no answer):
+/// show Crisp's error page in its place, with the failed address kept for Back and Reload.
+unsafe extern "C" fn on_load_failed(page: Ref, _navigation: Ref, error: Ref, _user_data: Ref, info: *const c_void) {
+    let wk = wk();
+    // SAFETY: error is live for this callback; copied strings and URLs are released by take_*.
+    let (domain, code, url, detail) = unsafe {
+        (
+            wk.take_string((wk.WKErrorCopyDomain)(error)),
+            (wk.WKErrorGetErrorCode)(error),
+            wk.take_url((wk.WKErrorCopyFailingURL)(error)),
+            wk.take_string((wk.WKErrorCopyLocalizedDescription)(error)),
+        )
+    };
+    let Some(failure) = security::classify(&domain, code) else { return };
+    let (_, html) = security::error_page(failure, &url, &domain, code, &detail);
+    let id = info as usize;
+    with_app(|a| {
+        if let Some(t) = a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get_mut(i)) {
+            t.error_pending = true;
+        }
+    });
+    let (html, unreachable) = (wk.string(&html), wk.url(&url));
+    // SAFETY: page is live; WebKit copies the HTML and URL. No base URL: the page is inline.
+    unsafe { (wk.WKPageLoadAlternateHTMLString)(page, html, std::ptr::null(), unreachable) };
+    wk.release(html);
+    wk.release(unreachable);
+}
+
+unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, info: *const c_void) {
+    let id = info as usize;
+    with_app(|a| {
+        if let Some(t) = a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get_mut(i)) {
+            t.error = std::mem::take(&mut t.error_pending);
+        }
+    });
+    // SAFETY: posting to our own window; the tab id travels in wParam.
+    unsafe { PostMessageW(main_hwnd(), WM_TAB_STATE, id, STATE_CHANGED) };
 }
 
 const STATE_CHANGED: isize = 0;
@@ -676,6 +727,9 @@ fn layout() {
         unsafe {
             GetClientRect(a.hwnd, &mut rc);
             SendMessageW(a.c.status, WM_SIZE, 0, 0);
+            // Part 0: the connection label, read by the test scripts with WM_GETTEXT.
+            let parts = [px(130.0), -1];
+            SendMessageW(a.c.status, SB_SETPARTS, parts.len(), parts.as_ptr() as isize);
             GetWindowRect(a.c.status, &mut sb);
             let status_h = sb.bottom - sb.top;
             let (w, h) = (rc.right, rc.bottom);
@@ -729,7 +783,9 @@ fn update_chrome() {
                 status.push_str(&a.block.note);
             }
             let ws = wide(status);
-            SendMessageW(a.c.status, SB_SETTEXTW, 0, ws.as_ptr() as isize);
+            SendMessageW(a.c.status, SB_SETTEXTW, 1, ws.as_ptr() as isize);
+            let connection = wide(Connection::for_url(&t.url, t.error).label());
+            SendMessageW(a.c.status, SB_SETTEXTW, 0, connection.as_ptr() as isize);
             let title = if t.title.is_empty() { "Crisp".to_string() } else { format!("{} - Crisp", t.title) };
             set_text(a.hwnd, &title);
         }

@@ -19,6 +19,7 @@
 mod address;
 mod blocking;
 mod browser;
+mod security;
 mod tabs;
 mod webkit;
 mod win32;

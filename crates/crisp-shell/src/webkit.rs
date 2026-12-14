@@ -88,6 +88,12 @@ webkit_api! {
     WKPageGetEstimatedProgress: fn(Ref) -> f64;
     WKPageSetPageStateClient: fn(Ref, *const c_void);
     WKPageSetPageUIClient: fn(Ref, *const c_void);
+    WKPageSetPageNavigationClient: fn(Ref, *const c_void);
+    WKPageLoadAlternateHTMLString: fn(Ref, Ref, Ref, Ref);
+    WKErrorCopyDomain: fn(Ref) -> Ref;
+    WKErrorGetErrorCode: fn(Ref) -> i32;
+    WKErrorCopyFailingURL: fn(Ref) -> Ref;
+    WKErrorCopyLocalizedDescription: fn(Ref) -> Ref;
     WKPageRunJavaScriptAlertResultListenerCall: fn(Ref);
     WKPageRunJavaScriptConfirmResultListenerCall: fn(Ref, bool);
     WKPageRunJavaScriptPromptResultListenerCall: fn(Ref, Ref);
@@ -234,6 +240,21 @@ pub mod ui {
     pub const RUN_JAVASCRIPT_PROMPT: usize = 60;
 }
 
+/// WKPageNavigationClientV0: version, clientInfo, then 21 callbacks (see
+/// WKPageNavigationClient.h). Unset callbacks keep WebKit's defaults (allow the navigation).
+#[repr(C)]
+pub struct NavigationClientV0 {
+    pub version: i32,
+    pub client_info: *const c_void,
+    pub slots: [*const c_void; 21],
+}
+
+/// Slots in WKPageNavigationClientV0.
+pub mod nav {
+    pub const DID_FAIL_PROVISIONAL_NAVIGATION: usize = 5;
+    pub const DID_COMMIT_NAVIGATION: usize = 6;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,6 +267,8 @@ mod tests {
         assert_eq!(std::mem::offset_of!(UiClientV13, slots), 16);
         assert_eq!(std::mem::size_of::<UiClientV13>(), 16 + 72 * 8);
         const { assert!(ui::RUN_JAVASCRIPT_PROMPT < 72) };
+        assert_eq!(std::mem::offset_of!(NavigationClientV0, slots), 16);
+        assert_eq!(std::mem::size_of::<NavigationClientV0>(), 16 + 21 * 8);
     }
 
     #[test]

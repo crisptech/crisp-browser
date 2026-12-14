@@ -1,0 +1,59 @@
+diff --git a/Source/WTF/wtf/win/OSAllocatorWin.cpp b/Source/WTF/wtf/win/OSAllocatorWin.cpp
+index 2111e7b31..433de8a9b 100644
+--- a/Source/WTF/wtf/win/OSAllocatorWin.cpp
++++ b/Source/WTF/wtf/win/OSAllocatorWin.cpp
+@@ -45,9 +45,29 @@ static inline DWORD protection(bool writable, bool executable)
+         (writable ? PAGE_READWRITE : PAGE_READONLY);
+ }
+ 
+-void* OSAllocator::tryReserveUncommitted(size_t bytes, Usage, void* address, bool writable, bool executable, bool, unsigned)
++// Reserved pages cannot be touched whatever their protection; commit() sets the real one. An
++// executable reservation would make Control Flow Guard mark the whole range as valid call
++// targets up front (16 MB of bitmap for the 1 GB JIT pool), so reserve as no-access.
++// Under Arbitrary Code Guard an executable reservation used to fail here, which is how the JIT
++// turns itself off; keep that, or the first executable commit would crash instead.
++static bool dynamicCodeProhibited()
+ {
+-    return VirtualAlloc(address, bytes, MEM_RESERVE, protection(writable, executable));
++    PROCESS_MITIGATION_DYNAMIC_CODE_POLICY policy { };
++    return GetProcessMitigationPolicy(GetCurrentProcess(), ProcessDynamicCodePolicy, &policy, sizeof(policy)) && policy.ProhibitDynamicCode;
++}
++
++static void* reserve(void* address, size_t bytes, bool executable, MEM_EXTENDED_PARAMETER* param)
++{
++    if (executable && dynamicCodeProhibited())
++        return nullptr;
++    if (param)
++        return VirtualAlloc2Ptr()(nullptr, address, bytes, MEM_RESERVE, PAGE_NOACCESS, param, 1);
++    return VirtualAlloc(address, bytes, MEM_RESERVE, PAGE_NOACCESS);
++}
++
++void* OSAllocator::tryReserveUncommitted(size_t bytes, Usage, void* address, bool, bool executable, bool, unsigned)
++{
++    return reserve(address, bytes, executable, nullptr);
+ }
+ 
+ void* OSAllocator::reserveUncommitted(size_t bytes, Usage usage, void* address, bool writable, bool executable, bool jitCageEnabled, unsigned numGuardPagesToAddOnEachEnd)
+@@ -57,7 +77,7 @@ void* OSAllocator::reserveUncommitted(size_t bytes, Usage usage, void* address,
+     return result;
+ }
+ 
+-void* OSAllocator::tryReserveUncommittedAligned(size_t bytes, size_t alignment, Usage usage, void* address, bool writable, bool executable, bool, unsigned)
++void* OSAllocator::tryReserveUncommittedAligned(size_t bytes, size_t alignment, Usage usage, void* address, bool, bool executable, bool, unsigned)
+ {
+     ASSERT(hasOneBitSet(alignment) && alignment >= pageSize());
+ 
+@@ -67,11 +87,10 @@ void* OSAllocator::tryReserveUncommittedAligned(size_t bytes, size_t alignment,
+         addressReqs.Alignment = alignment;
+         param.Type = MemExtendedParameterAddressRequirements;
+         param.Pointer = &addressReqs;
+-        void* result = VirtualAlloc2Ptr()(nullptr, address, bytes, MEM_RESERVE, protection(writable, executable), &param, 1);
+-        return result;
++        return reserve(address, bytes, executable, &param);
+     }
+ 
+-    void* result = tryReserveUncommitted(bytes + alignment, usage, address);
++    void* result = tryReserveUncommitted(bytes + alignment, usage, address, true, executable);
+     // There's no way to release the reserved memory on Windows, from what I can tell as the whole segment has to be released at once.
+     char* aligned = reinterpret_cast<char*>(roundUpToMultipleOf(alignment, reinterpret_cast<uintptr_t>(result)));
+     return aligned;

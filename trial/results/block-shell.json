@@ -2,14 +2,14 @@
     {
         "run":  "first start",
         "title":  "tracker:blocked app:loaded",
-        "pageMs":  469,
-        "blocking":  "49 ms: Blocking 2 rules"
+        "pageMs":  398,
+        "blocking":  "42 ms: Blocking 2 rules"
     },
     {
         "run":  "second start",
         "title":  "tracker:blocked app:loaded",
-        "pageMs":  254,
-        "blocking":  "13 ms: Blocking 2 rules"
+        "pageMs":  255,
+        "blocking":  "19 ms: Blocking 2 rules"
     },
     {
         "run":  "no-block control",

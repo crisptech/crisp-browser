@@ -1,0 +1,233 @@
+//! What the user is told about a page's connection: the error page shown when a page fails to
+//! load (most importantly a refused certificate), and the connection label in the status bar.
+//!
+//! There is no "continue anyway" button: a refused certificate stays refused.
+
+/// Why a page did not load, from WebKit's error domain and code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The site's certificate failed verification (expired, wrong host, self-signed, untrusted).
+    Certificate,
+    /// The secure connection could not be set up (old TLS version, weak cipher or key).
+    SecureConnection,
+    /// The site's name was not found (DNS).
+    NotFound,
+    /// The site did not answer or dropped the connection.
+    Unreachable,
+    /// Crisp's ad and tracker blocking refused the page itself.
+    Blocked,
+    /// Anything else, shown with WebKit's own description.
+    Other,
+}
+
+/// Curl codes (WebKit's network backend on Windows); see curl.h.
+const CURLE_COULDNT_RESOLVE_PROXY: i32 = 5;
+const CURLE_COULDNT_RESOLVE_HOST: i32 = 6;
+const CURLE_COULDNT_CONNECT: i32 = 7;
+const CURLE_OPERATION_TIMEDOUT: i32 = 28;
+const CURLE_SSL_CONNECT_ERROR: i32 = 35;
+const CURLE_ABORTED_BY_CALLBACK: i32 = 42;
+const CURLE_GOT_NOTHING: i32 = 52;
+const CURLE_SEND_ERROR: i32 = 55;
+const CURLE_RECV_ERROR: i32 = 56;
+const CURLE_SSL_CERTPROBLEM: i32 = 58;
+const CURLE_SSL_CIPHER: i32 = 59;
+const CURLE_PEER_FAILED_VERIFICATION: i32 = 60;
+const CURLE_SSL_ISSUER_ERROR: i32 = 83;
+const CURLE_SSL_PINNEDPUBKEYNOTMATCH: i32 = 90;
+const CURLE_SSL_INVALIDCERTSTATUS: i32 = 91;
+
+/// WebKit's own codes (domain "WebKitErrorDomain" on Windows); see WKErrorRef.h and APIError.h.
+const WEBKIT_FRAME_LOAD_INTERRUPTED: i32 = 102;
+const WEBKIT_BLOCKED_BY_CONTENT_BLOCKER: i32 = 104;
+const WEBKIT_CANCELLED: i32 = 302;
+
+/// Sorts a failed load. `None` means no error page: the load was cancelled or replaced (the
+/// user clicked Stop or went somewhere else), which is not an error.
+pub fn classify(domain: &str, code: i32) -> Option<Failure> {
+    match domain {
+        "CurlErrorDomain" => Some(match code {
+            0 | CURLE_ABORTED_BY_CALLBACK => return None,
+            CURLE_PEER_FAILED_VERIFICATION | CURLE_SSL_CERTPROBLEM | CURLE_SSL_ISSUER_ERROR
+            | CURLE_SSL_PINNEDPUBKEYNOTMATCH | CURLE_SSL_INVALIDCERTSTATUS => Failure::Certificate,
+            CURLE_SSL_CONNECT_ERROR | CURLE_SSL_CIPHER => Failure::SecureConnection,
+            CURLE_COULDNT_RESOLVE_HOST | CURLE_COULDNT_RESOLVE_PROXY => Failure::NotFound,
+            CURLE_COULDNT_CONNECT | CURLE_OPERATION_TIMEDOUT | CURLE_GOT_NOTHING | CURLE_SEND_ERROR
+            | CURLE_RECV_ERROR => Failure::Unreachable,
+            _ => Failure::Other,
+        }),
+        "WebKitErrorDomain" | "WebKitPolicyError" | "WebKitNetworkError" => match code {
+            WEBKIT_FRAME_LOAD_INTERRUPTED | WEBKIT_CANCELLED => None,
+            WEBKIT_BLOCKED_BY_CONTENT_BLOCKER => Some(Failure::Blocked),
+            _ => Some(Failure::Other),
+        },
+        _ => Some(Failure::Other),
+    }
+}
+
+/// Start of every error page title; the test scripts look for it.
+pub const TITLE_PREFIX: &str = "Not loaded";
+
+/// The error page: (title, HTML). `detail` is WebKit's description, shown in small print.
+pub fn error_page(failure: Failure, url: &str, domain: &str, code: i32, detail: &str) -> (String, String) {
+    let host = host_of(url);
+    let (short, lead, advice) = match failure {
+        Failure::Certificate => (
+            "certificate refused",
+            format!("Crisp refused the connection to <b>{}</b> because its security certificate could not be verified.", escape(&host)),
+            "The certificate may be expired, made for a different site, or not issued by a trusted authority. \
+             Someone could be pretending to be this site, so Crisp stopped before sending anything to it. \
+             There is no way to continue to this page.",
+        ),
+        Failure::SecureConnection => (
+            "insecure connection refused",
+            format!("Crisp refused the connection to <b>{}</b> because the site only offers outdated or weak encryption.", escape(&host)),
+            "The site uses an old TLS version or a weak cipher or key that Crisp does not accept. \
+             There is no way to continue to this page.",
+        ),
+        Failure::NotFound => (
+            "site not found",
+            format!("Crisp could not find <b>{}</b>.", escape(&host)),
+            "Check the address for typing mistakes, and check that this computer is online.",
+        ),
+        Failure::Unreachable => (
+            "no answer",
+            format!("<b>{}</b> did not answer.", escape(&host)),
+            "The site may be down, or this computer may be offline. Press Reload to try again.",
+        ),
+        Failure::Blocked => (
+            "blocked",
+            format!("Crisp blocked <b>{}</b>.", escape(&host)),
+            "This address is on the ad and tracker filter lists. To open it anyway, start Crisp with --no-block.",
+        ),
+        Failure::Other => (
+            "error",
+            format!("Crisp could not open <b>{}</b>.", escape(&host)),
+            "Press Reload to try again.",
+        ),
+    };
+    let title = format!("{TITLE_PREFIX}: {short}");
+    let html = format!(
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>{title}</title><style>\
+         body{{background:#c0c0c0;font:14px Tahoma,Verdana,sans-serif;margin:0;padding:40px}}\
+         .box{{max-width:620px;margin:0 auto;background:#fff;border:2px outset #dfdfdf;padding:24px 28px}}\
+         h1{{font-size:18px;margin:0 0 14px}}p{{line-height:1.45}}\
+         .url{{word-break:break-all;color:#333}}.small{{color:#555;font-size:12px;margin-top:22px}}\
+         </style></head><body><div class=\"box\"><h1>{title}</h1><p>{lead}</p><p>{advice}</p>\
+         <p class=\"url\">{url}</p><p class=\"small\">{detail} ({domain} {code})</p></div></body></html>",
+        title = escape(&title),
+        url = escape(url),
+        detail = escape(detail),
+        domain = escape(domain),
+    );
+    (title, html)
+}
+
+/// The connection label for the status bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connection {
+    /// No page, or a local page (about:, file:).
+    None,
+    /// HTTPS: the certificate passed verification (Crisp never loads a page that fails it).
+    Secure,
+    /// Plain HTTP: anyone on the network can read and change the page.
+    NotSecure,
+    /// The tab shows an error page.
+    Refused,
+}
+
+impl Connection {
+    pub fn for_url(url: &str, error: bool) -> Connection {
+        if error {
+            return Connection::Refused;
+        }
+        let lower = url.trim().to_ascii_lowercase();
+        if lower.starts_with("https://") {
+            Connection::Secure
+        } else if lower.starts_with("http://") {
+            Connection::NotSecure
+        } else {
+            Connection::None
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Connection::None => "",
+            Connection::Secure => "Secure (HTTPS)",
+            Connection::NotSecure => "Not secure (HTTP)",
+            Connection::Refused => "Not loaded",
+        }
+    }
+}
+
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = &rest[..end];
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    if host.is_empty() { url.to_string() } else { host.to_string() }
+}
+
+fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn certificate_and_handshake_errors_get_a_page() {
+        assert_eq!(classify("CurlErrorDomain", 60), Some(Failure::Certificate));
+        assert_eq!(classify("CurlErrorDomain", 35), Some(Failure::SecureConnection));
+        assert_eq!(classify("CurlErrorDomain", 6), Some(Failure::NotFound));
+        assert_eq!(classify("CurlErrorDomain", 7), Some(Failure::Unreachable));
+        assert_eq!(classify("CurlErrorDomain", 1), Some(Failure::Other));
+        assert_eq!(classify("WebKitErrorDomain", 104), Some(Failure::Blocked));
+    }
+
+    #[test]
+    fn cancelled_loads_get_no_page() {
+        assert_eq!(classify("WebKitErrorDomain", 302), None);
+        assert_eq!(classify("WebKitErrorDomain", 102), None);
+        assert_eq!(classify("CurlErrorDomain", 42), None);
+    }
+
+    #[test]
+    fn error_page_escapes_and_names_the_host() {
+        let (title, html) = error_page(Failure::Certificate, "https://a.example/<x>?q=\"1\"", "CurlErrorDomain", 60, "SSL <peer>");
+        assert_eq!(title, "Not loaded: certificate refused");
+        assert!(html.contains("<b>a.example</b>"));
+        assert!(html.contains("https://a.example/&lt;x&gt;?q=&quot;1&quot;"));
+        assert!(html.contains("SSL &lt;peer&gt; (CurlErrorDomain 60)"));
+        assert!(!html.contains("<x>"));
+        assert!(!html.to_lowercase().contains("continue to the site"));
+    }
+
+    #[test]
+    fn host_of_strips_scheme_path_and_user() {
+        assert_eq!(host_of("https://user@a.example:8443/p?q#f"), "a.example:8443");
+        assert_eq!(host_of("about:blank"), "about:blank");
+    }
+
+    #[test]
+    fn connection_labels() {
+        assert_eq!(Connection::for_url("https://a.example/", false), Connection::Secure);
+        assert_eq!(Connection::for_url("HTTP://a.example/", false), Connection::NotSecure);
+        assert_eq!(Connection::for_url("https://a.example/", true), Connection::Refused);
+        assert_eq!(Connection::for_url("about:blank", false), Connection::None);
+        assert_eq!(Connection::NotSecure.label(), "Not secure (HTTP)");
+    }
+}

@@ -1,0 +1,292 @@
+diff --git a/Source/WebCore/platform/network/curl/CookieJarDB.cpp b/Source/WebCore/platform/network/curl/CookieJarDB.cpp
+index b33372272..183f9df06 100644
+--- a/Source/WebCore/platform/network/curl/CookieJarDB.cpp
++++ b/Source/WebCore/platform/network/curl/CookieJarDB.cpp
+@@ -43,6 +43,15 @@
+ #include <wtf/WallTime.h>
+ #include <wtf/text/MakeString.h>
+ 
++#if OS(WINDOWS)
++#include <windows.h>
++#include <bcrypt.h>
++#include <wincrypt.h>
++#include <wtf/text/Base64.h>
++#pragma comment(lib, "bcrypt.lib")
++#pragma comment(lib, "crypt32.lib")
++#endif
++
+ namespace WebCore {
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(CookieJarDB);
+@@ -106,6 +115,187 @@ CookieJarDB::~CookieJarDB()
+ {
+     closeDatabase();
+     m_database.setDidBeginCheckedPtrDeletion();
++#if OS(WINDOWS)
++    if (m_valueKey)
++        BCryptDestroyKey(static_cast<BCRYPT_KEY_HANDLE>(m_valueKey));
++    if (m_valueAlgorithm)
++        BCryptCloseAlgorithmProvider(static_cast<BCRYPT_ALG_HANDLE>(m_valueAlgorithm), 0);
++#endif
++}
++
++// Stored cookie values: "crisp1:" + base64(12-byte nonce + ciphertext + 16-byte GCM tag).
++static constexpr auto sealedValuePrefix = "crisp1:"_s;
++static constexpr size_t valueKeySize = 32;
++static constexpr size_t valueNonceSize = 12;
++static constexpr size_t valueTagSize = 16;
++
++bool CookieJarDB::loadValueKey()
++{
++#if OS(WINDOWS)
++    if (isOnMemory() || m_valueKey)
++        return true;
++
++    static constexpr char entropyText[] = "Crisp cookie key v1";
++    DATA_BLOB entropy { sizeof(entropyText) - 1, reinterpret_cast<BYTE*>(const_cast<char*>(entropyText)) };
++    auto keyPath = makeString(m_databasePath, ".key"_s);
++
++    std::array<uint8_t, valueKeySize> key { };
++    bool haveKey = false;
++    if (auto wrapped = FileSystem::readEntireFile(keyPath)) {
++        DATA_BLOB in { static_cast<DWORD>(wrapped->size()), wrapped->mutableSpan().data() };
++        DATA_BLOB out { };
++        if (CryptUnprotectData(&in, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) {
++            if (out.cbData == valueKeySize) {
++                memcpy(key.data(), out.pbData, valueKeySize);
++                haveKey = true;
++            }
++            SecureZeroMemory(out.pbData, out.cbData);
++            LocalFree(out.pbData);
++        }
++        if (!haveKey)
++            LOG_ERROR("Cookie key could not be unwrapped for this Windows user; starting with a new key");
++    }
++
++    if (!haveKey) {
++        if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, key.data(), valueKeySize, BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
++            return false;
++        DATA_BLOB in { valueKeySize, key.data() };
++        DATA_BLOB out { };
++        if (!CryptProtectData(&in, L"Crisp cookie key", &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) {
++            SecureZeroMemory(key.data(), valueKeySize);
++            return false;
++        }
++        bool written = FileSystem::overwriteEntireFile(keyPath, std::span<const uint8_t> { out.pbData, out.cbData }).has_value();
++        LocalFree(out.pbData);
++        if (!written) {
++            SecureZeroMemory(key.data(), valueKeySize);
++            return false;
++        }
++        m_valueKeyIsNew = true;
++    }
++
++    BCRYPT_ALG_HANDLE algorithm = nullptr;
++    BCRYPT_KEY_HANDLE handle = nullptr;
++    bool ok = BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_AES_ALGORITHM, nullptr, 0))
++        && BCRYPT_SUCCESS(BCryptSetProperty(algorithm, BCRYPT_CHAINING_MODE, reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)), sizeof(BCRYPT_CHAIN_MODE_GCM), 0))
++        && BCRYPT_SUCCESS(BCryptGenerateSymmetricKey(algorithm, &handle, nullptr, 0, key.data(), valueKeySize, 0));
++    SecureZeroMemory(key.data(), valueKeySize);
++    if (!ok) {
++        if (algorithm)
++            BCryptCloseAlgorithmProvider(algorithm, 0);
++        return false;
++    }
++    m_valueAlgorithm = algorithm;
++    m_valueKey = handle;
++#endif
++    return true;
++}
++
++std::optional<String> CookieJarDB::sealValue(const String& value) const
++{
++#if OS(WINDOWS)
++    if (!m_valueKey)
++        return value;
++    auto plain = makeUTF8CString(value);
++    auto length = plain.length();
++    Vector<uint8_t> sealed(valueNonceSize + length + valueTagSize);
++    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, sealed.mutableSpan().data(), valueNonceSize, BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
++        return std::nullopt;
++    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
++    BCRYPT_INIT_AUTH_MODE_INFO(info);
++    info.pbNonce = sealed.mutableSpan().data();
++    info.cbNonce = valueNonceSize;
++    info.pbTag = sealed.mutableSpan().data() + valueNonceSize + length;
++    info.cbTag = valueTagSize;
++    uint8_t empty = 0;
++    ULONG written = 0;
++    auto input = length ? reinterpret_cast<PUCHAR>(const_cast<char8_t*>(plain.data())) : &empty;
++    auto output = length ? sealed.mutableSpan().data() + valueNonceSize : nullptr;
++    if (!BCRYPT_SUCCESS(BCryptEncrypt(static_cast<BCRYPT_KEY_HANDLE>(m_valueKey), input, static_cast<ULONG>(length), &info, nullptr, 0, output, static_cast<ULONG>(length), &written, 0)) || written != length)
++        return std::nullopt;
++    return makeString(sealedValuePrefix, String(base64EncodeToString(sealed.span())));
++#else
++    return value;
++#endif
++}
++
++std::optional<String> CookieJarDB::openValue(const String& stored) const
++{
++#if OS(WINDOWS)
++    if (!stored.startsWith(sealedValuePrefix))
++        return stored; // Written by a build without encryption; sealed by sealStoredValues.
++    if (!m_valueKey)
++        return std::nullopt;
++    auto sealed = base64Decode(StringView(stored).substring(sealedValuePrefix.length()));
++    if (!sealed || sealed->size() < valueNonceSize + valueTagSize)
++        return std::nullopt;
++    auto length = sealed->size() - valueNonceSize - valueTagSize;
++    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
++    BCRYPT_INIT_AUTH_MODE_INFO(info);
++    info.pbNonce = sealed->mutableSpan().data();
++    info.cbNonce = valueNonceSize;
++    info.pbTag = sealed->mutableSpan().data() + valueNonceSize + length;
++    info.cbTag = valueTagSize;
++    Vector<uint8_t> plain(length ? length : 1);
++    uint8_t empty = 0;
++    ULONG written = 0;
++    auto input = length ? sealed->mutableSpan().data() + valueNonceSize : &empty;
++    if (!BCRYPT_SUCCESS(BCryptDecrypt(static_cast<BCRYPT_KEY_HANDLE>(m_valueKey), input, static_cast<ULONG>(length), &info, nullptr, 0, plain.mutableSpan().data(), static_cast<ULONG>(length), &written, 0)) || written != length)
++        return std::nullopt;
++    return String::fromUTF8(plain.span().first(length));
++#else
++    return stored;
++#endif
++}
++
++std::expected<void, CookieJarDB::DatabaseError> CookieJarDB::sealStoredValues()
++{
++    if (!m_valueKey)
++        return { };
++
++    SQLiteTransaction transaction(m_database);
++    transaction.begin();
++    if (!transaction.inProgress())
++        return makeUnexpected(errorForSQLiteResult(m_database.lastError()));
++
++    // Values sealed with a key that is gone (or not this user's) cannot be read again.
++    if (m_valueKeyIsNew) {
++        if (auto result = executeSQLStatement(m_database.prepareStatement("DELETE FROM Cookie WHERE value GLOB 'crisp1:*';"_s)); !result)
++            return result;
++    }
++
++    Vector<std::pair<int64_t, String>> plain;
++    {
++        auto select = m_database.prepareStatement("SELECT rowid, value FROM Cookie WHERE value IS NULL OR value NOT GLOB 'crisp1:*';"_s);
++        if (!select)
++            return makeUnexpected(errorForSQLiteResult(m_database.lastError()));
++        while (select->step() == SQLITE_ROW)
++            plain.append({ select->columnInt64(0), select->columnText(1) });
++    }
++    for (auto& [rowid, value] : plain) {
++        auto sealed = sealValue(value);
++        if (!sealed)
++            return makeUnexpected(DatabaseError::Unavailable);
++        auto update = m_database.prepareStatement("UPDATE Cookie SET value = ? WHERE rowid = ?;"_s);
++        if (!update)
++            return makeUnexpected(errorForSQLiteResult(m_database.lastError()));
++        update->bindText(1, *sealed);
++        update->bindInt64(2, rowid);
++        if (auto result = executeSQLStatement(WTF::move(update)); !result)
++            return result;
++    }
++
++    transaction.commit();
++    if (transaction.inProgress())
++        return makeUnexpected(errorForSQLiteResult(m_database.lastError()));
++
++    // Old plain-text copies may still sit in the write-ahead log: fold it into the
++    // database (where secure_delete zeroed them) and empty it.
++    if (!plain.isEmpty() || m_valueKeyIsNew) {
++        if (auto result = executeSQLStatement(m_database.prepareStatement("PRAGMA wal_checkpoint(TRUNCATE);"_s)); !result)
++            return result;
++    }
++    return { };
+ }
+ 
+ void CookieJarDB::open()
+@@ -172,6 +362,19 @@ std::expected<void, CookieJarDB::DatabaseError> CookieJarDB::tryOpenDatabase()
+             return result;
+     }
+ 
++    // No key, no cookie storage: values are never written in plain text.
++    if (!loadValueKey()) {
++        LOG_ERROR("Unable to set up cookie encryption; cookies will not be stored");
++        return makeUnexpected(DatabaseError::Unavailable);
++    }
++    // Zero the bytes of replaced and deleted cookies instead of leaving them in free space.
++    if (auto result = executeSQLStatement(m_database.prepareStatement("PRAGMA secure_delete = ON;"_s)); !result)
++        return result;
++    if (existsDatabaseFile) {
++        if (auto result = sealStoredValues(); !result)
++            return result;
++    }
++
+     m_database.setSynchronous(SQLiteDatabase::SyncNormal);
+ 
+     // create prepared statements
+@@ -447,7 +650,10 @@ std::optional<Vector<Cookie>> CookieJarDB::searchCookies(const URL& firstParty,
+             break;
+ 
+         String cookieName = pstmt->columnText(0);
+-        String cookieValue = pstmt->columnText(1);
++        auto openedValue = openValue(pstmt->columnText(1));
++        if (!openedValue)
++            continue;
++        String cookieValue = *openedValue;
+         String cookieDomain = pstmt->columnText(2).convertToASCIILowercase();
+         String cookiePath = pstmt->columnText(3);
+         double cookieExpires = (double)pstmt->columnInt64(4);
+@@ -502,9 +708,12 @@ Vector<Cookie> CookieJarDB::getAllCookies()
+         return result;
+ 
+     while (pstmt->step() == SQLITE_ROW) {
++        auto openedValue = openValue(pstmt->columnText(1));
++        if (!openedValue)
++            continue;
+         Cookie cookie;
+         cookie.name = pstmt->columnText(0);
+-        cookie.value = pstmt->columnText(1);
++        cookie.value = *openedValue;
+         cookie.domain = pstmt->columnText(2).convertToASCIILowercase();
+         cookie.path = pstmt->columnText(3);
+         double cookieExpires = (double)pstmt->columnInt64(4);
+@@ -569,11 +778,15 @@ bool CookieJarDB::setCookie(const Cookie& cookie)
+     if (!cookie.session && MonotonicTime::fromRawSeconds(expires / msPerSecond) <= MonotonicTime::now())
+         return deleteCookieInternal(cookie.name, cookie.domain, cookie.path);
+ 
++    auto sealedValue = sealValue(cookie.value);
++    if (!sealedValue)
++        return false;
++
+     auto& statement = preparedStatement(SET_COOKIE_SQL);
+ 
+     // FIXME: We should have some eviction policy when a domain goes over MAX_COOKIE_PER_DOMAIN
+     statement.bindText(1, cookie.name);
+-    statement.bindText(2, cookie.value);
++    statement.bindText(2, *sealedValue);
+     statement.bindText(3, cookie.domain);
+     statement.bindText(4, cookie.path);
+     statement.bindInt64(5, cookie.session ? 0 : static_cast<int64_t>(expires));
+diff --git a/Source/WebCore/platform/network/curl/CookieJarDB.h b/Source/WebCore/platform/network/curl/CookieJarDB.h
+index fea7c8ba3..87615e8d1 100644
+--- a/Source/WebCore/platform/network/curl/CookieJarDB.h
++++ b/Source/WebCore/platform/network/curl/CookieJarDB.h
+@@ -113,6 +113,16 @@ private:
+     bool checkCookieAcceptPolicy(const URL& firstParty, const URL&);
+     bool hasCookies(const URL&);
+ 
++    // Cookie values are stored encrypted (AES-256-GCM) on Windows. The key is random, kept
++    // next to the database in "<database>.key" and wrapped with DPAPI for the Windows user.
++    bool loadValueKey();
++    std::optional<String> sealValue(const String&) const;
++    std::optional<String> openValue(const String&) const;
++    std::expected<void, DatabaseError> sealStoredValues();
++    void* m_valueAlgorithm { nullptr };
++    void* m_valueKey { nullptr };
++    bool m_valueKeyIsNew { false };
++
+     SQLiteDatabase m_database;
+     HashMap<String, std::unique_ptr<SQLiteStatement>> m_statements;
+ };

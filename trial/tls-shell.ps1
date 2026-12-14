@@ -1,9 +1,10 @@
 # Checks how the Crisp shell (target\release\crisp.exe) handles broken HTTPS, using the public
 # test site badssl.com. Each URL opens in a fresh launch with a throwaway profile; a page that
-# loads sets the window title to its host name, a refused page leaves the title empty.
+# loads sets the window title to its host name, Crisp's error page sets it to "Not loaded: ...",
+# and a silent refusal (0.1.0) leaves it empty. Also reads the connection label in the status bar.
 # Prints one row per URL and writes results\tls-shell.json plus a screenshot of the first
 # refused page (results\tls-shell-refused.png).
-param([int]$WaitSeconds = 8)
+param([int]$WaitSeconds = 35)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -24,7 +25,8 @@ $cases = @(
     @{ url = 'https://tls-v1-0.badssl.com:1010/'; expect = 'refuse' },
     @{ url = 'https://rc4.badssl.com/'; expect = 'refuse' },
     @{ url = 'https://dh512.badssl.com/'; expect = 'refuse' },
-    @{ url = 'http://http.badssl.com/'; expect = 'load' }
+    @{ url = 'http://http.badssl.com/'; expect = 'load' },
+    @{ url = 'https://does-not-exist.invalid/'; expect = 'refuse' }
 )
 
 Add-Type -AssemblyName System.Drawing
@@ -35,13 +37,23 @@ public static class T {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string name);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, System.Text.StringBuilder l);
+  // The status bar's part 0 is the connection label. WM_GETTEXT (0x0D) returns part 0 and,
+  // unlike GetWindowText, works on another process's control.
+  public static string Status(IntPtr main) {
+    IntPtr sb = FindWindowEx(main, IntPtr.Zero, "msctls_statusbar32", null);
+    var b = new System.Text.StringBuilder(256);
+    if (sb != IntPtr.Zero) SendMessage(sb, 0x0D, (IntPtr)256, b);
+    return b.ToString();
+  }
 }
 '@
 [T]::SetProcessDPIAware() | Out-Null
 $shot = $false
 
-$rows = foreach ($c in $cases) {
-    $psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "`"$($c.url)`" --profile `"$profile\Crisp`" --no-block"
+function Open-Case($url) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "`"$url`" --profile `"$profile\Crisp`" --no-block"
     $psi.UseShellExecute = $false
     $psi.EnvironmentVariables['USERPROFILE'] = $profile
     $psi.EnvironmentVariables['LOCALAPPDATA'] = "$profile\AppData\Local"
@@ -49,11 +61,34 @@ $rows = foreach ($c in $cases) {
     $psi.EnvironmentVariables['TEMP'] = "$profile\Temp"
     $psi.EnvironmentVariables['TMP'] = "$profile\Temp"
     $p = [Diagnostics.Process]::Start($psi)
-    Start-Sleep -Seconds $WaitSeconds
-    $p.Refresh()
-    $title = $p.MainWindowTitle -replace '( - )?Crisp$', ''
-    $result = if ($title) { 'load' } else { 'refuse' }
-    if ($result -eq 'refuse' -and $c.expect -eq 'refuse' -and -not $shot) {
+    # Wait for a title (the page or Crisp's error page), up to WaitSeconds; badssl.com is
+    # sometimes slow, and curl gives up on a connection after 30 seconds.
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 250
+        $p.Refresh()
+        $title = $p.MainWindowTitle -replace '( - )?Crisp$', ''
+    } while (-not $title -and $sw.Elapsed.TotalSeconds -lt $WaitSeconds)
+    $seconds = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+    Start-Sleep -Milliseconds 500
+    [pscustomobject]@{ p = $p; title = $title; seconds = $seconds; connection = [T]::Status($p.MainWindowHandle) }
+}
+
+$rows = foreach ($c in $cases) {
+    $o = Open-Case $c.url
+    $attempts = 1
+    if ($o.title -eq 'Not loaded: no answer' -and $c.url -like '*badssl.com*') {
+        # The test server did not answer: that says nothing about Crisp, so try once more.
+        taskkill /PID $o.p.Id /T /F | Out-Null
+        Start-Sleep -Seconds 2
+        $o = Open-Case $c.url
+        $attempts = 2
+    }
+    $p = $o.p; $title = $o.title; $connection = $o.connection
+    $result = if (-not $title) { 'refuse' } elseif ($title -like 'Not loaded*') { 'refuse' } else { 'load' }
+    # How a refusal looked: an error page that explains it, or a blank page (silent).
+    $shown = if ($result -eq 'load') { '' } elseif ($title) { 'error page' } else { 'blank' }
+    if ($result -eq 'refuse' -and $c.expect -eq 'refuse' -and $title -like '*certificate*' -and -not $shot) {
         # PrintWindow captures only this window, never other windows or the desktop.
         $r = New-Object T+R
         [T]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
@@ -66,8 +101,9 @@ $rows = foreach ($c in $cases) {
     }
     taskkill /PID $p.Id /T /F | Out-Null
     Start-Sleep -Milliseconds 500
-    [pscustomobject]@{ url = $c.url; expected = $c.expect; result = $result; ok = ($result -eq $c.expect); title = $title }
+    [pscustomobject]@{ url = $c.url; expected = $c.expect; result = $result; ok = ($result -eq $c.expect); shown = $shown; connection = $connection; seconds = $o.seconds; attempts = $attempts; title = $title }
 }
 $rows | Format-Table -AutoSize | Out-String -Width 200
 $rows | ConvertTo-Json | Set-Content (Join-Path $root 'results\tls-shell.json')
 "$(@($rows | Where-Object ok).Count) of $($rows.Count) as expected"
+"$(@($rows | Where-Object { $_.shown -eq 'error page' }).Count) of $(@($rows | Where-Object { $_.result -eq 'refuse' }).Count) refusals explained by an error page"

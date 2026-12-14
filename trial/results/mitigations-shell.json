@@ -1,0 +1,37 @@
+{
+    "pageTitle":  "mitigation check - Crisp",
+    "processes":  [
+                      {
+                          "process":  "crisp.exe",
+                          "arbitraryCodeGuard":  false,
+                          "controlFlowGuard":  true,
+                          "extensionPointsOff":  false,
+                          "noRemoteImages":  false,
+                          "noLowLabelImages":  false
+                      },
+                      {
+                          "process":  "WebKitGPUProcess.exe",
+                          "arbitraryCodeGuard":  false,
+                          "controlFlowGuard":  true,
+                          "extensionPointsOff":  true,
+                          "noRemoteImages":  true,
+                          "noLowLabelImages":  true
+                      },
+                      {
+                          "process":  "WebKitWebProcess.exe",
+                          "arbitraryCodeGuard":  false,
+                          "controlFlowGuard":  true,
+                          "extensionPointsOff":  true,
+                          "noRemoteImages":  true,
+                          "noLowLabelImages":  true
+                      },
+                      {
+                          "process":  "WebKitNetworkProcess.exe",
+                          "arbitraryCodeGuard":  true,
+                          "controlFlowGuard":  true,
+                          "extensionPointsOff":  true,
+                          "noRemoteImages":  true,
+                          "noLowLabelImages":  true
+                      }
+                  ]
+}

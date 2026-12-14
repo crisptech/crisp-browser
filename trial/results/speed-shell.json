@@ -1,0 +1,31 @@
+{
+    "runs":  [
+                 {
+                     "run":  1,
+                     "jsMs":  67,
+                     "domMs":  172
+                 },
+                 {
+                     "run":  2,
+                     "jsMs":  68,
+                     "domMs":  178
+                 },
+                 {
+                     "run":  3,
+                     "jsMs":  68,
+                     "domMs":  175
+                 },
+                 {
+                     "run":  4,
+                     "jsMs":  68,
+                     "domMs":  174
+                 },
+                 {
+                     "run":  5,
+                     "jsMs":  67,
+                     "domMs":  176
+                 }
+             ],
+    "jsMsMedian":  68,
+    "domMsMedian":  175
+}

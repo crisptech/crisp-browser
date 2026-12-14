@@ -4,6 +4,10 @@
         "expected":  "load",
         "result":  "load",
         "ok":  true,
+        "shown":  "",
+        "connection":  "Secure (HTTPS)",
+        "seconds":  27.9,
+        "attempts":  1,
         "title":  "badssl.com"
     },
     {
@@ -11,6 +15,10 @@
         "expected":  "load",
         "result":  "load",
         "ok":  true,
+        "shown":  "",
+        "connection":  "Secure (HTTPS)",
+        "seconds":  3.7,
+        "attempts":  2,
         "title":  "sha256.badssl.com"
     },
     {
@@ -18,34 +26,54 @@
         "expected":  "refuse",
         "result":  "refuse",
         "ok":  true,
-        "title":  ""
+        "shown":  "error page",
+        "connection":  "Not loaded",
+        "seconds":  0.5,
+        "attempts":  2,
+        "title":  "Not loaded: certificate refused"
     },
     {
         "url":  "https://wrong.host.badssl.com/",
         "expected":  "refuse",
         "result":  "refuse",
         "ok":  true,
-        "title":  ""
+        "shown":  "error page",
+        "connection":  "Not loaded",
+        "seconds":  0.8,
+        "attempts":  1,
+        "title":  "Not loaded: certificate refused"
     },
     {
         "url":  "https://self-signed.badssl.com/",
         "expected":  "refuse",
         "result":  "refuse",
         "ok":  true,
-        "title":  ""
+        "shown":  "error page",
+        "connection":  "Not loaded",
+        "seconds":  3.1,
+        "attempts":  1,
+        "title":  "Not loaded: certificate refused"
     },
     {
         "url":  "https://untrusted-root.badssl.com/",
         "expected":  "refuse",
         "result":  "refuse",
         "ok":  true,
-        "title":  ""
+        "shown":  "error page",
+        "connection":  "Not loaded",
+        "seconds":  10.4,
+        "attempts":  1,
+        "title":  "Not loaded: certificate refused"
     },
     {
         "url":  "https://revoked.badssl.com/",
         "expected":  "refuse",
         "result":  "load",
         "ok":  false,
+        "shown":  "",
+        "connection":  "Secure (HTTPS)",
+        "seconds":  1.8,
+        "attempts":  1,
         "title":  "revoked.badssl.com"
     },
     {
@@ -53,27 +81,54 @@
         "expected":  "refuse",
         "result":  "refuse",
         "ok":  true,
-        "title":  ""
+        "shown":  "error page",
+        "connection":  "Not loaded",
+        "seconds":  0.5,
+        "attempts":  1,
+        "title":  "Not loaded: insecure connection refused"
     },
     {
         "url":  "https://rc4.badssl.com/",
         "expected":  "refuse",
         "result":  "refuse",
         "ok":  true,
-        "title":  ""
+        "shown":  "error page",
+        "connection":  "Not loaded",
+        "seconds":  3.7,
+        "attempts":  1,
+        "title":  "Not loaded: insecure connection refused"
     },
     {
         "url":  "https://dh512.badssl.com/",
         "expected":  "refuse",
         "result":  "refuse",
         "ok":  true,
-        "title":  ""
+        "shown":  "error page",
+        "connection":  "Not loaded",
+        "seconds":  1.6,
+        "attempts":  1,
+        "title":  "Not loaded: insecure connection refused"
     },
     {
         "url":  "http://http.badssl.com/",
         "expected":  "load",
         "result":  "load",
         "ok":  true,
+        "shown":  "",
+        "connection":  "Not secure (HTTP)",
+        "seconds":  0.5,
+        "attempts":  1,
         "title":  "http.badssl.com"
+    },
+    {
+        "url":  "https://does-not-exist.invalid/",
+        "expected":  "refuse",
+        "result":  "refuse",
+        "ok":  true,
+        "shown":  "error page",
+        "connection":  "Not loaded",
+        "seconds":  0.3,
+        "attempts":  1,
+        "title":  "Not loaded: site not found"
     }
 ]

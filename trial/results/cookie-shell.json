@@ -1,0 +1,23 @@
+{
+    "secret":  "0b0fa249886337fe2a7d8a77",
+    "set":  "set",
+    "cookieFiles":  [
+                        "Cookies.db 4096 bytes",
+                        "Cookies.db-shm 32768 bytes",
+                        "Cookies.db-wal 65952 bytes",
+                        "Cookies.db.key 294 bytes"
+                    ],
+    "keyFile":  true,
+    "plainTextFiles":  [
+
+                       ],
+    "encryptedValueFiles":  [
+                                "Cookies.db-wal"
+                            ],
+    "readBack":  "read:0b0fa249886337fe2a7d8a77",
+    "readBackOk":  true,
+    "plainTextFilesAfterRead":  [
+
+                                ],
+    "profile":  "cookie-20261214005058"
+}

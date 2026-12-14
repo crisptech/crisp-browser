@@ -126,6 +126,7 @@ pub const TCM_INSERTITEMW: u32 = TCM_FIRST + 62;
 pub const TCIF_TEXT: u32 = 0x0001;
 pub const TCN_SELCHANGE: i32 = -551;
 pub const SB_SETTEXTW: u32 = 0x0400 + 11;
+pub const SB_SETPARTS: u32 = 0x0400 + 4;
 pub const ICC_BAR_CLASSES: u32 = 0x0004;
 pub const ICC_TAB_CLASSES: u32 = 0x0008;
 

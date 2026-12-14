@@ -1,0 +1,4 @@
+# Control Flow Guard: Windows checks that indirect calls land on known function starts.
+# Applies to our own code; the prebuilt Rust standard library is not instrumented.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-Ccontrol-flow-guard"]

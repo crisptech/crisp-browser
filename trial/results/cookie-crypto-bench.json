@@ -1,0 +1,8 @@
+{
+    "values":  100000,
+    "valueBytes":  64,
+    "unwraps":  200,
+    "encryptMicroseconds":  0.21,
+    "decryptMicroseconds":  0.14,
+    "keyUnwrapMilliseconds":  0.1
+}
