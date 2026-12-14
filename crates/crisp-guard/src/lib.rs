@@ -10,6 +10,7 @@ pub mod ffi;
 pub mod hosts;
 pub mod json;
 pub mod net;
+pub mod probe;
 pub mod process;
 pub mod score;
 

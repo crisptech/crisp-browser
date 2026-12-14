@@ -1,0 +1,617 @@
+diff --git a/Source/WebKit/Platform/IPC/ArgumentCoders.h b/Source/WebKit/Platform/IPC/ArgumentCoders.h
+index 7a168e862..badd7acc9 100644
+--- a/Source/WebKit/Platform/IPC/ArgumentCoders.h
++++ b/Source/WebKit/Platform/IPC/ArgumentCoders.h
+@@ -55,6 +55,9 @@
+ #if USE(UNIX_DOMAIN_SOCKETS)
+ #include "ArgumentCodersUnix.h"
+ #endif
++#if OS(WINDOWS)
++#include "ArgumentCodersWin.h"
++#endif
+ 
+ namespace IPC {
+ 
+diff --git a/Source/WebKit/Platform/IPC/Attachment.h b/Source/WebKit/Platform/IPC/Attachment.h
+index 606d48b9e..3814ece19 100644
+--- a/Source/WebKit/Platform/IPC/Attachment.h
++++ b/Source/WebKit/Platform/IPC/Attachment.h
+@@ -39,6 +39,10 @@
+ #include <wtf/unix/UnixFileDescriptor.h>
+ #endif
+ 
++#if OS(WINDOWS)
++#include <wtf/win/Win32Handle.h>
++#endif
++
+ namespace IPC {
+ 
+ // IPC::Attachment is a type representing objects that cannot be transferred as data,
+@@ -46,7 +50,8 @@ namespace IPC {
+ #if OS(DARWIN)
+ using Attachment = MachSendRight;
+ #elif OS(WINDOWS)
+-struct Attachment { }; // Windows does not need attachments at the moment.
++// Handles travel beside the message body; ConnectionWin moves them into the receiving process.
++using Attachment = Win32Handle;
+ #elif OS(ANDROID)
+ using Attachment = Variant<UnixFileDescriptor, RefPtr<AHardwareBuffer>>;
+ #elif USE(UNIX_DOMAIN_SOCKETS)
+diff --git a/Source/WebKit/Platform/IPC/Connection.h b/Source/WebKit/Platform/IPC/Connection.h
+index f758fbffe..1a8806cf3 100644
+--- a/Source/WebKit/Platform/IPC/Connection.h
++++ b/Source/WebKit/Platform/IPC/Connection.h
+@@ -385,6 +385,10 @@ public:
+         }
+         operator bool() const { return !!handle; }
+         HANDLE handle { 0 };
++        // Set only for connections between unsandboxed WebKit processes (the UI process and its
++        // GPU and network processes). On other connections an unsandboxed receiver accepts
++        // handles only from a sandboxed sender (see ConnectionWin.cpp).
++        bool trustedPeer { false };
+ #elif OS(DARWIN)
+         explicit Identifier(Handle&& handle)
+             : Identifier(handle.leakSendRight())
+@@ -997,11 +1001,24 @@ private:
+         Function<void()> m_handler;
+     };
+ 
++    void writeHello();
++    bool receiveHello(std::span<const uint8_t>);
++    std::optional<Vector<Attachment>> receiveAttachments(std::span<const uint8_t>& message);
++
+     Vector<uint8_t> m_readBuffer;
+     EventListener m_readListener;
+     std::unique_ptr<Encoder> m_pendingWriteEncoder;
+     EventListener m_writeListener;
+     HANDLE m_connectionPipe { INVALID_HANDLE_VALUE };
++
++    // Each side first sends a hello with its process ID. Messages wait until the peer's hello
++    // has arrived, so that their handles can be moved straight into the peer when allowed.
++    std::array<uint8_t, 16> m_helloBuffer { };
++    bool m_helloWriteInFlight { false };
++    bool m_peerHelloReceived { false };
++    bool m_trustedPeer { false };
++    DWORD m_peerProcessID { 0 };
++    Win32Handle m_peerProcess;
+ #endif
+ 
+ #if ENABLE(IPC_TESTING_API)
+diff --git a/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.cpp b/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.cpp
+new file mode 100644
+index 000000000..7670c550f
+--- /dev/null
++++ b/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.cpp
+@@ -0,0 +1,49 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "ArgumentCodersWin.h"
++
++#include "Decoder.h"
++#include "Encoder.h"
++
++namespace IPC {
++
++void ArgumentCoder<Win32Handle>::encode(Encoder& encoder, const Win32Handle& handle)
++{
++    encoder.addAttachment(Win32Handle { handle });
++}
++
++void ArgumentCoder<Win32Handle>::encode(Encoder& encoder, Win32Handle&& handle)
++{
++    encoder.addAttachment(WTF::move(handle));
++}
++
++std::optional<Win32Handle> ArgumentCoder<Win32Handle>::decode(Decoder& decoder)
++{
++    return decoder.takeLastAttachment();
++}
++
++} // namespace IPC
+diff --git a/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.h b/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.h
+new file mode 100644
+index 000000000..f17259b14
+--- /dev/null
++++ b/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.h
+@@ -0,0 +1,43 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <wtf/ArgumentCoder.h>
++#include <wtf/win/Win32Handle.h>
++
++namespace IPC {
++
++class Decoder;
++class Encoder;
++
++// A handle is sent as an attachment: the connection moves it into the receiving process.
++template<> struct ArgumentCoder<WTF::Win32Handle> {
++    static void encode(Encoder&, const WTF::Win32Handle&);
++    static void encode(Encoder&, WTF::Win32Handle&&);
++    static std::optional<WTF::Win32Handle> decode(Decoder&);
++};
++
++} // namespace IPC
+diff --git a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+index 2a78c091b..b2b803df2 100644
+--- a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
++++ b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+@@ -39,6 +39,59 @@ namespace IPC {
+ // FIXME: Rename this or use a different constant on windows.
+ static const size_t inlineMessageMaxSize = 4096;
+ 
++// Handles (shared memory, semaphores, pipe ends) travel as attachments. After the message body
++// comes one 64-bit value per handle, then a HandleTrailer:
++// - Pushed: the sender could open the receiver with PROCESS_DUP_HANDLE and already moved each
++//   handle into it; the values are valid in the receiver.
++// - Pull: the sender could not (it is sandboxed), so the values are valid in the sender and the
++//   receiver takes them out of it.
++// An unsandboxed process only accepts handles from a peer it trusts or from a sandboxed sender,
++// so a compromised page process cannot make it adopt its own handles or take them out of an
++// unrelated process.
++enum class HandleTransfer : uint32_t { None, Pushed, Pull };
++
++struct HandleTrailer {
++    uint32_t count;
++    uint32_t senderProcessID;
++    uint32_t transfer;
++    uint32_t magic;
++};
++static_assert(sizeof(HandleTrailer) == 16);
++
++static constexpr uint32_t handleTrailerMagic = 0x48535243; // "CRSH"
++static constexpr uint32_t helloMagic = 0x4c485243; // "CRHL"
++static constexpr uint32_t helloVersion = 1;
++static constexpr uint32_t maximumAttachmentCount = 256;
++static constexpr uint64_t invalidHandleValue = ~0ull;
++
++static bool processIsSandboxed(HANDLE process)
++{
++    HANDLE rawToken = nullptr;
++    if (!::OpenProcessToken(process, TOKEN_QUERY, &rawToken))
++        return false;
++    auto token = Win32Handle::adopt(rawToken);
++
++    DWORD isAppContainer = 0;
++    DWORD length = 0;
++    if (::GetTokenInformation(token.get(), TokenIsAppContainer, &isAppContainer, sizeof(isAppContainer), &length) && isAppContainer)
++        return true;
++
++    alignas(8) uint8_t labelBuffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
++    if (!::GetTokenInformation(token.get(), TokenIntegrityLevel, labelBuffer, sizeof(labelBuffer), &length))
++        return false;
++    PSID sid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(labelBuffer)->Label.Sid;
++    UCHAR subAuthorityCount = *::GetSidSubAuthorityCount(sid);
++    if (!subAuthorityCount)
++        return false;
++    return *::GetSidSubAuthority(sid, subAuthorityCount - 1) < SECURITY_MANDATORY_MEDIUM_RID;
++}
++
++static bool currentProcessIsSandboxed()
++{
++    static bool sandboxed = processIsSandboxed(::GetCurrentProcess());
++    return sandboxed;
++}
++
+ bool createServerAndClientIdentifiers(HANDLE& serverIdentifier, HANDLE& clientIdentifier)
+ {
+     String pipeName;
+@@ -50,13 +103,14 @@ bool createServerAndClientIdentifiers(HANDLE& serverIdentifier, HANDLE& clientId
+             PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
+             PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE, 1, inlineMessageMaxSize, inlineMessageMaxSize,
+             0, 0);
+-    } while (!serverIdentifier && ::GetLastError() == ERROR_PIPE_BUSY);
++    } while (serverIdentifier == INVALID_HANDLE_VALUE && ::GetLastError() == ERROR_PIPE_BUSY);
+ 
+-    if (!serverIdentifier)
++    // Both calls return INVALID_HANDLE_VALUE, not null, when they fail.
++    if (serverIdentifier == INVALID_HANDLE_VALUE)
+         return false;
+ 
+     clientIdentifier = ::CreateFileW(pipeName.wideCharacters().span().data(), GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, 0);
+-    if (!clientIdentifier) {
++    if (clientIdentifier == INVALID_HANDLE_VALUE) {
+         ::CloseHandle(serverIdentifier);
+         return false;
+     }
+@@ -74,6 +128,103 @@ bool createServerAndClientIdentifiers(HANDLE& serverIdentifier, HANDLE& clientId
+ void Connection::platformInitialize(Identifier&& identifier)
+ {
+     m_connectionPipe = identifier.handle;
++    m_trustedPeer = identifier.trustedPeer;
++}
++
++void Connection::writeHello()
++{
++    uint32_t hello[4] = { helloMagic, helloVersion, static_cast<uint32_t>(::GetCurrentProcessId()), 0 };
++    static_assert(sizeof(hello) == sizeof(m_helloBuffer));
++    memcpy(m_helloBuffer.data(), hello, sizeof(hello));
++
++    if (::WriteFile(m_connectionPipe, m_helloBuffer.data(), m_helloBuffer.size(), 0, &m_writeListener.state()))
++        return;
++
++    DWORD error = ::GetLastError();
++    if (error == ERROR_IO_PENDING) {
++        m_helloWriteInFlight = true;
++        return;
++    }
++    if (error == ERROR_NO_DATA || error == ERROR_BROKEN_PIPE) {
++        close();
++        return;
++    }
++    ASSERT_NOT_REACHED();
++}
++
++bool Connection::receiveHello(std::span<const uint8_t> message)
++{
++    uint32_t hello[4];
++    if (message.size() != sizeof(hello))
++        return false;
++    memcpy(hello, message.data(), sizeof(hello));
++    if (hello[0] != helloMagic || hello[1] != helloVersion || !hello[2])
++        return false;
++
++    m_peerProcessID = hello[2];
++    // Moving handles into the peer needs PROCESS_DUP_HANDLE on it, which a sandboxed process does
++    // not get on an unsandboxed one. Without it, this side leaves its handles for the peer to take.
++    if (HANDLE process = ::OpenProcess(PROCESS_DUP_HANDLE, FALSE, m_peerProcessID))
++        m_peerProcess = Win32Handle::adopt(process);
++    m_peerHelloReceived = true;
++    return true;
++}
++
++std::optional<Vector<Attachment>> Connection::receiveAttachments(std::span<const uint8_t>& message)
++{
++    HandleTrailer trailer;
++    if (message.size() < sizeof(trailer))
++        return std::nullopt;
++    memcpy(&trailer, message.last(sizeof(trailer)).data(), sizeof(trailer));
++    if (trailer.magic != handleTrailerMagic || trailer.count > maximumAttachmentCount)
++        return std::nullopt;
++    size_t valuesSize = trailer.count * sizeof(uint64_t);
++    if (message.size() < sizeof(trailer) + valuesSize)
++        return std::nullopt;
++    auto values = message.subspan(message.size() - sizeof(trailer) - valuesSize, valuesSize);
++    message = message.first(message.size() - sizeof(trailer) - valuesSize);
++
++    Vector<Attachment> attachments(trailer.count);
++    if (!trailer.count)
++        return attachments;
++
++    Win32Handle sourceProcess;
++    switch (static_cast<HandleTransfer>(trailer.transfer)) {
++    case HandleTransfer::Pushed:
++        // The values name handles in this process. Only a trusted peer may say so; a sandboxed
++        // process trusts all its peers, which are the unsandboxed WebKit processes.
++        if (!m_trustedPeer && !currentProcessIsSandboxed())
++            return std::nullopt;
++        break;
++    case HandleTransfer::Pull: {
++        // Take the handles out of the sender. On an untrusted connection only out of a sandboxed
++        // process: a compromised page process could otherwise name any other process here.
++        if (trailer.senderProcessID == ::GetCurrentProcessId())
++            return std::nullopt;
++        HANDLE process = ::OpenProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, trailer.senderProcessID);
++        if (!process)
++            return std::nullopt;
++        sourceProcess = Win32Handle::adopt(process);
++        if (!m_trustedPeer && !processIsSandboxed(sourceProcess.get()))
++            return std::nullopt;
++        break;
++    }
++    default:
++        return std::nullopt;
++    }
++
++    for (size_t i = 0; i < trailer.count; ++i) {
++        uint64_t value;
++        memcpy(&value, values.subspan(i * sizeof(uint64_t), sizeof(uint64_t)).data(), sizeof(value));
++        if (!value || value == invalidHandleValue)
++            continue;
++        HANDLE handle = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(value));
++        if (sourceProcess && !::DuplicateHandle(sourceProcess.get(), handle, ::GetCurrentProcess(), &handle, 0, FALSE, DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE))
++            continue; // Left empty, so decoding the message fails.
++        // The decoder takes attachments from the end.
++        attachments[trailer.count - i - 1] = Win32Handle::adopt(handle);
++    }
++    return attachments;
+ }
+ 
+ void Connection::platformInvalidate()
+@@ -140,9 +291,22 @@ void Connection::readEventHandler()
+             }
+         }
+ 
+-        if (!m_readBuffer.isEmpty()) {
++        if (!m_readBuffer.isEmpty() && !m_peerHelloReceived) {
++            // The peer's first message is its hello. Messages queued until now can go out.
++            if (!receiveHello(m_readBuffer.span())) {
++                close();
++                return;
++            }
++            sendOutgoingMessages();
++        } else if (!m_readBuffer.isEmpty()) {
+             // We have a message, let's dispatch it.
+-            auto decoder = Decoder::create(m_readBuffer.span(), { });
++            auto message = m_readBuffer.span();
++            auto attachments = receiveAttachments(message);
++            if (!attachments) {
++                close();
++                return;
++            }
++            auto decoder = Decoder::create(message, WTF::move(*attachments));
+             ASSERT(decoder);
+             if (!decoder)
+                 return;
+@@ -230,6 +394,7 @@ void Connection::writeEventHandler()
+     // The pending write has finished, so we are now done with its encoder. Clearing this member
+     // will allow us to send messages again.
+     m_pendingWriteEncoder = nullptr;
++    m_helloWriteInFlight = false;
+ 
+     // Now that the pending write has finished, we can try to send a new message.
+     sendOutgoingMessages();
+@@ -263,8 +428,11 @@ void Connection::platformOpen()
+         invokeWriteEventHandler();
+     });
+ 
+-    // Schedule a read.
+-    invokeReadEventHandler();
++    // Say hello, then schedule a read.
++    m_connectionQueue->dispatch([this, protectedThis = Ref { *this }] {
++        writeHello();
++        readEventHandler();
++    });
+ }
+ 
+ auto Connection::platformCreateOutgoingMessages(UniqueRef<Encoder>&& encoder) -> Vector<OutgoingMessage, 1>
+@@ -276,7 +444,7 @@ auto Connection::platformCreateOutgoingMessages(UniqueRef<Encoder>&& encoder) ->
+ 
+ bool Connection::platformCanSendOutgoingMessages() const
+ {
+-    return m_isConnected && !platformHasMessageInFlight();
++    return m_isConnected && m_peerHelloReceived && !platformHasMessageInFlight();
+ }
+ 
+ auto Connection::platformSendOutgoingMessage(OutgoingMessage& message) -> PlatformSendResult
+@@ -290,7 +458,7 @@ bool Connection::platformHasMessageInFlight() const
+     // We only allow sending one asynchronous message at a time. If we wanted to send more than one
+     // at once, we'd have to use multiple OVERLAPPED structures and hold onto multiple pending
+     // MessageEncoders (one of each for each simultaneous asynchronous message).
+-    return !!m_pendingWriteEncoder;
++    return !!m_pendingWriteEncoder || m_helloWriteInFlight;
+ }
+ 
+ bool Connection::sendOutgoingMessage(UniqueRef<Encoder>&& encoder)
+@@ -304,6 +472,29 @@ bool Connection::sendOutgoingMessage(UniqueRef<Encoder>&& encoder)
+     // We put the message ID last.
+     encoder.get() << 0;
+ 
++    // Then the handles (see HandleTrailer).
++    auto attachments = encoder->releaseAttachments();
++    HandleTrailer trailer { static_cast<uint32_t>(attachments.size()), static_cast<uint32_t>(::GetCurrentProcessId()), static_cast<uint32_t>(HandleTransfer::None), handleTrailerMagic };
++    Vector<uint64_t> values;
++    if (!attachments.isEmpty()) {
++        trailer.transfer = static_cast<uint32_t>(m_peerProcess ? HandleTransfer::Pushed : HandleTransfer::Pull);
++        for (auto& attachment : attachments) {
++            HANDLE handle = attachment.leak();
++            uint64_t value = invalidHandleValue;
++            if (handle && handle != INVALID_HANDLE_VALUE) {
++                HANDLE remoteHandle = nullptr;
++                // DUPLICATE_CLOSE_SOURCE closes our copy even when duplicating fails.
++                if (!m_peerProcess)
++                    value = reinterpret_cast<uintptr_t>(handle);
++                else if (::DuplicateHandle(::GetCurrentProcess(), handle, m_peerProcess.get(), &remoteHandle, 0, FALSE, DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE))
++                    value = reinterpret_cast<uintptr_t>(remoteHandle);
++            }
++            values.append(value);
++        }
++    }
++    encoder->encodeSpan(values.span());
++    encoder->encodeSpan(singleElementSpan(trailer));
++
+     // Write the outgoing message.
+ 
+     auto buffer = encoder->span();
+diff --git a/Source/WebKit/PlatformWin.cmake b/Source/WebKit/PlatformWin.cmake
+index 94cdc64dc..a97f90665 100644
+--- a/Source/WebKit/PlatformWin.cmake
++++ b/Source/WebKit/PlatformWin.cmake
+@@ -17,6 +17,7 @@ list(APPEND WebKit_SOURCES
+ 
+     NetworkProcess/Classifier/WebResourceLoadStatisticsStore.cpp
+ 
++    Platform/IPC/win/ArgumentCodersWin.cpp
+     Platform/IPC/win/ConnectionWin.cpp
+     Platform/IPC/win/IPCSemaphoreWin.cpp
+ 
+diff --git a/Source/WebKit/Shared/win/AuxiliaryProcessMainWin.cpp b/Source/WebKit/Shared/win/AuxiliaryProcessMainWin.cpp
+index b321d93d2..52bec8ccb 100644
+--- a/Source/WebKit/Shared/win/AuxiliaryProcessMainWin.cpp
++++ b/Source/WebKit/Shared/win/AuxiliaryProcessMainWin.cpp
+@@ -44,7 +44,11 @@ bool AuxiliaryProcessMainCommon::parseCommandLine(int argc, char** argv)
+ {
+     for (int i = 0; i < argc; i++) {
+         if (!strcmp(argv[i], "-clientIdentifier") && i + 1 < argc)
++        {
+             m_parameters.connectionIdentifier = IPC::Connection::Identifier { reinterpret_cast<HANDLE>(parseIntegerAllowingTrailingJunk<uint64_t>(StringView::fromLatin1(argv[++i])).value_or(0)) };
++            // The other end belongs to the UI process that launched us.
++            m_parameters.connectionIdentifier.trustedPeer = true;
++        }
+         else if (!strcmp(argv[i], "-processIdentifier") && i + 1 < argc)
+             m_parameters.processIdentifier = ObjectIdentifier<WebCore::ProcessIdentifierType>(parseIntegerAllowingTrailingJunk<uint64_t>(StringView::fromLatin1(argv[++i])).value_or(0));
+         else if (!strcmp(argv[i], "-configure-jsc-for-testing"))
+diff --git a/Source/WebKit/Shared/win/WTFArgumentCodersWin.serialization.in b/Source/WebKit/Shared/win/WTFArgumentCodersWin.serialization.in
+index 9828b65c8..bfe3992b7 100644
+--- a/Source/WebKit/Shared/win/WTFArgumentCodersWin.serialization.in
++++ b/Source/WebKit/Shared/win/WTFArgumentCodersWin.serialization.in
+@@ -20,12 +20,5 @@
+ # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
+-headers: <wtf/win/Win32Handle.h>
+-[CustomHeader, RValue, CreateUsing=createFromIPCData] class WTF::Win32Handle {
+-    WTF::Win32Handle::IPCData toIPCData()
+-}
+-
+-[RValue, Nested] struct WTF::Win32Handle::IPCData {
+-    uintptr_t handle
+-    DWORD processID
+-}
++# Win32Handle has a hand-written coder (Platform/IPC/win/ArgumentCodersWin.h): handles travel as
++# attachments, which the connection moves into the receiving process.
+diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+index bf254540d..542d393cf 100644
+--- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
++++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+@@ -51,6 +51,33 @@ static LPCWSTR processName(ProcessLauncher::ProcessType processType)
+     return L"WebKitWebProcess.exe";
+ }
+ 
++// A copy of this process's token at Low integrity (S-1-16-4096).
++static Win32Handle lowIntegrityToken()
++{
++    HANDLE processToken = nullptr;
++    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY, &processToken))
++        return { };
++    auto ownToken = Win32Handle::adopt(processToken);
++
++    HANDLE newToken = nullptr;
++    if (!::DuplicateTokenEx(ownToken.get(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY, nullptr, SecurityImpersonation, TokenPrimary, &newToken))
++        return { };
++    auto token = Win32Handle::adopt(newToken);
++
++    SID_IDENTIFIER_AUTHORITY mandatoryLabelAuthority = SECURITY_MANDATORY_LABEL_AUTHORITY;
++    PSID lowSid = nullptr;
++    if (!::AllocateAndInitializeSid(&mandatoryLabelAuthority, 1, SECURITY_MANDATORY_LOW_RID, 0, 0, 0, 0, 0, 0, 0, &lowSid))
++        return { };
++    TOKEN_MANDATORY_LABEL label { };
++    label.Label.Attributes = SE_GROUP_INTEGRITY;
++    label.Label.Sid = lowSid;
++    BOOL lowered = ::SetTokenInformation(token.get(), TokenIntegrityLevel, &label, sizeof(label) + ::GetLengthSid(lowSid));
++    ::FreeSid(lowSid);
++    if (!lowered)
++        return { };
++    return token;
++}
++
+ void ProcessLauncher::launchProcess()
+ {
+     // First, create the server and client identifiers.
+@@ -106,13 +133,30 @@ void ProcessLauncher::launchProcess()
+         mitigations |= PROCESS_CREATION_MITIGATION_POLICY_PROHIBIT_DYNAMIC_CODE_ALWAYS_ON;
+     HANDLE inheritedHandles[] = { clientIdentifier };
+ 
++    // The page process starts in a job that allows no further processes, so an exploited page
++    // cannot start programs. The job lives on while the process is in it.
++    bool isWebProcess = m_launchOptions.processType == ProcessLauncher::ProcessType::Web;
++    HANDLE jobs[] = { nullptr };
++    Win32Handle job;
++    if (isWebProcess) {
++        jobs[0] = ::CreateJobObjectW(nullptr, nullptr);
++        RELEASE_ASSERT(jobs[0]);
++        job = Win32Handle::adopt(jobs[0]);
++        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits { };
++        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
++        limits.BasicLimitInformation.ActiveProcessLimit = 1;
++        RELEASE_ASSERT(::SetInformationJobObject(jobs[0], JobObjectExtendedLimitInformation, &limits, sizeof(limits)));
++    }
++    DWORD attributeCount = isWebProcess ? 3 : 2;
++
+     SIZE_T attributeListSize = 0;
+-    ::InitializeProcThreadAttributeList(nullptr, 2, 0, &attributeListSize);
++    ::InitializeProcThreadAttributeList(nullptr, attributeCount, 0, &attributeListSize);
+     Vector<uint8_t> attributeListBuffer(attributeListSize);
+     auto attributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeListBuffer.mutableSpan().data());
+-    bool haveAttributes = ::InitializeProcThreadAttributeList(attributeList, 2, 0, &attributeListSize)
++    bool haveAttributes = ::InitializeProcThreadAttributeList(attributeList, attributeCount, 0, &attributeListSize)
+         && ::UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &mitigations, sizeof(mitigations), nullptr, nullptr)
+-        && ::UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inheritedHandles, sizeof(inheritedHandles), nullptr, nullptr);
++        && ::UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inheritedHandles, sizeof(inheritedHandles), nullptr, nullptr)
++        && (!isWebProcess || ::UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs, sizeof(jobs), nullptr, nullptr));
+     RELEASE_ASSERT(haveAttributes);
+ 
+     STARTUPINFOEX startupInfo { };
+@@ -121,7 +165,16 @@ void ProcessLauncher::launchProcess()
+     startupInfo.StartupInfo.wShowWindow = SW_HIDE;
+     startupInfo.lpAttributeList = attributeList;
+     PROCESS_INFORMATION processInformation { };
+-    BOOL result = ::CreateProcess(0, commandLine.mutableSpan().data(), 0, 0, true, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &startupInfo.StartupInfo, &processInformation);
++    BOOL result;
++    if (isWebProcess) {
++        // Sandbox: the page process runs at Low integrity, so a page that exploits WebKit cannot
++        // write to the user's files, registry or unsandboxed processes. It still talks to the
++        // other processes over its IPC pipe, which ConnectionWin keeps safe for both sides.
++        auto token = lowIntegrityToken();
++        RELEASE_ASSERT(token);
++        result = ::CreateProcessAsUser(token.get(), 0, commandLine.mutableSpan().data(), 0, 0, true, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &startupInfo.StartupInfo, &processInformation);
++    } else
++        result = ::CreateProcess(0, commandLine.mutableSpan().data(), 0, 0, true, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &startupInfo.StartupInfo, &processInformation);
+     ::DeleteProcThreadAttributeList(attributeList);
+ 
+     // We can now close the client identifier handle.
+@@ -140,8 +193,13 @@ void ProcessLauncher::launchProcess()
+     m_hProcess = Win32Handle::adopt(processInformation.hProcess);
+     WTF::ProcessID pid = processInformation.dwProcessId;
+ 
+-    RunLoop::mainSingleton().dispatch([protectedThis, pid, serverIdentifier] {
+-        protectedThis->didFinishLaunchingProcess(pid, IPC::Connection::Identifier { serverIdentifier });
++    // The GPU and network processes are unsandboxed like this one, so handles may move freely
++    // between them and us. A page process is not trusted with that (see ConnectionWin.cpp).
++    bool trustedPeer = m_launchOptions.processType != ProcessLauncher::ProcessType::Web;
++    RunLoop::mainSingleton().dispatch([protectedThis, pid, serverIdentifier, trustedPeer] {
++        IPC::Connection::Identifier identifier { serverIdentifier };
++        identifier.trustedPeer = trustedPeer;
++        protectedThis->didFinishLaunchingProcess(pid, WTF::move(identifier));
+     });
+ }
+ 

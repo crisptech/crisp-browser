@@ -1,6 +1,6 @@
 ﻿{
     "engine":  "crisp-shell (WebKit Cairo build)",
-    "when":  "2026-12-14T01:10:31.9291500-05:00",
+    "when":  "2026-12-14T16:52:55.2067795-05:00",
     "settleSeconds":  20,
     "urls":  [
                  "https://en.wikipedia.org/wiki/Web_browser",
@@ -28,37 +28,37 @@
                   {
                       "label":  "blank",
                       "tabs":  1,
-                      "privateWsMB":  40.77,
+                      "privateWsMB":  40.14,
                       "processes":  7
                   },
                   {
                       "label":  "1 live",
                       "tabs":  1,
-                      "privateWsMB":  136.08,
+                      "privateWsMB":  114.33,
                       "processes":  7
                   },
                   {
                       "label":  "5 live",
                       "tabs":  5,
-                      "privateWsMB":  1097.06,
+                      "privateWsMB":  747.46,
                       "processes":  15
                   },
                   {
                       "label":  "10 live",
                       "tabs":  10,
-                      "privateWsMB":  1527.47,
+                      "privateWsMB":  1195.7,
                       "processes":  25
                   },
                   {
                       "label":  "20 live",
                       "tabs":  20,
-                      "privateWsMB":  3429.18,
-                      "processes":  45
+                      "privateWsMB":  3050.61,
+                      "processes":  47
                   },
                   {
                       "label":  "20 open, 3 live",
                       "tabs":  3,
-                      "privateWsMB":  633.04,
+                      "privateWsMB":  598.73,
                       "processes":  11
                   }
               ]

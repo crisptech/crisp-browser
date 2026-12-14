@@ -12,13 +12,13 @@ dashboard shows its gaps in red until they are fixed.
 **Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 and
-2026-12-14 (0.2.0, WebKit commit 7340174b9 with patches 0001 to 0012):
+2026-12-14 (0.3.0, WebKit commit 7340174b9 with patches 0001 to 0013):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
-| Page processes sandboxed | **No.** 0 of 3 WebKit processes are below Medium integrity or in an AppContainer (crisp-guard). A page that exploits a WebKit bug runs with your full user rights: your files, other programs' data and this browser's cookies. | 4 of 6 (renderers at Untrusted integrity) |
+| Page processes sandboxed | **Partly.** The page process runs at Low integrity, in a job that allows it no other processes (0.2.0 had no sandbox). Of 7 things an exploited page might try, it is blocked from 5: writing your files, writing your registry, changing the browser's memory, taking the browser's handles and starting programs. **It can still read your files** (this browser's cookie file included) **and connect to the network**. The GPU and network processes are not sandboxed (1 of 3 WebKit processes, crisp-guard). `trial\probe-shell.ps1` | 4 of 6 (renderers at Untrusted integrity with a restricted token, which also blocks most file reads) |
 | Exploit protections | 13 of 16 (8 in 0.1.0): DEP, ASLR and Control Flow Guard on in all 4 processes, Arbitrary Code Guard on in the network process. The WebKit processes also block legacy DLL injection points and DLLs from network shares or low-integrity files, and inherit only their IPC handle (`trial\security-shell.ps1`, `trial\mitigations-shell.ps1`). Arbitrary Code Guard cannot go on in the page process while it runs a JavaScript JIT. WebKit's third-party libraries (curl, LibreSSL, SQLite and others from vcpkg) are not built with Control Flow Guard yet. | 22 of 28 |
-| crisp-guard score | 58 of 100 (50 in 0.1.0; sandbox 0/30, protections 16.25/20, Google contact 15/15, memory 15/15) | 66 of 100 |
+| crisp-guard score | 76 of 100 with a 5-minute idle test (sandbox 10/30, protections 16.25/20, idle traffic 20/20, Google contact 15/15, memory 15/15; `trial\results\guard-idle-crisp-blankpage.json`). Without the idle test: 70, against 58 in 0.2.0 and 50 in 0.1.0. | 66 of 100 (idle traffic 0/20) |
 | Broken HTTPS refused | 7 of 7 refused (expired, wrong host, self-signed, untrusted root, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
 | Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 8 of 8 refused pages explained (the 7 above plus an unknown site), against 0 in 0.1.0. | Warning page |
 | Revoked certificates | **Not checked.** revoked.badssl.com loads and is labelled "Secure (HTTPS)". | Partly checked |
@@ -29,8 +29,12 @@ public pages and test accounts only. This is a developer preview, measured on 20
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
-What would change this verdict: above all a sandbox for WebKit's page process and a way to
-ship security updates, then revocation checks.
+What would change this verdict: above all a page process sandbox that also blocks reading
+your files (an AppContainer: tried for 0.3.0, but WebKit's page process then cannot set up its
+pipe to the GPU process) and a way to ship security updates, then revocation checks.
+Crisp's 76 beats Brave's 66 on idle traffic (0 servers against 10), not on the sandbox, where
+Brave gets 20 of 30 to Crisp's 10. The sandbox points count sandboxed processes, not what they
+can still do, and Brave's renderers are better isolated than Crisp's page process.
 These are on the roadmap below (stages 3 and 5). Brave cells without a number are its
 documented behaviour, not measured here.
 
@@ -71,8 +75,17 @@ Google contact 15, memory 15. Categories that were not measured are left out of 
 cargo build --release
 target\release\crisp-guard.exe inspect --pid <PID> [--ram-cap-mb 1000] [--json report.json]
 target\release\crisp-guard.exe idle --exe <browser.exe> --seconds 300 --json report.json -- <browser args>
+target\release\crisp-guard.exe probe --pid <page process PID> [--browser <PID>] [--json report.json]
 target\release\crisp-guard.exe --help
 ```
+
+`probe` tests what a sandboxed process can really do, instead of reading its token. It starts a
+copy of crisp-guard with that process's access token (inside the process's own job where Windows
+allows it) and tries 7 things an exploited page might: write and read a file in a folder of
+yours (one it creates in your Temp folder), write to your registry (HKCU), open the browser
+process to change its memory or take its handles, start a program, and connect to 127.0.0.1.
+Then it runs the same checks with its own token for comparison. The test folder, registry key
+and listener are crisp-guard's own and are removed afterwards; no existing file is touched.
 
 ### Requirements
 
@@ -177,18 +190,20 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
 
 | | Crisp shell | Trial WebKit | Brave |
 |---|---|---|---|
-| Blank | 41 MB | 40 MB | 87 MB |
-| 1 tab | 136 MB | 141 MB | 166 MB |
-| 5 tabs | 1,097 MB | 1,144 MB | 719 MB |
-| 10 tabs | 1,527 MB | 1,995 MB | 1,289 MB |
-| 20 tabs | 3,429 MB | 4,022 MB | 2,647 MB |
-| 20 opened, 17 closed | 633 MB | 417 MB | 689 MB |
+| Blank | 40 MB | 40 MB | 87 MB |
+| 1 tab | 114 MB | 141 MB | 166 MB |
+| 5 tabs | 747 MB | 1,144 MB | 719 MB |
+| 10 tabs | 1,196 MB | 1,995 MB | 1,289 MB |
+| 20 tabs | 3,051 MB | 4,022 MB | 2,647 MB |
+| 20 opened, 17 closed | 599 MB | 417 MB | 689 MB |
 
-With every tab live, Brave still uses less memory from 5 tabs up. The under-1 GB goal depends
+With every tab live, Brave used less memory at 5 and 20 tabs. The under-1 GB goal depends
 on tab sleeping (crisp-tabs), which is not built yet. The Crisp column was measured on
-2026-12-14, the other two on 2026-12-12, and the live sites change daily. Control Flow Guard
-costs about 2.5 MB at a blank start and nothing measurable with tabs: in a same-day run with
-it forced off, 20 tabs took 3,507 MB.
+2026-12-14 with 0.3.0 (0.2.0 the same day: 41, 136, 1,097, 1,527, 3,429 and 633 MB), the other
+two on 2026-12-12, and the live sites change from run to run, so the drop from 0.2.0 is not
+credited to the sandbox. Control Flow Guard costs about 2.5 MB at a blank start and nothing
+measurable with tabs: in a same-day run with it forced off, 20 tabs took 3,507 MB against
+3,429 MB with it on.
 
 Ad and tracker blocking with EasyList plus EasyPrivacy (one run each, 20 seconds per page,
 11 "reading" sites from `trial\sites.json`, `node trial\run-block.js <crisp|crisp-noblock|brave>`).
@@ -226,6 +241,8 @@ Security checks (the results feed the "Security status" table above):
   times the encryption.
 - `trial\security-shell.ps1` (crisp-guard score) and `trial\mitigations-shell.ps1` (the
   exploit mitigations Windows reports for each process).
+- `trial\probe-shell.ps1`: runs `crisp-guard probe` on the page process of a local page
+  (about 15 seconds) and writes `trial\results\probe-shell.json`.
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
 
@@ -240,6 +257,13 @@ WebKit's processes with Windows exploit mitigations and only the handles they ne
 sends calls that use the SysV convention (WebKit's JIT code on Windows) to the wrong address.
 0012 reserves the JIT's 1 GB of address space as no-access until it is used, so Control Flow
 Guard does not spend 16 MB per process marking all of it as valid call targets.
+0013 sandboxes the page process: it starts at Low integrity in a job that allows no further
+processes. WebKit's Windows IPC used to let each process pull handles out of the other, which a
+Low integrity process cannot do and which trusted whatever process ID a message claimed. Handles
+now travel beside each message: the sender pushes them into the receiver when it can, and
+otherwise the receiver pulls them, but only from a sandboxed sender or the process that
+launched it. The fix also corrects pipe creation checks that tested for null instead of
+`INVALID_HANDLE_VALUE`.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
@@ -300,7 +324,8 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    (done for the network process), revocation checks, and a way to ship security updates.
 4. **Public alpha:** public repository, contribution guide, automated builds, and a Crisp Tech
    home page.
-5. **Closing engine gaps:** a sandbox for page processes, YouTube playback (Media Source
+5. **Closing engine gaps:** a full sandbox for page processes (Low integrity and no new
+   processes are done; blocking file reads and network access is not), YouTube playback (Media Source
    Extensions), video calls (WebRTC), speed.
 6. **De-Google over time:** zero Google contact from day one. Google-written libraries still
    inside (ANGLE for GPU graphics; libwebp, brotli, woff2, highway and libjxl for image, font

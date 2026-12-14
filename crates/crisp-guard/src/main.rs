@@ -1,4 +1,4 @@
-use crisp_guard::{idle_watch, inspect, process, report_json};
+use crisp_guard::{idle_watch, inspect, probe, process, report_json};
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
@@ -17,6 +17,14 @@ USAGE:
       idle for N seconds (default 300), record every server it contacts by itself,
       then score it and close it.
 
+  crisp-guard probe --pid <PID> [--browser <PID>] [--json <FILE>]
+      Test a page process's sandbox: start a test copy of crisp-guard with that
+      process's own access token and try what an exploited page could try
+      (write your files and registry, open the browser process, start a program,
+      connect out), then the same with crisp-guard's own token for comparison.
+      --browser is the process it must not reach (default: its parent). Uses a
+      temporary folder and the key HKCU\\Software\\CrispGuardProbe, both removed after.
+
 OPTIONS:
   --ram-cap-mb <MB>   RAM cap to score memory against (default 1000)
   --json <FILE>       Also write the full report as JSON
@@ -27,6 +35,7 @@ OPTIONS:
 struct Args {
     cmd: String,
     pid: Option<u32>,
+    browser: Option<u32>,
     name: Option<String>,
     exe: Option<String>,
     seconds: u64,
@@ -36,12 +45,13 @@ struct Args {
 }
 
 fn parse(argv: &[String]) -> Result<Args, String> {
-    let mut a = Args { cmd: String::new(), pid: None, name: None, exe: None, seconds: 300, ram_cap_mb: 1000.0, json: None, rest: Vec::new() };
+    let mut a = Args { cmd: String::new(), pid: None, browser: None, name: None, exe: None, seconds: 300, ram_cap_mb: 1000.0, json: None, rest: Vec::new() };
     let mut it = argv.iter();
     while let Some(x) = it.next() {
         let mut val = |flag: &str| it.next().cloned().ok_or(format!("{flag} needs a value"));
         match x.as_str() {
             "--pid" => a.pid = Some(val("--pid")?.parse().map_err(|_| "--pid must be a number")?),
+            "--browser" => a.browser = Some(val("--browser")?.parse().map_err(|_| "--browser must be a number")?),
             "--name" => a.name = Some(val("--name")?),
             "--exe" => a.exe = Some(val("--exe")?),
             "--seconds" => a.seconds = val("--seconds")?.parse().map_err(|_| "--seconds must be a number")?,
@@ -73,8 +83,43 @@ fn print_summary(r: &crisp_guard::Report) {
     }
 }
 
+fn print_probe(r: &probe::ProbeReport) {
+    let level = r.token.map_or("unknown".to_string(), |t| {
+        let mut s = format!("{} integrity", t.integrity.as_str());
+        if t.app_container {
+            s.push_str(", AppContainer");
+        }
+        if t.restricted {
+            s.push_str(", restricted token");
+        }
+        s
+    });
+    println!("Sandbox probe of {} (pid {}): {level}; browser process {}", r.name, r.pid, r.browser_pid);
+    println!("  test copy started as: {}", r.method);
+    let show = |res: &Result<Vec<bool>, String>, i: usize| match res {
+        Ok(a) if a[i] => "allowed",
+        Ok(_) => "blocked",
+        Err(_) => "-",
+    };
+    println!("  {:<50} {:<14} crisp-guard", "", "this process");
+    for (i, c) in probe::CHECKS.iter().enumerate() {
+        println!("  {:<50} {:<14} {}", c.name, show(&r.target, i), show(&r.baseline, i));
+    }
+    for (who, res) in [("this process", &r.target), ("crisp-guard", &r.baseline)] {
+        match res {
+            Ok(_) => println!("  {who}: {} of {} blocked", probe::ProbeReport::blocked(res).unwrap_or(0), probe::CHECKS.len()),
+            Err(e) => println!("  {who}: {e}"),
+        }
+    }
+}
+
 fn run() -> Result<(), String> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    match argv.first().map(String::as_str) {
+        Some(probe::CHILD_ARG) => probe::run_child(&argv[1..]),
+        Some(probe::NOOP_ARG) => return Ok(()),
+        _ => {}
+    }
     if argv.is_empty() || argv.iter().any(|a| a == "-h" || a == "--help") {
         print!("{HELP}");
         return Ok(());
@@ -84,6 +129,14 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let a = parse(&argv)?;
+    if a.cmd == "probe" {
+        let r = probe::probe(a.pid.ok_or("probe needs --pid")?, a.browser)?;
+        print_probe(&r);
+        if let Some(path) = a.json {
+            std::fs::write(&path, probe::report_json(&r).pretty()).map_err(|e| format!("could not write {path}: {e}"))?;
+        }
+        return Ok(());
+    }
     let report = match a.cmd.as_str() {
         "inspect" => {
             let pid = match (a.pid, &a.name) {
@@ -111,7 +164,7 @@ fn run() -> Result<(), String> {
             let _ = child.wait();
             r.ok_or("browser exited before it could be inspected")?
         }
-        "" => return Err("missing command: use inspect or idle (see --help)".into()),
+        "" => return Err("missing command: use inspect, idle or probe (see --help)".into()),
         other => return Err(format!("unknown command: {other}")),
     };
     print_summary(&report);

@@ -1,0 +1,58 @@
+{
+  "tool": "crisp-guard 0.2.0",
+  "pid": 65400,
+  "name": "WebKitWebProcess.exe",
+  "integrity": "Low",
+  "appContainer": false,
+  "restricted": false,
+  "measuredAs": "child of this process (its token and job)",
+  "blocked": 4,
+  "blockedForCrispGuard": 0,
+  "checks": 7,
+  "error": null,
+  "baselineError": null,
+  "results": [
+    {
+      "check": "writeFile",
+      "name": "Write a file in one of your folders",
+      "allowed": false,
+      "allowedForCrispGuard": true
+    },
+    {
+      "check": "readFile",
+      "name": "Read a file in one of your folders",
+      "allowed": true,
+      "allowedForCrispGuard": true
+    },
+    {
+      "check": "writeRegistry",
+      "name": "Write to your registry (HKCU)",
+      "allowed": false,
+      "allowedForCrispGuard": true
+    },
+    {
+      "check": "writeBrowserMemory",
+      "name": "Open the browser process to change its memory",
+      "allowed": false,
+      "allowedForCrispGuard": true
+    },
+    {
+      "check": "takeBrowserHandles",
+      "name": "Open the browser process to take its handles",
+      "allowed": false,
+      "allowedForCrispGuard": true
+    },
+    {
+      "check": "startProgram",
+      "name": "Start another program",
+      "allowed": true,
+      "allowedForCrispGuard": true
+    },
+    {
+      "check": "connectOut",
+      "name": "Open a network connection (to 127.0.0.1)",
+      "allowed": true,
+      "allowedForCrispGuard": true
+    }
+  ]
+}

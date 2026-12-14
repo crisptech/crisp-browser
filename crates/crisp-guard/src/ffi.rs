@@ -167,6 +167,90 @@ unsafe extern "system" {
     pub fn GetProcAddress(hModule: HANDLE, lpProcName: *const u8) -> *mut c_void;
 }
 
+// Sandbox probe (probe.rs).
+pub const PROCESS_VM_OPERATION: u32 = 0x0008;
+pub const PROCESS_VM_WRITE: u32 = 0x0020;
+pub const PROCESS_DUP_HANDLE: u32 = 0x0040;
+pub const TOKEN_ASSIGN_PRIMARY: u32 = 0x0001;
+pub const TOKEN_DUPLICATE: u32 = 0x0002;
+pub const TOKEN_ADJUST_DEFAULT: u32 = 0x0080;
+pub const SECURITY_IMPERSONATION: i32 = 2;
+pub const TOKEN_PRIMARY: i32 = 1;
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub const INFINITE: u32 = 0xFFFF_FFFF;
+pub const HKEY_CURRENT_USER: HANDLE = 0x8000_0001usize as HANDLE;
+pub const KEY_WRITE: u32 = 0x2_0006;
+pub const SE_GROUP_INTEGRITY: u32 = 0x20;
+
+#[repr(C)]
+pub struct STARTUPINFOW {
+    pub cb: u32,
+    pub lpReserved: *mut u16,
+    pub lpDesktop: *mut u16,
+    pub lpTitle: *mut u16,
+    pub dwX: u32,
+    pub dwY: u32,
+    pub dwXSize: u32,
+    pub dwYSize: u32,
+    pub dwXCountChars: u32,
+    pub dwYCountChars: u32,
+    pub dwFillAttribute: u32,
+    pub dwFlags: u32,
+    pub wShowWindow: u16,
+    pub cbReserved2: u16,
+    pub lpReserved2: *mut u8,
+    pub hStdInput: HANDLE,
+    pub hStdOutput: HANDLE,
+    pub hStdError: HANDLE,
+}
+
+#[repr(C)]
+pub struct PROCESS_INFORMATION {
+    pub hProcess: HANDLE,
+    pub hThread: HANDLE,
+    pub dwProcessId: u32,
+    pub dwThreadId: u32,
+}
+
+pub const PROCESS_CREATE_PROCESS: u32 = 0x0080;
+pub const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x0008_0000;
+pub const PROC_THREAD_ATTRIBUTE_PARENT_PROCESS: usize = 0x0002_0000;
+
+#[repr(C)]
+pub struct STARTUPINFOEXW {
+    pub StartupInfo: STARTUPINFOW,
+    pub lpAttributeList: *mut c_void,
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    pub fn CreateProcessW(lpApplicationName: *const u16, lpCommandLine: *mut u16, lpProcessAttributes: *mut c_void, lpThreadAttributes: *mut c_void, bInheritHandles: BOOL, dwCreationFlags: u32, lpEnvironment: *mut c_void, lpCurrentDirectory: *const u16, lpStartupInfo: *mut STARTUPINFOW, lpProcessInformation: *mut PROCESS_INFORMATION) -> BOOL;
+    pub fn InitializeProcThreadAttributeList(lpAttributeList: *mut c_void, dwAttributeCount: u32, dwFlags: u32, lpSize: *mut usize) -> BOOL;
+    pub fn UpdateProcThreadAttribute(lpAttributeList: *mut c_void, dwFlags: u32, Attribute: usize, lpValue: *mut c_void, cbSize: usize, lpPreviousValue: *mut c_void, lpReturnSize: *mut usize) -> BOOL;
+    pub fn DeleteProcThreadAttributeList(lpAttributeList: *mut c_void);
+    pub fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: u32) -> u32;
+    pub fn GetExitCodeProcess(hProcess: HANDLE, lpExitCode: *mut u32) -> BOOL;
+    pub fn GetCurrentProcess() -> HANDLE;
+    pub fn TerminateProcess(hProcess: HANDLE, uExitCode: u32) -> BOOL;
+}
+
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    pub fn DuplicateTokenEx(hExistingToken: HANDLE, dwDesiredAccess: u32, lpTokenAttributes: *mut c_void, ImpersonationLevel: i32, TokenType: i32, phNewToken: *mut HANDLE) -> BOOL;
+    pub fn SetTokenInformation(TokenHandle: HANDLE, TokenInformationClass: i32, TokenInformation: *mut c_void, TokenInformationLength: u32) -> BOOL;
+    pub fn ConvertStringSidToSidW(StringSid: *const u16, Sid: *mut *mut c_void) -> BOOL;
+    pub fn GetLengthSid(pSid: *mut c_void) -> u32;
+    pub fn CreateProcessAsUserW(hToken: HANDLE, lpApplicationName: *const u16, lpCommandLine: *mut u16, lpProcessAttributes: *mut c_void, lpThreadAttributes: *mut c_void, bInheritHandles: BOOL, dwCreationFlags: u32, lpEnvironment: *mut c_void, lpCurrentDirectory: *const u16, lpStartupInfo: *mut STARTUPINFOW, lpProcessInformation: *mut PROCESS_INFORMATION) -> BOOL;
+    pub fn RegCreateKeyExW(hKey: HANDLE, lpSubKey: *const u16, Reserved: u32, lpClass: *mut u16, dwOptions: u32, samDesired: u32, lpSecurityAttributes: *mut c_void, phkResult: *mut HANDLE, lpdwDisposition: *mut u32) -> i32;
+    pub fn RegCloseKey(hKey: HANDLE) -> i32;
+    pub fn RegDeleteTreeW(hKey: HANDLE, lpSubKey: *const u16) -> i32;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    pub fn LocalFree(hMem: *mut c_void) -> *mut c_void;
+}
+
 #[link(name = "advapi32")]
 unsafe extern "system" {
     pub fn OpenProcessToken(ProcessHandle: HANDLE, DesiredAccess: u32, TokenHandle: *mut HANDLE) -> BOOL;

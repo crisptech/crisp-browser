@@ -12,13 +12,29 @@ $cache = Join-Path $repo 'third_party\vcpkg-cache'
 $log = Join-Path $repo 'third_party\webkit-build.log'
 if (-not (Test-Path "$src\Tools\Scripts\build-webkit")) { throw "WebKit source not found in $src" }
 
-# Our fixes to WebKit live in patches\webkit and are applied once (skipped if already applied).
-foreach ($patch in Get-ChildItem (Join-Path $repo 'patches\webkit\*.patch') | Sort-Object Name) {
-    cmd /c "git -C `"$src`" apply --reverse --check `"$($patch.FullName)`" 2>nul"
-    if ($LASTEXITCODE -eq 0) { "patch already applied: $($patch.Name)"; continue }
-    git -C $src apply $patch.FullName
-    if ($LASTEXITCODE -ne 0) { throw "patch failed: $($patch.Name)" }
-    "patch applied: $($patch.Name)"
+# Our fixes to WebKit live in patches\webkit and are applied in order, once. Later patches may
+# change lines of earlier ones, so the whole series is checked at once: git's index is loaded with
+# all of them and compared with the checkout (then reset; files on disk are not touched).
+$patches = @(Get-ChildItem (Join-Path $repo 'patches\webkit\*.patch') | Sort-Object Name)
+$patched = @($patches | ForEach-Object { Select-String -Path $_.FullName -Pattern '^\+\+\+ b/(.+)$' | ForEach-Object { $_.Matches[0].Groups[1].Value } } | Sort-Object -Unique)
+git -C $src reset -q
+foreach ($patch in $patches) {
+    git -C $src apply --cached $patch.FullName
+    if ($LASTEXITCODE -ne 0) { git -C $src reset -q; throw "patch does not apply to this WebKit commit: $($patch.Name)" }
+}
+git -C $src diff --quiet -- $patched
+$allApplied = $LASTEXITCODE -eq 0
+git -C $src reset -q
+if ($allApplied) {
+    "patches already applied: $($patches.Count)"
+} else {
+    git -C $src diff --quiet HEAD -- $patched
+    if ($LASTEXITCODE -ne 0) { throw "WebKit has changes in patched files that are not exactly patches\webkit: undo them or turn them into a patch" }
+    foreach ($patch in $patches) {
+        git -C $src apply $patch.FullName
+        if ($LASTEXITCODE -ne 0) { throw "patch failed: $($patch.Name)" }
+        "patch applied: $($patch.Name)"
+    }
 }
 
 function Find-First([string[]]$paths) { foreach ($p in $paths) { if (Test-Path $p) { return $p } }; throw "not found: $($paths -join ', ')" }

@@ -4,15 +4,15 @@ version = 4
 
 [[package]]
 name = "crisp-block"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "crisp-guard"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "crisp-shell"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crisp-block",
 ]
