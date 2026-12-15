@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-14
+
+Developer preview with a stronger sandbox for web pages. Still not safe for real accounts or
+passwords: nothing updates, revoked certificates are not detected, and a page that exploits
+WebKit can still read local files through WebKit's network process. Video does not play (since
+0.3.0). The README's "Security status" section has the measurements.
+
+- Web pages now run in an AppContainer, Windows' app sandbox, with no capabilities. Of 7 things
+  an exploited page might try, it is now blocked from all 7 (5 in 0.3.0): it can no longer read
+  your files or connect to the network directly. Nothing is registered in your Windows account;
+  on its first start the browser gives all AppContainers read access to WebKit's program folder
+  (1.1 s for 1,352 files), as Windows does for Program Files. If that is not possible, pages fall
+  back to 0.3.0's Low integrity sandbox.
+- WebKit's processes now talk over unnamed pipes, which no other program can find or open
+  (named pipes before; an AppContainer may not create those).
+- Local pages (`file:` addresses) load their own scripts and images in the sandbox: WebKit's
+  same-drive check opened both files, which the sandbox may not do, and refused all of them
+  (0 of 2 test scripts loaded before the fix, 2 of 2 after).
+- Building WebKit from a fresh clone on Windows now works: Git no longer changes the line endings of
+  the WebKit patches, which stopped them applying (0 of 13 applied from a fresh clone, now 14 of
+  14).
+- New trial scripts: `trial\clipboard-shell.ps1` (copy and paste, 3 of 3 in the sandbox) and
+  `trial\video-shell.ps1` (2 MP4 files).
+- Known issue, since 0.3.0: video does not play in the sandbox (0 of 2 test videos, MediaError 4;
+  2 of 2 without it). WebKit's Windows media player downloads files itself instead of through
+  the network process, so in 0.2.0 video also skipped ad blocking, the cookie jar and the HTTPS
+  checks. 0.3.0 should have listed this; it had no video test.
+- Other measurements: the scripted tab test passed 6 of 6 in 8 of 10 runs (the 2 failures were
+  the first launches after a rebuild, which took 26 s instead of 16 s), blocking, HTTPS (11 of 12
+  as expected, 8 of 8 refusals explained), cookies and 13 of 16 exploit protections as in 0.3.0;
+  crisp-guard 70, 76 with the idle test (0 servers contacted). Local speed test: JavaScript 75
+  to 104 ms and page building 207 to 214 ms (3 runs, median of 5 each) against 71 to 72 and 182
+  to 195 ms for 0.3.0, with other programs using 30 to 49% of the CPU, so not comparable. RAM
+  with 20 live tabs: 3,113 MB (3,051 MB for 0.3.0, live sites).
+
 ## 0.3.0 - 2026-12-14
 
 Developer preview with a first sandbox for web pages. Still not safe for real accounts or

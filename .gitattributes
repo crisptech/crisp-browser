@@ -1,0 +1,3 @@
+# Patches must keep their exact bytes: WebKit's sources use LF, and a patch checked out with
+# CRLF line endings does not apply.
+*.patch -text

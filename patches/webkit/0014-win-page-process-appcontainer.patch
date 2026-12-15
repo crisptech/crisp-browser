@@ -1,0 +1,309 @@
+diff --git a/Source/WTF/wtf/FileSystem.cpp b/Source/WTF/wtf/FileSystem.cpp
+index 5acf5fe19..3e594dd81 100644
+--- a/Source/WTF/wtf/FileSystem.cpp
++++ b/Source/WTF/wtf/FileSystem.cpp
+@@ -258,6 +258,33 @@ void removeTrailingSlash(String& path)
+         path = path.left(path.length() - 1);
+ }
+ 
++#if OS(WINDOWS)
++// The volume an absolute path names: "c:" for a drive path, "\\server\share" for a UNC path,
++// lowercased; empty for anything else.
++static String volumeOfPath(const String& path)
++{
++    String volume = path;
++    volume = makeStringByReplacingAll(volume, '/', '\\');
++    if (volume.startsWith("\\\\?\\UNC\\"_s))
++        volume = makeString("\\\\"_s, volume.substring(8));
++    else if (volume.startsWith("\\\\?\\"_s))
++        volume = volume.substring(4);
++
++    if (volume.length() >= 2 && isASCIIAlpha(volume[0]) && volume[1] == ':')
++        return volume.left(2).convertToASCIILowercase();
++
++    if (!volume.startsWith("\\\\"_s))
++        return { };
++    size_t serverEnd = volume.find('\\', 2);
++    if (serverEnd == notFound || serverEnd == 2)
++        return { };
++    size_t shareEnd = volume.find('\\', serverEnd + 1);
++    if (shareEnd == serverEnd + 1)
++        return { };
++    return volume.left(shareEnd).convertToASCIILowercase();
++}
++#endif
++
+ bool filesHaveSameVolume(const String& fileA, const String& fileB)
+ {
+     if (fileA.isNull() || fileB.isNull())
+@@ -270,6 +297,15 @@ bool filesHaveSameVolume(const String& fileA, const String& fileB)
+ 
+     if (fileADev && fileBDev)
+         result = (fileADev == fileBDev);
++#if OS(WINDOWS)
++    else {
++        // A sandboxed page process (an AppContainer) cannot open the user's files to read their
++        // volume serial numbers, which refused every subresource of a local page. Compare the
++        // volumes the paths name instead. This does not see volumes mounted on a folder.
++        String volumeA = volumeOfPath(fileA);
++        result = !volumeA.isEmpty() && volumeA == volumeOfPath(fileB);
++    }
++#endif
+ 
+     return result;
+ }
+diff --git a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+index b2b803df2..16ece6c75 100644
+--- a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
++++ b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+@@ -92,8 +92,92 @@ static bool currentProcessIsSandboxed()
+     return sandboxed;
+ }
+ 
++// An unnamed pipe, made the way Windows' own CreatePipe makes one: created on the named pipe
++// device with an empty name, and its other end opened through the first end's handle. No other
++// process can find or open it, and an AppContainer process (the sandboxed page process), which
++// may not create named pipes, can make one.
++static bool createUnnamedPipe(HANDLE& serverIdentifier, HANDLE& clientIdentifier)
++{
++    struct UnicodeString {
++        USHORT length;
++        USHORT maximumLength;
++        const WCHAR* buffer;
++    };
++    struct ObjectAttributes {
++        ULONG length;
++        HANDLE rootDirectory;
++        UnicodeString* objectName;
++        ULONG attributes;
++        void* securityDescriptor;
++        void* securityQualityOfService;
++    };
++    struct IoStatusBlock {
++        union {
++            LONG status;
++            void* pointer;
++        };
++        ULONG_PTR information;
++    };
++    using OpenFile = LONG(NTAPI*)(HANDLE*, ACCESS_MASK, ObjectAttributes*, IoStatusBlock*, ULONG shareAccess, ULONG openOptions);
++    using CreateNamedPipeFile = LONG(NTAPI*)(HANDLE*, ACCESS_MASK, ObjectAttributes*, IoStatusBlock*, ULONG shareAccess,
++        ULONG createDisposition, ULONG createOptions, ULONG pipeType, ULONG readMode, ULONG completionMode,
++        ULONG maximumInstances, ULONG inboundQuota, ULONG outboundQuota, LARGE_INTEGER* defaultTimeout);
++    static HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
++    static auto openFile = reinterpret_cast<OpenFile>(::GetProcAddress(ntdll, "NtOpenFile"));
++    static auto createNamedPipeFile = reinterpret_cast<CreateNamedPipeFile>(::GetProcAddress(ntdll, "NtCreateNamedPipeFile"));
++    if (!openFile || !createNamedPipeFile)
++        return false;
++
++    constexpr ULONG caseInsensitive = 0x40;
++    constexpr ULONG shareReadWrite = FILE_SHARE_READ | FILE_SHARE_WRITE;
++    constexpr ULONG fileCreate = 2;
++    constexpr ULONG nonDirectoryFile = 0x40;
++    constexpr ULONG messageType = 1;
++    constexpr ULONG messageReadMode = 1;
++    constexpr ULONG queueOperation = 0;
++    IoStatusBlock ioStatus { };
++
++    static constexpr WCHAR deviceName[] = L"\\Device\\NamedPipe\\";
++    UnicodeString device { sizeof(deviceName) - sizeof(WCHAR), sizeof(deviceName), deviceName };
++    ObjectAttributes attributes { sizeof(ObjectAttributes), nullptr, &device, caseInsensitive, nullptr, nullptr };
++    HANDLE deviceHandle = nullptr;
++    if (openFile(&deviceHandle, GENERIC_READ | SYNCHRONIZE, &attributes, &ioStatus, shareReadWrite, 0) < 0)
++        return false;
++    auto pipeDevice = Win32Handle::adopt(deviceHandle);
++
++    // No synchronous-I/O option: both ends are used with overlapped I/O, as FILE_FLAG_OVERLAPPED gives.
++    UnicodeString noName { 0, 0, nullptr };
++    attributes = { sizeof(ObjectAttributes), pipeDevice.get(), &noName, caseInsensitive, nullptr, nullptr };
++    LARGE_INTEGER defaultTimeout { .QuadPart = -500000 }; // 50 ms, CreateNamedPipe's default.
++    HANDLE server = nullptr;
++    if (createNamedPipeFile(&server, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &ioStatus, shareReadWrite, fileCreate, 0,
++        messageType, messageReadMode, queueOperation, 1, inlineMessageMaxSize, inlineMessageMaxSize, &defaultTimeout) < 0)
++        return false;
++
++    attributes = { sizeof(ObjectAttributes), server, &noName, caseInsensitive, nullptr, nullptr };
++    HANDLE client = nullptr;
++    if (openFile(&client, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &ioStatus, shareReadWrite, nonDirectoryFile) < 0) {
++        ::CloseHandle(server);
++        return false;
++    }
++
++    DWORD mode = PIPE_READMODE_MESSAGE;
++    if (!::SetNamedPipeHandleState(client, &mode, 0, 0)) {
++        ::CloseHandle(server);
++        ::CloseHandle(client);
++        return false;
++    }
++    serverIdentifier = server;
++    clientIdentifier = client;
++    return true;
++}
++
+ bool createServerAndClientIdentifiers(HANDLE& serverIdentifier, HANDLE& clientIdentifier)
+ {
++    if (createUnnamedPipe(serverIdentifier, clientIdentifier))
++        return true;
++
++    // Fallback for Windows versions without unnamed pipes.
+     String pipeName;
+ 
+     do {
+diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+index 542d393cf..2a7cecc80 100644
+--- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
++++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+@@ -29,8 +29,10 @@
+ 
+ #include "Connection.h"
+ #include "IPCUtilities.h"
++#include <aclapi.h>
+ #include <shlwapi.h>
+ #include <wtf/RunLoop.h>
++#include <wtf/Scope.h>
+ #include <wtf/Vector.h>
+ #include <wtf/text/StringBuilder.h>
+ 
+@@ -78,6 +80,100 @@ static Win32Handle lowIntegrityToken()
+     return token;
+ }
+ 
++// AppContainer processes can only open files whose ACL names them. Grants all AppContainers
++// read and execute on `directory` and everything in it, as Windows does for Program Files,
++// unless an entry already does. Not the page process's own AppContainer: an entry for one
++// specific AppContainer stops Low integrity processes from reading the folder (measured on
++// Windows 11 26200), and Low integrity is the page process's fallback sandbox.
++static bool allowAppContainersToRead(const WCHAR* directory)
++{
++    alignas(8) uint8_t sidBuffer[SECURITY_MAX_SID_SIZE];
++    DWORD sidSize = sizeof(sidBuffer);
++    PSID allAppContainers = sidBuffer;
++    if (!::CreateWellKnownSid(WinBuiltinAnyPackageSid, nullptr, allAppContainers, &sidSize))
++        return false;
++
++    PACL dacl = nullptr;
++    PSECURITY_DESCRIPTOR descriptor = nullptr;
++    if (::GetNamedSecurityInfoW(directory, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &descriptor) != ERROR_SUCCESS)
++        return false;
++    auto freeDescriptor = makeScopeExit([&] { ::LocalFree(descriptor); });
++
++    constexpr DWORD readAndExecute = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
++    for (DWORD i = 0; dacl && i < dacl->AceCount; ++i) {
++        void* ace = nullptr;
++        if (!::GetAce(dacl, i, &ace) || static_cast<ACE_HEADER*>(ace)->AceType != ACCESS_ALLOWED_ACE_TYPE)
++            continue;
++        auto* allowed = static_cast<ACCESS_ALLOWED_ACE*>(ace);
++        if (::EqualSid(&allowed->SidStart, allAppContainers) && (allowed->Mask & readAndExecute) == readAndExecute)
++            return true;
++    }
++
++    EXPLICIT_ACCESSW access { };
++    access.grfAccessPermissions = readAndExecute;
++    access.grfAccessMode = GRANT_ACCESS;
++    access.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
++    access.Trustee.TrusteeForm = TRUSTEE_IS_SID;
++    access.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
++    access.Trustee.ptstrName = static_cast<LPWSTR>(allAppContainers);
++    PACL newDacl = nullptr;
++    if (::SetEntriesInAclW(1, &access, dacl, &newDacl) != ERROR_SUCCESS)
++        return false;
++    DWORD result = ::SetNamedSecurityInfoW(const_cast<WCHAR*>(directory), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, newDacl, nullptr);
++    ::LocalFree(newDacl);
++    return result == ERROR_SUCCESS;
++}
++
++// The page process's AppContainer, or null if it cannot be used. Inside it the process can open
++// only files, registry keys and processes whose ACL names it or all AppContainers, and it has no
++// network access because it gets no capabilities. Of this browser's files only the folder with
++// the WebKit programs and libraries is opened to it. Nothing is installed: the SID is derived
++// from the name.
++static PSID pageAppContainer(const WCHAR* programDirectory)
++{
++    static PSID appContainer = [] () -> PSID {
++        using DeriveSid = HRESULT(WINAPI*)(PCWSTR, PSID*);
++        HMODULE userenv = ::LoadLibraryExW(L"userenv.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
++        auto derive = userenv ? reinterpret_cast<DeriveSid>(::GetProcAddress(userenv, "DeriveAppContainerSidFromAppContainerName")) : nullptr;
++        PSID sid = nullptr;
++        if (!derive || FAILED(derive(L"CrispTech.Crisp.PageProcess", &sid)))
++            return nullptr;
++        return sid;
++    }();
++    static bool canRead = appContainer && allowAppContainersToRead(programDirectory);
++    return canRead ? appContainer : nullptr;
++}
++
++struct NtObjectAttributes {
++    ULONG length;
++    HANDLE rootDirectory;
++    void* objectName;
++    ULONG attributes;
++    void* securityDescriptor;
++    void* securityQualityOfService;
++};
++
++// A copy of this process's token inside `appContainer`, with no capabilities. Built directly,
++// as Chromium's sandbox does: starting a process with SECURITY_CAPABILITIES instead needs an
++// AppContainer profile registered in the user's account.
++static Win32Handle appContainerToken(PSID appContainer)
++{
++    using CreateLowBoxToken = LONG(NTAPI*)(HANDLE*, HANDLE, ACCESS_MASK, NtObjectAttributes*, PSID, ULONG, SID_AND_ATTRIBUTES*, ULONG, HANDLE*);
++    static auto create = reinterpret_cast<CreateLowBoxToken>(::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtCreateLowBoxToken"));
++    if (!create)
++        return { };
++    HANDLE processToken = nullptr;
++    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY, &processToken))
++        return { };
++    auto ownToken = Win32Handle::adopt(processToken);
++
++    NtObjectAttributes attributes { sizeof(NtObjectAttributes), nullptr, nullptr, 0, nullptr, nullptr };
++    HANDLE token = nullptr;
++    if (create(&token, ownToken.get(), TOKEN_ALL_ACCESS, &attributes, appContainer, 0, nullptr, 0, nullptr) < 0)
++        return { };
++    return Win32Handle::adopt(token);
++}
++
+ void ProcessLauncher::launchProcess()
+ {
+     // First, create the server and client identifiers.
+@@ -102,6 +198,7 @@ void ProcessLauncher::launchProcess()
+         return;
+ 
+     ::PathRemoveFileSpec(pathStr);
++    String programDirectory { pathStr };
+     if (!::PathAppend(pathStr, processName(m_launchOptions.processType)))
+         return;
+ 
+@@ -147,6 +244,15 @@ void ProcessLauncher::launchProcess()
+         limits.BasicLimitInformation.ActiveProcessLimit = 1;
+         RELEASE_ASSERT(::SetInformationJobObject(jobs[0], JobObjectExtendedLimitInformation, &limits, sizeof(limits)));
+     }
++    // And in an AppContainer when it can be used; otherwise at Low integrity (below).
++    Win32Handle sandboxToken;
++    if (isWebProcess) {
++        if (PSID appContainer = pageAppContainer(programDirectory.wideCharacters().span().data()))
++            sandboxToken = appContainerToken(appContainer);
++        if (!sandboxToken)
++            sandboxToken = lowIntegrityToken();
++        RELEASE_ASSERT(sandboxToken);
++    }
+     DWORD attributeCount = isWebProcess ? 3 : 2;
+ 
+     SIZE_T attributeListSize = 0;
+@@ -167,12 +273,11 @@ void ProcessLauncher::launchProcess()
+     PROCESS_INFORMATION processInformation { };
+     BOOL result;
+     if (isWebProcess) {
+-        // Sandbox: the page process runs at Low integrity, so a page that exploits WebKit cannot
+-        // write to the user's files, registry or unsandboxed processes. It still talks to the
+-        // other processes over its IPC pipe, which ConnectionWin keeps safe for both sides.
+-        auto token = lowIntegrityToken();
+-        RELEASE_ASSERT(token);
+-        result = ::CreateProcessAsUser(token.get(), 0, commandLine.mutableSpan().data(), 0, 0, true, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &startupInfo.StartupInfo, &processInformation);
++        // Sandbox: an AppContainer, or if that is unavailable Low integrity, where a page that
++        // exploits WebKit still cannot write to the user's files, registry or unsandboxed
++        // processes (but can read files). Either way it talks to the other processes over its
++        // IPC pipe, which ConnectionWin keeps safe for both sides.
++        result = ::CreateProcessAsUser(sandboxToken.get(), 0, commandLine.mutableSpan().data(), 0, 0, true, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &startupInfo.StartupInfo, &processInformation);
+     } else
+         result = ::CreateProcess(0, commandLine.mutableSpan().data(), 0, 0, true, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &startupInfo.StartupInfo, &processInformation);
+     ::DeleteProcThreadAttributeList(attributeList);

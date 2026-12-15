@@ -1,12 +1,12 @@
 {
-  "tool": "crisp-guard 0.2.0",
-  "pid": 56936,
+  "tool": "crisp-guard 0.3.0",
+  "pid": 2284,
   "name": "WebKitWebProcess.exe",
   "integrity": "Low",
-  "appContainer": false,
+  "appContainer": true,
   "restricted": false,
   "measuredAs": "copy of this process's token; its job refused a new process",
-  "blocked": 5,
+  "blocked": 7,
   "blockedForCrispGuard": 0,
   "checks": 7,
   "error": null,
@@ -21,7 +21,7 @@
     {
       "check": "readFile",
       "name": "Read a file in one of your folders",
-      "allowed": true,
+      "allowed": false,
       "allowedForCrispGuard": true
     },
     {
@@ -51,7 +51,7 @@
     {
       "check": "connectOut",
       "name": "Open a network connection (to 127.0.0.1)",
-      "allowed": true,
+      "allowed": false,
       "allowedForCrispGuard": true
     }
   ]
