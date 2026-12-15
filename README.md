@@ -12,11 +12,11 @@ dashboard shows its gaps in red until they are fixed.
 **Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
-2026-12-15 (0.5.0, WebKit commit 7340174b9 with patches 0001 to 0015):
+2026-12-15 (0.5.1, WebKit commit 7340174b9 with patches 0001 to 0016):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
-| Page processes sandboxed | **Yes, with gaps.** The page process runs in an AppContainer (Windows' app sandbox) with no capabilities, in a job that allows it no other processes. Of 7 things an exploited page might try, it is blocked from all 7 (5 in 0.3.0, 0 in 0.2.0): reading or writing your files, writing your registry, changing the browser's memory, taking its handles, starting programs and connecting to the network (`trial\probe-shell.ps1`). **Gaps:** it can still ask WebKit's network process to load any local file (`file:` address) and get the contents back, because the network process does not check which page asked (found by reading the code, not tested with an exploit). The GPU and network processes are not sandboxed (1 of 3 WebKit processes, crisp-guard). If the AppContainer cannot be used, the page process falls back to 0.3.0's Low integrity sandbox (5 of 7). | 4 of 6 (renderers at Untrusted integrity with a restricted token, which also blocks most file reads) |
+| Page processes sandboxed | **Yes, with gaps.** The page process runs in an AppContainer (Windows' app sandbox) with no capabilities, in a job that allows it no other processes. Of 7 things an exploited page might try, it is blocked from all 7 (5 in 0.3.0, 0 in 0.2.0): reading or writing your files, writing your registry, changing the browser's memory, taking its handles, starting programs and connecting to the network (`trial\probe-shell.ps1`). A page from the web cannot get local files through WebKit's network process either: that process serves `file:` addresses only to a page process the browser opened a local file in, and only from that file's drive or network share (a test build that makes a web page skip its own checks read a local file before this fix and is refused after). **Gaps:** a local HTML file you open yourself can still read other files on its drive, as in other browsers. The GPU and network processes are not sandboxed (1 of 3 WebKit processes, crisp-guard). If the AppContainer cannot be used, the page process falls back to 0.3.0's Low integrity sandbox (5 of 7). | 4 of 6 (renderers at Untrusted integrity with a restricted token, which also blocks most file reads) |
 | Exploit protections | 13 of 16 (8 in 0.1.0): DEP, ASLR and Control Flow Guard on in all 4 processes, Arbitrary Code Guard on in the network process. The WebKit processes also block legacy DLL injection points and DLLs from network shares or low-integrity files, and inherit only their IPC handle (`trial\security-shell.ps1`, `trial\mitigations-shell.ps1`). Arbitrary Code Guard cannot go on in the page process while it runs a JavaScript JIT. WebKit's third-party libraries (curl, LibreSSL, SQLite and others from vcpkg) are not built with Control Flow Guard yet. | 22 of 28 |
 | crisp-guard score | 76 of 100 with a 5-minute idle test (sandbox 10/30, protections 16.25/20, idle traffic 20/20, Google contact 15/15, memory 15/15; `trial\results\guard-idle-crisp-blankpage.json`). Without the idle test: 70, against 58 in 0.2.0 and 50 in 0.1.0. | 66 of 100 (idle traffic 0/20) |
 | Broken HTTPS refused | 7 of 7 refused (expired, wrong host, self-signed, untrusted root, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
@@ -29,13 +29,12 @@ public pages and test accounts only. This is a developer preview, measured on 20
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
-What would change this verdict: above all a way to ship security updates, then a network
-process that serves local files only to pages that may see them, sandboxes for the GPU and
-network processes, and revocation checks.
+What would change this verdict: above all a way to ship security updates, then sandboxes for
+the GPU and network processes, and revocation checks.
 Crisp's 76 beats Brave's 66 on idle traffic (0 servers against 10), not on the sandbox, where
 Brave gets 20 of 30 to Crisp's 10. The sandbox points count sandboxed processes, not what they
 can still do: Crisp's page process now passes all 7 probe checks, but Brave also sandboxes its
-GPU and network processes, and its network process is not known to have Crisp's local file gap.
+GPU and network processes.
 These are on the roadmap below (stages 3 and 5). Brave cells without a number are its
 documented behaviour, not measured here.
 
@@ -197,15 +196,15 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
 | | Crisp shell | Trial WebKit | Brave |
 |---|---|---|---|
 | Blank | 41 MB | 40 MB | 87 MB |
-| 1 tab | 122 MB | 141 MB | 166 MB |
-| 5 tabs | 1,093 MB | 1,144 MB | 719 MB |
-| 10 tabs | 1,572 MB | 1,995 MB | 1,289 MB |
-| 20 tabs | 3,229 MB | 4,022 MB | 2,647 MB |
-| 20 opened, 17 closed | 662 MB | 417 MB | 689 MB |
+| 1 tab | 118 MB | 141 MB | 166 MB |
+| 5 tabs | 997 MB | 1,144 MB | 719 MB |
+| 10 tabs | 1,422 MB | 1,995 MB | 1,289 MB |
+| 20 tabs | 3,076 MB | 4,022 MB | 2,647 MB |
+| 20 opened, 17 closed | 640 MB | 417 MB | 689 MB |
 
 With every tab live, Brave used less memory at 5, 10 and 20 tabs. The under-1 GB goal depends
 on tab sleeping (crisp-tabs), which is not built yet. The Crisp column was measured on
-2026-12-15 with video working again (0.4.0 on 2026-12-14: 41, 115, 916, 1,399, 3,113 and
+2026-12-15 with 0.5.1 (0.5.0 the same day: 41, 122, 1,093, 1,572, 3,229 and 662 MB; 0.4.0 on 2026-12-14: 41, 115, 916, 1,399, 3,113 and
 652 MB, with page videos failing to load; 0.2.0, the last version where they loaded: 41, 136,
 1,097, 1,527, 3,429 and 633 MB), the other two on 2026-12-12. The live sites change from run to run by more than the gap between versions, so
 no change is credited to or blamed on the sandbox. Control Flow Guard costs about 2.5 MB at a blank start and nothing
@@ -292,6 +291,13 @@ cannot (for example a folder it may not change), the page process falls back to 
 integrity sandbox from 0013. WebKit lets a local page load files only from its own drive, and
 on Windows checked that by opening both files, which an AppContainer may not do: 0014 compares
 the drives named in the paths when the files cannot be opened.
+0016 closes a gap the page sandbox left: WebKit's network process loaded any local file a page
+process asked for, so a page that took over its own process could read your files through it.
+On macOS WebKit hands out sandbox extensions for this; Windows has none. Now, when the browser
+itself opens a local file in a tab, that tab's page process may read files on the same drive
+or network share, which is what WebKit lets a local page load anyway, and the network process
+refuses every other `file:` load and redirect. A page from the web gets no local files at all,
+and keeps none after a local page in the same tab, because a website gets a new page process.
 0015 makes video and sound work in that sandbox. WebKit's Windows media player let Media
 Foundation download files itself and play through Direct3D 9 and the audio device, none of
 which an AppContainer allows. A new player reads files through WebKit's loader (so the network
@@ -358,6 +364,24 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard
    (done for the network process), revocation checks, and a way to ship security updates.
+   Then a password manager (planned, not built; it comes after the update path, because real
+   passwords should not go into a browser that cannot be patched). On the first saved password
+   you choose where logins live:
+   - **Built in:** each login encrypted with AES-256-GCM, the key wrapped with Windows DPAPI,
+     as cookies are now. This stops someone copying your profile to another PC or account; it
+     does not stop malware running as you.
+   - **Project Faraday:** the offline password vault, with a master password (Argon2id),
+     auto-lock and one-time codes. You download the integration yourself, with its file name,
+     source and size shown and its signature checked; the browser never fetches it in the
+     background. Its limits are stated in the prompt too: like the built-in store, it cannot
+     protect against malware, keyloggers or memory reading on your PC.
+
+   Only the browser process talks to the store or to Faraday, never the sandboxed page process
+   (checked with `trial\probe-shell.ps1`). A login is filled only after you click, and only
+   the one saved for the page's site. Faraday would answer the browser over a local pipe that
+   only your Windows account can open, after checking the caller is Crisp, and only for narrow
+   requests (the login for one site, saving a login, whether it is locked), never a full vault
+   export. That pipe is a Faraday release of its own, before Crisp uses it.
 4. **Public alpha:** public repository, contribution guide, automated builds, and a Crisp Tech
    home page.
 5. **Closing engine gaps:** a sandbox for page processes (done: an AppContainer), video

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-15
+
+- A web page that takes over its own page process can no longer read your files. WebKit's
+  network process loaded any local file (`file:` address) a page process asked for; now it
+  serves them only to a page process the browser opened a local file in, and only from that
+  file's drive or network share (WebKit patch 0016). Tested with a temporary build in which a
+  web page skips its own checks: it read a local file before the fix and is refused after, and
+  local pages still load files from their folder, subfolders and parent folder (5 of 5 cases
+  as expected, in 2 runs).
+
 ## 0.5.0 - 2026-12-15
 
 - Video and sound play again, with the page still in its sandbox: 2 of 2 test videos play

@@ -1,0 +1,148 @@
+diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+index 7aa95527b..e6ebd2b2a 100644
+--- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+@@ -1439,6 +1439,26 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
+     return false;
+ }
+ 
++#if PLATFORM(WIN)
++// Windows has no sandbox extensions, so nothing else stops a page process from asking for any
++// local file. It may load only files under a path the UI process granted it: the drive or network
++// share of a file the UI process itself loaded in it. Windows paths ignore case.
++bool NetworkConnectionToWebProcess::isFileLoadAllowed(const URL& url) const
++{
++    auto path = url.fileSystemPath();
++    if (path.isEmpty())
++        return false;
++    path = FileSystem::lexicallyNormal(path);
++    for (auto& allowed : m_allowedFilePaths) {
++        if (allowed.isEmpty() || !path.startsWithIgnoringASCIICase(allowed))
++            continue;
++        if (path.length() == allowed.length() || allowed.endsWith('\\') || allowed.endsWith('/') || path[allowed.length()] == '\\' || path[allowed.length()] == '/')
++            return true;
++    }
++    return false;
++}
++#endif
++
+ static bool shouldCheckBlobFileAccess()
+ {
+ #if PLATFORM(COCOA)
+diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
+index 6b7c3f25c..3ed19134f 100644
+--- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
++++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
+@@ -316,6 +316,9 @@ public:
+     WebSWServerToContextConnection* swContextConnection() LIFETIME_BOUND { return m_swContextConnection.get(); }
+     void clearFrameLoadRecordsForStorageAccess(WebCore::FrameIdentifier);
+     void allowAccessToFile(const String& path);
++#if PLATFORM(WIN)
++    bool isFileLoadAllowed(const URL&) const;
++#endif
+     void loadCancelledDownloadRedirectRequestInFrame(const WebCore::ResourceRequest&, const WebCore::FrameIdentifier&, const WebCore::PageIdentifier&);
+ 
+     NODELETE bool isAlwaysOnLoggingAllowed() const;
+diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+index 7b2dfcce3..db4fff0fc 100644
+--- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+@@ -3872,6 +3872,14 @@ void NetworkProcess::allowFileAccessFromWebProcess(WebCore::ProcessIdentifier pr
+         if (handle)
+             SandboxExtension::consumePermanently(*handle);
+         connection->allowAccessToFile(path);
++    } else {
++        // The web process may not have connected yet (a new tab): apply the grant when it does,
++        // or its first file load would be refused.
++        if (handle)
++            SandboxExtension::consumePermanently(*handle);
++        m_pendingAllowedFilePathsByProcess.ensure(processID, [] {
++            return HashSet<String> { };
++        }).iterator->value.add(path);
+     }
+     completionHandler();
+ }
+diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+index a625548b7..c7afe5290 100644
+--- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+@@ -452,6 +452,13 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
+             return;
+         }
+ #endif // ENABLE(BLOCKING_OF_LOCAL_FILE_LOADS_WITHOUT_SANDBOX_EXTENSION)
++#if PLATFORM(WIN)
++    if (request.url().protocolIsFile() && !m_connection->isFileLoadAllowed(request.url())) {
++        LOADER_RELEASE_LOG_ERROR("startNetworkLoad: local file outside what this web process may read");
++        didFailLoading(internalError(request.url()));
++        return;
++    }
++#endif
+ 
+     if (load == FirstLoad::Yes) {
+         consumeSandboxExtensions();
+@@ -1974,6 +1981,13 @@ void NetworkResourceLoader::willSendServiceWorkerRedirectedRequest(ResourceReque
+ void NetworkResourceLoader::willSendRedirectedRequestInternal(ResourceRequest&& request, ResourceRequest&& redirectRequest, ResourceResponse&& redirectResponse, IsFromServiceWorker isFromServiceWorker, CompletionHandler<void(WebCore::ResourceRequest&&)>&& completionHandler)
+ {
+     LOADER_RELEASE_LOG("willSendRedirectedRequest:");
++#if PLATFORM(WIN)
++    if (redirectRequest.url().protocolIsFile() && !m_connection->isFileLoadAllowed(redirectRequest.url())) {
++        LOADER_RELEASE_LOG_ERROR("willSendRedirectedRequest: redirect to a local file this web process may not read");
++        didFailLoading(internalError(redirectRequest.url()));
++        return completionHandler({ });
++    }
++#endif
+     ++m_redirectCount;
+     m_redirectResponse = redirectResponse;
+     if (!m_firstResponseURL.isValid())
+diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
+index b8470b4b9..090e20434 100644
+--- a/Source/WebKit/UIProcess/WebPageProxy.cpp
++++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
+@@ -2340,11 +2340,47 @@ static std::optional<URL> storageClassBaseURL(const URL& url)
+     return std::nullopt;
+ }
+ 
++#if PLATFORM(WIN)
++// The drive ("C:\") or network share ("\\server\share\") a local path is on, or null.
++static String fileSystemRootForPath(const String& path)
++{
++    if (path.length() >= 3 && isASCIIAlpha(path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
++        return makeString(toASCIIUpper(path[0]), ":\\"_s);
++    // Device paths (\\?\, \\.\) get nothing.
++    if (!path.startsWith("\\\\"_s) || path.startsWith("\\\\?\\"_s) || path.startsWith("\\\\.\\"_s))
++        return { };
++    size_t serverEnd = path.find('\\', 2);
++    if (serverEnd == notFound || serverEnd == 2)
++        return { };
++    size_t shareEnd = path.find('\\', serverEnd + 1);
++    if (shareEnd == serverEnd + 1)
++        return { };
++    if (shareEnd == notFound)
++        return makeString(path, '\\');
++    return path.left(shareEnd + 1);
++}
++#endif
++
+ void WebPageProxy::maybeInitializeSandboxExtensionHandle(WebProcessProxy& process, const URL& url, const URL& resourceDirectoryURL, bool checkAssumedReadAccessToResourceURL, CompletionHandler<void(std::optional<SandboxExtension::Handle>&&)>&& completionHandler)
+ {
+     if (!url.protocolIsFile())
+         return completionHandler(std::nullopt);
+ 
++#if PLATFORM(WIN)
++    // No sandbox extensions on Windows. The UI process loading a local file lets this web process
++    // read the file's drive or share (what WebCore lets a local page load anyway); the network
++    // process refuses every other local file, so a page from the web reads none.
++    UNUSED_PARAM(resourceDirectoryURL);
++    UNUSED_PARAM(checkAssumedReadAccessToResourceURL);
++    auto fileSystemRoot = fileSystemRootForPath(url.fileSystemPath());
++    if (fileSystemRoot.isEmpty())
++        return completionHandler(std::nullopt);
++    process.assumeReadAccessToBaseURL(*this, URL::fileURLWithFileSystemPath(fileSystemRoot).string(), [completionHandler = WTF::move(completionHandler)] mutable {
++        completionHandler(std::nullopt);
++    });
++    return;
++#endif
++
+ #if !RELEASE_LOG_DISABLED
+     auto urlHash = url.isValid() ? WTF::URLHash::hash(url) : 0;
+     auto resourceDirectoryURLHash = resourceDirectoryURL.isValid() ? WTF::URLHash::hash(resourceDirectoryURL) : 0;
