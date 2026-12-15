@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-15
+
+- Video and sound play again, with the page still in its sandbox: 2 of 2 test videos play
+  (0 of 2 in 0.3.0 and 0.4.0), and a local test clip shows the right picture at 1 s and 3 s and
+  again after seeking back from its end (`trial\video-shell.ps1`). Also works in the Low
+  integrity fallback.
+- Video files now download through WebKit's network process like everything else, so ad
+  blocking, cookies and the HTTPS checks apply to them. Before 0.3.0 the page process fetched
+  them itself, past all three.
+- Sound: the page process decodes it and the browser process plays it, since a sandboxed page
+  has no audio device. The browser process checks everything the page hands it. Verified
+  silently: Windows' audio meter shows the sound in the browser process at the volume the page
+  asked for, and no audio session in the page process (`trial\audio-shell.ps1`).
+- Video decoding uses the graphics card (Direct3D 11) when it can, and the processor otherwise.
+  A 1080p, 30 fps clip plays at 30 fps with the page process at 24 to 27% of one CPU core,
+  against 61 to 70% when decoding on the processor.
+- Memory: all videos on a page share one graphics device, and a paused video decodes only the
+  frame it shows. A paused video still holds about 137 MB at 1080p and 35 MB for a 320x240 clip,
+  mostly the graphics card's decoder buffers, until the page removes it (four paused 1080p
+  videos: 825 MB, then 260 MB once removed).
+- RAM on the 20 trial sites with every tab live: 1,093 MB at 5 tabs and 3,229 MB at 20 (0.4.0:
+  916 and 3,113 MB, when page videos failed to load; 0.2.0: 1,097 and 3,429 MB). Live sites
+  vary between runs by about as much, so this is not a measured cost of the new player.
+- Playback speeds other than 1x play without sound for now: 1 second at 2x moves the video
+  2.02 seconds, and the sound comes back at 1x.
+
 ## 0.4.0 - 2026-12-14
 
 Developer preview with a stronger sandbox for web pages. Still not safe for real accounts or

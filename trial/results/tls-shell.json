@@ -6,8 +6,8 @@
         "ok":  true,
         "shown":  "",
         "connection":  "Secure (HTTPS)",
-        "seconds":  1.8,
-        "attempts":  2,
+        "seconds":  13.9,
+        "attempts":  1,
         "title":  "badssl.com"
     },
     {
@@ -28,7 +28,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  3.9,
+        "seconds":  1,
         "attempts":  1,
         "title":  "Not loaded: certificate refused"
     },
@@ -39,7 +39,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  1.8,
+        "seconds":  0.8,
         "attempts":  1,
         "title":  "Not loaded: certificate refused"
     },
@@ -50,7 +50,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  7.9,
+        "seconds":  9.7,
         "attempts":  1,
         "title":  "Not loaded: certificate refused"
     },
@@ -61,8 +61,8 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  30.4,
-        "attempts":  1,
+        "seconds":  1,
+        "attempts":  2,
         "title":  "Not loaded: certificate refused"
     },
     {
@@ -72,7 +72,7 @@
         "ok":  false,
         "shown":  "",
         "connection":  "Secure (HTTPS)",
-        "seconds":  4.2,
+        "seconds":  0.8,
         "attempts":  1,
         "title":  "revoked.badssl.com"
     },
@@ -94,7 +94,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  3.9,
+        "seconds":  5.5,
         "attempts":  1,
         "title":  "Not loaded: insecure connection refused"
     },
@@ -105,8 +105,8 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  8.3,
-        "attempts":  2,
+        "seconds":  1,
+        "attempts":  1,
         "title":  "Not loaded: insecure connection refused"
     },
     {

@@ -1,0 +1,138 @@
+# Checks that video sound plays while the page process stays in its AppContainer: the page
+# process decodes, the browser process (crisp.exe) plays through the default audio device.
+# A local page plays media/colors.mp4 (a 440 Hz tone) at volume 0.001 (about -78 dB, inaudible)
+# and Windows' per-application audio meter and volume are read while it plays. Passes when
+# crisp.exe has an audio session with a peak above zero and the volume the page set, no page
+# process has one, and the clip plays to its end.
+# Throwaway profile. About 20 s.
+param([int]$PlaySeconds = 6)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$repo = Split-Path $root -Parent
+$exe = Join-Path $repo 'target\release\crisp.exe'
+$profile = Join-Path $root "profiles\audio-$(Get-Date -Format yyyyMMddHHmmss)"
+$site = Join-Path $profile 'site'
+New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp", $site | Out-Null
+Copy-Item (Join-Path $root 'media\colors.mp4') $site
+Set-Content -Encoding ascii "$site\index.html" @"
+<!doctype html>
+<html><head><title>Audio test</title></head><body>
+<video id="c" src="colors.mp4" width="320"></video>
+<script>
+c.volume = 0.001;
+c.play().catch(e => document.title = 'play refused ' + e.name);
+c.addEventListener('ended', () => document.title = 'ended ' + c.currentTime.toFixed(1));
+c.addEventListener('error', () => document.title = 'error' + c.error.code);
+</script></body></html>
+"@
+
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom { }
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+  int EnumAudioEndpoints(int dataFlow, int mask, out IntPtr devices);
+  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+}
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+  int Activate(ref Guid iid, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object result);
+}
+[ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionManager2 {
+  int GetAudioSessionControl(IntPtr a, int b, out IntPtr c);
+  int GetSimpleAudioVolume(IntPtr a, int b, out IntPtr c);
+  int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+}
+[ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionEnumerator {
+  int GetCount(out int count);
+  int GetSession(int index, out IAudioSessionControl2 session);
+}
+[ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionControl2 {
+  int GetState(out int state);
+  int GetDisplayName(out IntPtr name);
+  int SetDisplayName(IntPtr a, IntPtr b);
+  int GetIconPath(out IntPtr path);
+  int SetIconPath(IntPtr a, IntPtr b);
+  int GetGroupingParam(out Guid g);
+  int SetGroupingParam(ref Guid g, IntPtr b);
+  int RegisterAudioSessionNotification(IntPtr a);
+  int UnregisterAudioSessionNotification(IntPtr a);
+  int GetSessionIdentifier(out IntPtr id);
+  int GetSessionInstanceIdentifier(out IntPtr id);
+  int GetProcessId(out uint pid);
+}
+[ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioMeterInformation {
+  int GetPeakValue(out float peak);
+}
+[ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ISimpleAudioVolume {
+  int SetMasterVolume(float level, IntPtr context);
+  int GetMasterVolume(out float level);
+}
+public static class AudioMeter {
+  // The session volume each process set (0..1), from the last Peaks() call.
+  public static System.Collections.Generic.Dictionary<uint, float> Volumes = new System.Collections.Generic.Dictionary<uint, float>();
+  // Peak (0..1) of every audio session of the default render device, by process id. Windows'
+  // session meter reads the stream before the session volume is applied.
+  public static System.Collections.Generic.Dictionary<uint, float> Peaks() {
+    var result = new System.Collections.Generic.Dictionary<uint, float>();
+    var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+    IMMDevice device;
+    if (enumerator.GetDefaultAudioEndpoint(0, 1, out device) != 0) return result;
+    Guid iid = typeof(IAudioSessionManager2).GUID; object o;
+    if (device.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return result;
+    IAudioSessionEnumerator sessions;
+    ((IAudioSessionManager2)o).GetSessionEnumerator(out sessions);
+    int count; sessions.GetCount(out count);
+    for (int i = 0; i < count; i++) {
+      IAudioSessionControl2 session; sessions.GetSession(i, out session);
+      uint pid; session.GetProcessId(out pid);
+      float peak = 0; ((IAudioMeterInformation)session).GetPeakValue(out peak);
+      float old; result[pid] = result.TryGetValue(pid, out old) ? Math.Max(old, peak) : peak;
+      float level = -1; ((ISimpleAudioVolume)session).GetMasterVolume(out level); Volumes[pid] = level;
+    }
+    return result;
+  }
+}
+'@
+
+$spsi = New-Object System.Diagnostics.ProcessStartInfo 'node', "`"$(Join-Path $root 'serve.js')`" `"$site`""
+$spsi.UseShellExecute = $false; $spsi.RedirectStandardInput = $true; $spsi.RedirectStandardOutput = $true
+$server = [Diagnostics.Process]::Start($spsi)
+$page = "http://127.0.0.1:$($server.StandardOutput.ReadLine())/index.html"
+
+$psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "`"$page`" --profile `"$profile\Crisp`" --no-block"
+$psi.UseShellExecute = $false
+$psi.EnvironmentVariables['USERPROFILE'] = $profile
+$psi.EnvironmentVariables['LOCALAPPDATA'] = "$profile\AppData\Local"
+$psi.EnvironmentVariables['APPDATA'] = "$profile\AppData\Roaming"
+$psi.EnvironmentVariables['TEMP'] = "$profile\Temp"; $psi.EnvironmentVariables['TMP'] = "$profile\Temp"
+$p = [Diagnostics.Process]::Start($psi)
+$browserPeak = 0.0; $pagePeak = 0.0; $browserSession = $false; $pageSession = $false; $browserVolume = -1.0
+try {
+  $title = ''
+  $t0 = Get-Date
+  while (((Get-Date) - $t0).TotalSeconds -lt ($PlaySeconds + 15)) {
+    Start-Sleep -Milliseconds 100; $p.Refresh(); $title = $p.MainWindowTitle
+    $pages = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id) AND Name='WebKitWebProcess.exe'" | ForEach-Object { [uint32]$_.ProcessId })
+    $peaks = [AudioMeter]::Peaks()
+    foreach ($id in $peaks.Keys) {
+      if ($id -eq $p.Id) { $browserSession = $true; $browserPeak = [Math]::Max($browserPeak, $peaks[$id]); $browserVolume = [AudioMeter]::Volumes[$id] }
+      if ($pages -contains $id) { $pageSession = $true; $pagePeak = [Math]::Max($pagePeak, $peaks[$id]) }
+    }
+    if ($title -clike 'ended *' -or $title -clike 'error*' -or $title -clike 'play refused*') { break }
+  }
+} finally {
+  taskkill /PID $p.Id /T /F | Out-Null
+  $server.StandardInput.Close(); if (-not $server.WaitForExit(3000)) { $server.Kill() }
+}
+"title: $title"
+"browser process (crisp.exe): audio session $browserSession, peak $([Math]::Round($browserPeak, 6)) (before volume), session volume $([Math]::Round($browserVolume, 6)) (page asked for 0.001)"
+"page process: audio session $pageSession, peak $([Math]::Round($pagePeak, 6))"
+$ok = $browserSession -and $browserPeak -gt 0 -and [Math]::Abs($browserVolume - 0.001) -lt 0.0001 -and -not $pageSession -and $title -clike 'ended *'
+if ($ok) { 'PASS: sound played through the browser process' } else { 'FAIL' }

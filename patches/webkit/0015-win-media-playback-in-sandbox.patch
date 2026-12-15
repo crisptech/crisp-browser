@@ -1,0 +1,3145 @@
+diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
+index 36e103bde..1157bbf1f 100644
+--- a/Source/WebCore/PlatformWin.cmake
++++ b/Source/WebCore/PlatformWin.cmake
+@@ -85,7 +85,10 @@ list(APPEND WebCore_SOURCES
+     platform/graphics/win/IntPointWin.cpp
+     platform/graphics/win/IntRectWin.cpp
+     platform/graphics/win/IntSizeWin.cpp
++    platform/graphics/win/MediaFoundationAudioOutput.cpp
++    platform/graphics/win/MediaFoundationLoaderByteStream.cpp
+     platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
++    platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
+     platform/graphics/win/NativeImageWin.cpp
+     platform/graphics/win/PlatformDisplayWin.cpp
+     platform/graphics/win/SystemFontDatabaseWin.cpp
+@@ -137,6 +140,7 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
+     platform/graphics/win/FullScreenControllerClient.h
+     platform/graphics/win/FullScreenWindow.h
+     platform/graphics/win/LocalWindowsContext.h
++    platform/graphics/win/MediaFoundationAudioOutput.h
+     platform/graphics/win/SharedGDIObject.h
+ 
+     platform/win/BString.h
+@@ -198,6 +202,7 @@ if (ENABLE_VIDEO AND USE_MEDIA_FOUNDATION)
+         evr
+         mf
+         mfplat
++        mfreadwrite
+         mfuuid
+         strmiids
+     )
+@@ -207,6 +212,7 @@ if (ENABLE_VIDEO AND USE_MEDIA_FOUNDATION)
+         /DELAYLOAD:evr.dll
+         /DELAYLOAD:mf.dll
+         /DELAYLOAD:mfplat.dll
++        /DELAYLOAD:mfreadwrite.dll
+     )
+ 
+     list(APPEND WebCore_PRIVATE_LIBRARIES MediaFoundation)
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.cpp b/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.cpp
+new file mode 100644
+index 000000000..c6b1e7244
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.cpp
+@@ -0,0 +1,46 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaFoundationAudioOutput.h"
++
++#include <atomic>
++
++namespace WebCore {
++
++static std::atomic<MediaFoundationAudioOutput::Factory> audioOutputFactory;
++
++void MediaFoundationAudioOutput::setFactory(Factory factory)
++{
++    audioOutputFactory = factory;
++}
++
++RefPtr<MediaFoundationAudioOutput> MediaFoundationAudioOutput::create(uint32_t sampleRate, uint32_t channels)
++{
++    auto factory = audioOutputFactory.load();
++    return factory ? factory(sampleRate, channels) : nullptr;
++}
++
++} // namespace WebCore
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.h b/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.h
+new file mode 100644
+index 000000000..90989ed8f
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.h
+@@ -0,0 +1,66 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <memory>
++#include <optional>
++#include <span>
++#include <wtf/ThreadSafeRefCounted.h>
++
++namespace WebCore {
++
++// Plays the decoded sound of a media element. A page process in an AppContainer cannot open an
++// audio device, so WebKit installs a factory whose outputs hand the samples to the browser process.
++// Samples are 32-bit float, interleaved.
++class MediaFoundationAudioOutput : public ThreadSafeRefCounted<MediaFoundationAudioOutput> {
++public:
++    using Factory = RefPtr<MediaFoundationAudioOutput> (*)(uint32_t sampleRate, uint32_t channels);
++    WEBCORE_EXPORT static void setFactory(Factory);
++    // Null when no factory is installed or the output could not be made.
++    static RefPtr<MediaFoundationAudioOutput> create(uint32_t sampleRate, uint32_t channels);
++
++    virtual ~MediaFoundationAudioOutput() = default;
++
++    // Decoder thread. Frames that fit now, and the frames written (at most frames.size() / channels).
++    virtual size_t writableFrames() = 0;
++    virtual size_t write(std::span<const float> interleavedFrames) = 0;
++    // False while a flush is on its way to the device: nothing may be written until it is done.
++    virtual bool isReady() = 0;
++    // Frames heard since the last flush, or nullopt when the output failed (no device): playback
++    // then keeps time with the system clock.
++    virtual std::optional<uint64_t> playedFrames() = 0;
++    // Frames written since the last flush.
++    virtual uint64_t writtenFrames() = 0;
++
++    // Main thread.
++    virtual void start() = 0;
++    virtual void stop() = 0;
++    // Drops everything written; counts restart at 0.
++    virtual void flush() = 0;
++    virtual void setVolume(float) = 0;
++};
++
++} // namespace WebCore
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.cpp b/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.cpp
+new file mode 100644
+index 000000000..77e442cb0
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.cpp
+@@ -0,0 +1,652 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaFoundationLoaderByteStream.h"
++
++#if ENABLE(VIDEO) && USE(MEDIA_FOUNDATION)
++
++#include "HTTPHeaderNames.h"
++#include "HTTPStatusCodes.h"
++#include "ParsedContentRange.h"
++#include "ResourceRequest.h"
++#include "ResourceResponse.h"
++#include "SharedBuffer.h"
++#include <mfapi.h>
++#include <mferror.h>
++#include <wtf/MainThread.h>
++#include <wtf/StdLibExtras.h>
++#include <wtf/text/MakeString.h>
++
++namespace WebCore {
++
++// Wait for the next request when a read is this close past what the current one has delivered.
++static constexpr QWORD readAheadDistance = 2 * 1024 * 1024;
++// Stop downloading this far ahead of the reader, and start again when it gets this close.
++static constexpr QWORD maximumAhead = 32 * 1024 * 1024;
++static constexpr QWORD restartAhead = 8 * 1024 * 1024;
++// Most bytes kept; chunks farthest from the reader go first.
++static constexpr size_t maximumCachedBytes = 48 * 1024 * 1024;
++// Chunks smaller than this are extended rather than followed by a new one.
++static constexpr size_t chunkSize = 1024 * 1024;
++static constexpr Seconds readTimeout = 60_s;
++
++class MediaFoundationLoaderByteStreamClient final : public PlatformMediaResourceClient {
++public:
++    MediaFoundationLoaderByteStreamClient(MediaFoundationLoaderByteStream& stream, unsigned requestNumber)
++        : m_stream(&stream)
++        , m_requestNumber(requestNumber)
++    {
++    }
++
++    // Main thread. Breaks the reference cycle with the stream.
++    void detach() { m_stream = nullptr; }
++
++private:
++    void responseReceived(PlatformMediaResource&, const ResourceResponse& response, CompletionHandler<void(ShouldContinuePolicyCheck)>&& completionHandler) final
++    {
++        int status = response.httpStatusCode();
++        // Local files and blobs have no status: treat them as a full response.
++        if (!status)
++            status = httpStatus200OK;
++        auto& contentRange = response.contentRange();
++        int64_t rangeStart = contentRange.isValid() ? contentRange.firstBytePosition() : -1;
++        int64_t rangeLength = contentRange.isValid() && contentRange.instanceLength() != ParsedContentRange::unknownLength ? contentRange.instanceLength() : -1;
++        if (m_stream)
++            m_stream->didReceiveResponse(m_requestNumber, status, response.expectedContentLength(), rangeStart, rangeLength);
++        completionHandler(status < httpStatus400BadRequest ? ShouldContinuePolicyCheck::Yes : ShouldContinuePolicyCheck::No);
++    }
++
++    bool shouldCacheResponse(PlatformMediaResource&, const ResourceResponse&) final { return false; }
++
++    void dataReceived(PlatformMediaResource&, const SharedBuffer& buffer) final
++    {
++        if (m_stream)
++            m_stream->didReceiveData(m_requestNumber, buffer.span());
++    }
++
++    void accessControlCheckFailed(PlatformMediaResource&, const ResourceError&) final
++    {
++        if (m_stream)
++            m_stream->didFinish(m_requestNumber, true);
++    }
++
++    void loadFailed(PlatformMediaResource&, const ResourceError&) final
++    {
++        if (m_stream)
++            m_stream->didFinish(m_requestNumber, true);
++    }
++
++    void loadFinished(PlatformMediaResource&, const NetworkLoadMetrics&) final
++    {
++        if (m_stream)
++            m_stream->didFinish(m_requestNumber, false);
++    }
++
++    COMPtr<MediaFoundationLoaderByteStream> m_stream;
++    const unsigned m_requestNumber;
++};
++
++// The state of one BeginRead, carried to the work queue and back to EndRead.
++class MediaFoundationReadOperation final : public IUnknown {
++public:
++    MediaFoundationReadOperation(QWORD position, std::span<uint8_t> buffer)
++        : position(position)
++        , buffer(buffer)
++    {
++    }
++
++    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** object) final
++    {
++        if (!object)
++            return E_POINTER;
++        if (!IsEqualIID(riid, IID_IUnknown)) {
++            *object = nullptr;
++            return E_NOINTERFACE;
++        }
++        *object = this;
++        AddRef();
++        return S_OK;
++    }
++    ULONG STDMETHODCALLTYPE AddRef() final { return InterlockedIncrement(&m_refCount); }
++    ULONG STDMETHODCALLTYPE Release() final
++    {
++        ULONG count = InterlockedDecrement(&m_refCount);
++        if (!count)
++            delete this;
++        return count;
++    }
++
++    const QWORD position;
++    const std::span<uint8_t> buffer;
++    ULONG bytesRead { 0 };
++
++private:
++    ULONG m_refCount { 1 };
++};
++
++COMPtr<MediaFoundationLoaderByteStream> MediaFoundationLoaderByteStream::create(Ref<PlatformMediaResourceLoader>&& loader, const URL& url, Function<void(bool)>&& responseHandler)
++{
++    ASSERT(isMainThread());
++    COMPtr<MediaFoundationLoaderByteStream> stream = adoptCOM(new MediaFoundationLoaderByteStream(WTF::move(loader), url, WTF::move(responseHandler)));
++    {
++        Locker locker { stream->m_lock };
++        stream->startRequest(0);
++    }
++    return stream;
++}
++
++MediaFoundationLoaderByteStream::MediaFoundationLoaderByteStream(Ref<PlatformMediaResourceLoader>&& loader, const URL& url, Function<void(bool)>&& responseHandler)
++    : m_loader(WTF::move(loader))
++    , m_url(url)
++    , m_responseHandler(WTF::move(responseHandler))
++{
++    if (FAILED(MFAllocateWorkQueue(&m_workQueue)))
++        m_workQueue = MFASYNC_CALLBACK_QUEUE_STANDARD;
++}
++
++MediaFoundationLoaderByteStream::~MediaFoundationLoaderByteStream()
++{
++    if (m_workQueue != MFASYNC_CALLBACK_QUEUE_STANDARD)
++        MFUnlockWorkQueue(m_workQueue);
++}
++
++void MediaFoundationLoaderByteStream::shutdown()
++{
++    ASSERT(isMainThread());
++    {
++        Locker locker { m_lock };
++        m_closed = true;
++        m_requestActive = false;
++        ++m_requestNumber;
++    }
++    m_condition.notifyAll();
++    m_responseHandler = nullptr;
++    stopLoading();
++}
++
++void MediaFoundationLoaderByteStream::stopLoading()
++{
++    ASSERT(isMainThread());
++    if (auto client = std::exchange(m_client, nullptr))
++        client->detach();
++    if (auto resource = std::exchange(m_resource, nullptr)) {
++        resource->setClient(nullptr);
++        resource->shutdown();
++    }
++}
++
++HRESULT MediaFoundationLoaderByteStream::QueryInterface(REFIID riid, void** object)
++{
++    if (!object)
++        return E_POINTER;
++    if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IMFByteStream))
++        *object = static_cast<IMFByteStream*>(this);
++    else if (IsEqualIID(riid, IID_IMFAsyncCallback))
++        *object = static_cast<IMFAsyncCallback*>(this);
++    else {
++        *object = nullptr;
++        return E_NOINTERFACE;
++    }
++    AddRef();
++    return S_OK;
++}
++
++ULONG MediaFoundationLoaderByteStream::AddRef()
++{
++    return InterlockedIncrement(&m_refCount);
++}
++
++ULONG MediaFoundationLoaderByteStream::Release()
++{
++    ULONG count = InterlockedDecrement(&m_refCount);
++    if (!count)
++        delete this;
++    return count;
++}
++
++HRESULT MediaFoundationLoaderByteStream::GetCapabilities(DWORD* capabilities)
++{
++    if (!capabilities)
++        return E_POINTER;
++    *capabilities = MFBYTESTREAM_IS_READABLE | MFBYTESTREAM_IS_SEEKABLE;
++    return S_OK;
++}
++
++HRESULT MediaFoundationLoaderByteStream::GetLength(QWORD* length)
++{
++    if (!length)
++        return E_POINTER;
++    Locker locker { m_lock };
++    // The player creates the media source only after the first response, so this does not wait
++    // on the main thread, which the loader needs.
++    if (!isMainThread()) {
++        auto deadline = MonotonicTime::now() + readTimeout;
++        while (!m_receivedResponse && !m_closed && !m_failed) {
++            if (!m_condition.waitUntil(m_lock, deadline))
++                break;
++        }
++    }
++    *length = m_length ? *m_length : static_cast<QWORD>(-1);
++    return S_OK;
++}
++
++HRESULT MediaFoundationLoaderByteStream::SetLength(QWORD)
++{
++    return E_ACCESSDENIED;
++}
++
++HRESULT MediaFoundationLoaderByteStream::GetCurrentPosition(QWORD* position)
++{
++    if (!position)
++        return E_POINTER;
++    Locker locker { m_lock };
++    *position = m_position;
++    return S_OK;
++}
++
++HRESULT MediaFoundationLoaderByteStream::SetCurrentPosition(QWORD position)
++{
++    Locker locker { m_lock };
++    m_position = position;
++    return S_OK;
++}
++
++HRESULT MediaFoundationLoaderByteStream::IsEndOfStream(BOOL* endOfStream)
++{
++    if (!endOfStream)
++        return E_POINTER;
++    Locker locker { m_lock };
++    *endOfStream = m_length && m_position >= *m_length;
++    return S_OK;
++}
++
++HRESULT MediaFoundationLoaderByteStream::Read(BYTE* buffer, ULONG size, ULONG* bytesRead)
++{
++    if (!buffer || !bytesRead)
++        return E_POINTER;
++    QWORD position;
++    {
++        Locker locker { m_lock };
++        position = m_position;
++    }
++    ULONG read = 0;
++    HRESULT hr = readAt(position, unsafeMakeSpan(buffer, size), read);
++    if (SUCCEEDED(hr)) {
++        Locker locker { m_lock };
++        m_position = position + read;
++    }
++    *bytesRead = read;
++    return hr;
++}
++
++HRESULT MediaFoundationLoaderByteStream::BeginRead(BYTE* buffer, ULONG size, IMFAsyncCallback* callback, IUnknown* state)
++{
++    if (!buffer || !callback)
++        return E_POINTER;
++    QWORD position;
++    {
++        Locker locker { m_lock };
++        if (m_closed)
++            return MF_E_SHUTDOWN;
++        position = m_position;
++    }
++    COMPtr<MediaFoundationReadOperation> operation = adoptCOM(new MediaFoundationReadOperation(position, unsafeMakeSpan(buffer, size)));
++    COMPtr<IMFAsyncResult> result;
++    HRESULT hr = MFCreateAsyncResult(operation.get(), callback, state, &result);
++    if (FAILED(hr))
++        return hr;
++    return MFPutWorkItem(m_workQueue, static_cast<IMFAsyncCallback*>(this), result.get());
++}
++
++HRESULT MediaFoundationLoaderByteStream::Invoke(IMFAsyncResult* workItem)
++{
++    COMPtr<IUnknown> resultObject;
++    HRESULT hr = workItem->GetState(&resultObject);
++    if (FAILED(hr))
++        return hr;
++    COMPtr<IMFAsyncResult> result(Query, resultObject.get());
++    if (!result)
++        return E_UNEXPECTED;
++    COMPtr<IUnknown> operationObject;
++    hr = result->GetObject(&operationObject);
++    if (FAILED(hr))
++        return hr;
++    auto* operation = static_cast<MediaFoundationReadOperation*>(operationObject.get());
++
++    ULONG read = 0;
++    hr = readAt(operation->position, operation->buffer, read);
++    operation->bytesRead = read;
++    if (SUCCEEDED(hr)) {
++        Locker locker { m_lock };
++        m_position = operation->position + read;
++    }
++    result->SetStatus(hr);
++    return MFInvokeCallback(result.get());
++}
++
++HRESULT MediaFoundationLoaderByteStream::EndRead(IMFAsyncResult* result, ULONG* bytesRead)
++{
++    if (!result || !bytesRead)
++        return E_POINTER;
++    COMPtr<IUnknown> operationObject;
++    HRESULT hr = result->GetObject(&operationObject);
++    if (FAILED(hr))
++        return hr;
++    *bytesRead = static_cast<MediaFoundationReadOperation*>(operationObject.get())->bytesRead;
++    return result->GetStatus();
++}
++
++HRESULT MediaFoundationLoaderByteStream::GetParameters(DWORD*, DWORD*)
++{
++    return E_NOTIMPL;
++}
++
++HRESULT MediaFoundationLoaderByteStream::Write(const BYTE*, ULONG, ULONG*)
++{
++    return E_ACCESSDENIED;
++}
++
++HRESULT MediaFoundationLoaderByteStream::BeginWrite(const BYTE*, ULONG, IMFAsyncCallback*, IUnknown*)
++{
++    return E_ACCESSDENIED;
++}
++
++HRESULT MediaFoundationLoaderByteStream::EndWrite(IMFAsyncResult*, ULONG*)
++{
++    return E_ACCESSDENIED;
++}
++
++HRESULT MediaFoundationLoaderByteStream::Seek(MFBYTESTREAM_SEEK_ORIGIN origin, LONGLONG offset, DWORD, QWORD* newPosition)
++{
++    Locker locker { m_lock };
++    LONGLONG base = origin == msoCurrent ? static_cast<LONGLONG>(m_position) : 0;
++    if (base + offset < 0)
++        return E_INVALIDARG;
++    m_position = static_cast<QWORD>(base + offset);
++    if (newPosition)
++        *newPosition = m_position;
++    return S_OK;
++}
++
++HRESULT MediaFoundationLoaderByteStream::Flush()
++{
++    return S_OK;
++}
++
++HRESULT MediaFoundationLoaderByteStream::Close()
++{
++    {
++        Locker locker { m_lock };
++        if (m_closed)
++            return S_OK;
++        m_closed = true;
++        m_requestActive = false;
++        ++m_requestNumber;
++    }
++    m_condition.notifyAll();
++    callOnMainThread([protectedThis = COMPtr<MediaFoundationLoaderByteStream>(this)] {
++        protectedThis->stopLoading();
++    });
++    return S_OK;
++}
++
++size_t MediaFoundationLoaderByteStream::cachedBytes()
++{
++    Locker locker { m_lock };
++    return m_cachedBytes;
++}
++
++size_t MediaFoundationLoaderByteStream::receivedBytes()
++{
++    Locker locker { m_lock };
++    return m_receivedBytes;
++}
++
++HRESULT MediaFoundationLoaderByteStream::readAt(QWORD position, std::span<uint8_t> buffer, ULONG& bytesRead)
++{
++    bytesRead = 0;
++    Locker locker { m_lock };
++    auto deadline = MonotonicTime::now() + readTimeout;
++    size_t total = 0;
++    while (total < buffer.size()) {
++        if (m_closed)
++            return MF_E_SHUTDOWN;
++        QWORD next = position + total;
++        if (m_length && next >= *m_length)
++            break;
++
++        size_t copied = copyFromCache(next, buffer.subspan(total));
++        if (copied) {
++            total += copied;
++            continue;
++        }
++        if (m_failed)
++            return total ? S_OK : MF_E_NET_READ;
++        if (!requestWillReach(next))
++            startRequest(next);
++        // The loader delivers on the main thread: waiting there would never end.
++        if (isMainThread())
++            return total ? S_OK : MF_E_NOTACCEPTING;
++        if (!m_condition.waitUntil(m_lock, deadline))
++            return total ? S_OK : MF_E_NET_READ;
++    }
++    bytesRead = static_cast<ULONG>(total);
++
++    QWORD readEnd = position + total;
++    trimCache(readEnd);
++    // Keep the download ahead of the reader once it was stopped for being too far ahead.
++    if (!m_requestActive && !m_failed && !m_closed && m_length && readEnd < *m_length) {
++        QWORD end = readEnd;
++        for (auto it = m_cache.find(end); it != m_cache.end() && it->first == end; it = m_cache.find(end))
++            end += it->second.size();
++        if (end < *m_length && end - readEnd < restartAhead)
++            startRequest(end);
++    }
++    return S_OK;
++}
++
++size_t MediaFoundationLoaderByteStream::copyFromCache(QWORD position, std::span<uint8_t> buffer)
++{
++    size_t copied = 0;
++    while (copied < buffer.size()) {
++        QWORD next = position + copied;
++        auto it = m_cache.upper_bound(next);
++        if (it == m_cache.begin())
++            break;
++        --it;
++        QWORD chunkEnd = it->first + it->second.size();
++        if (chunkEnd <= next)
++            break;
++        size_t offset = static_cast<size_t>(next - it->first);
++        size_t count = std::min<size_t>(it->second.size() - offset, buffer.size() - copied);
++        memcpySpan(buffer.subspan(copied, count), it->second.span().subspan(offset, count));
++        copied += count;
++    }
++    return copied;
++}
++
++bool MediaFoundationLoaderByteStream::requestWillReach(QWORD position) const
++{
++    return m_requestActive && m_requestStart <= position && position <= m_requestNext + readAheadDistance;
++}
++
++void MediaFoundationLoaderByteStream::startRequest(QWORD position)
++{
++    unsigned requestNumber = ++m_requestNumber;
++    m_requestStart = position;
++    m_requestNext = position;
++    m_requestActive = true;
++    callOnMainThread([protectedThis = COMPtr<MediaFoundationLoaderByteStream>(this), requestNumber, position] {
++        protectedThis->startRequestOnMainThread(requestNumber, position);
++    });
++}
++
++void MediaFoundationLoaderByteStream::startRequestOnMainThread(unsigned requestNumber, QWORD position)
++{
++    {
++        Locker locker { m_lock };
++        if (requestNumber != m_requestNumber || m_closed)
++            return;
++    }
++    stopLoading();
++
++    ResourceRequest request { URL { m_url } };
++    request.setAllowCookies(true);
++    if (position)
++        request.setHTTPHeaderField(HTTPHeaderName::Range, makeString("bytes="_s, position, '-'));
++    // The byte positions must be those of the file, not of a compressed transfer.
++    request.setHTTPHeaderField(HTTPHeaderName::AcceptEncoding, "identity"_s);
++
++    m_resource = m_loader->requestResource(WTF::move(request), PlatformMediaResourceLoader::LoadOption::DisallowCaching);
++    if (!m_resource) {
++        didFinish(requestNumber, true);
++        return;
++    }
++    m_client = adoptRef(*new MediaFoundationLoaderByteStreamClient(*this, requestNumber));
++    m_resource->setClient(m_client.copyRef());
++}
++
++void MediaFoundationLoaderByteStream::didReceiveResponse(unsigned requestNumber, int httpStatusCode, long long expectedContentLength, int64_t contentRangeStart, int64_t contentRangeLength)
++{
++    ASSERT(isMainThread());
++    bool succeeded;
++    {
++        Locker locker { m_lock };
++        if (requestNumber != m_requestNumber)
++            return;
++        m_receivedResponse = true;
++        succeeded = httpStatusCode < httpStatus400BadRequest;
++        if (!succeeded) {
++            m_failed = true;
++            m_requestActive = false;
++        } else if (httpStatusCode == httpStatus206PartialContent && contentRangeStart >= 0) {
++            m_requestStart = m_requestNext = static_cast<QWORD>(contentRangeStart);
++            if (contentRangeLength > 0)
++                m_length = static_cast<QWORD>(contentRangeLength);
++        } else {
++            // A full response, also when a range was asked for and the server ignored it.
++            m_requestStart = m_requestNext = 0;
++            if (expectedContentLength > 0)
++                m_length = static_cast<QWORD>(expectedContentLength);
++        }
++    }
++    m_condition.notifyAll();
++    if (auto handler = std::exchange(m_responseHandler, nullptr))
++        handler(succeeded);
++}
++
++void MediaFoundationLoaderByteStream::didReceiveData(unsigned requestNumber, std::span<const uint8_t> data)
++{
++    ASSERT(isMainThread());
++    bool stop = false;
++    {
++        Locker locker { m_lock };
++        if (requestNumber != m_requestNumber || !m_requestActive)
++            return;
++        addToCache(m_requestNext, data);
++        m_requestNext += data.size();
++        m_receivedBytes += data.size();
++        if (m_requestNext > m_position + maximumAhead) {
++            // Far enough ahead: stop, and let readAt start again when the reader comes close.
++            m_requestActive = false;
++            ++m_requestNumber;
++            stop = true;
++        }
++        trimCache(m_position);
++    }
++    m_condition.notifyAll();
++    if (stop)
++        stopLoading();
++}
++
++void MediaFoundationLoaderByteStream::didFinish(unsigned requestNumber, bool failed)
++{
++    ASSERT(isMainThread());
++    {
++        Locker locker { m_lock };
++        if (requestNumber != m_requestNumber)
++            return;
++        m_requestActive = false;
++        if (failed)
++            m_failed = true;
++        else if (!m_length && !m_requestStart)
++            m_length = m_requestNext;
++        m_receivedResponse = true;
++    }
++    m_condition.notifyAll();
++    if (auto handler = std::exchange(m_responseHandler, nullptr))
++        handler(!failed);
++}
++
++void MediaFoundationLoaderByteStream::addToCache(QWORD position, std::span<const uint8_t> data)
++{
++    // Chunks never overlap: bytes another chunk already holds are skipped.
++    while (!data.empty()) {
++        auto next = m_cache.upper_bound(position);
++        auto previous = next == m_cache.begin() ? m_cache.end() : std::prev(next);
++        if (previous != m_cache.end()) {
++            QWORD previousEnd = previous->first + previous->second.size();
++            if (previousEnd > position) {
++                size_t skip = static_cast<size_t>(std::min<QWORD>(previousEnd - position, data.size()));
++                data = data.subspan(skip);
++                position += skip;
++                continue;
++            }
++        }
++        QWORD limit = position + data.size();
++        if (next != m_cache.end())
++            limit = std::min(limit, next->first);
++        size_t count = static_cast<size_t>(limit - position);
++        auto piece = data.first(count);
++        if (previous != m_cache.end() && previous->first + previous->second.size() == position && previous->second.size() < chunkSize)
++            previous->second.append(piece);
++        else
++            m_cache.emplace(position, Vector<uint8_t>(piece));
++        m_cachedBytes += count;
++        data = data.subspan(count);
++        position += count;
++    }
++}
++
++void MediaFoundationLoaderByteStream::trimCache(QWORD readPosition)
++{
++    while (m_cachedBytes > maximumCachedBytes && !m_cache.empty()) {
++        auto first = m_cache.begin();
++        auto last = std::prev(m_cache.end());
++        QWORD firstEnd = first->first + first->second.size();
++        QWORD behind = firstEnd <= readPosition ? readPosition - firstEnd : 0;
++        QWORD ahead = last->first > readPosition ? last->first - readPosition : 0;
++        if (!behind && !ahead)
++            break;
++        auto victim = behind >= ahead ? first : last;
++        m_cachedBytes -= victim->second.size();
++        m_cache.erase(victim);
++    }
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(MEDIA_FOUNDATION)
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.h b/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.h
+new file mode 100644
+index 000000000..6261518d0
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.h
+@@ -0,0 +1,141 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(VIDEO) && USE(MEDIA_FOUNDATION)
++
++#include "COMPtr.h"
++#include "PlatformMediaResourceLoader.h"
++#include <map>
++#include <mfidl.h>
++#include <wtf/Condition.h>
++#include <wtf/Function.h>
++#include <wtf/Lock.h>
++#include <wtf/URL.h>
++#include <wtf/Vector.h>
++
++namespace WebCore {
++
++class MediaFoundationLoaderByteStreamClient;
++
++// A Media Foundation byte stream that reads a media file through WebKit's loader, and so through
++// the network process: Media Foundation's own HTTP code would fetch it from the page process,
++// past content blocking, the cookie jar and the network process's TLS policy, and cannot reach
++// the network at all from the page process's sandbox.
++//
++// Media Foundation reads on its own threads and waits for the bytes. The loader runs on the main
++// thread and fills a cache of chunks; a read outside what is cached or about to arrive starts a
++// new range request at that offset (MP4 files often keep their index at the end).
++class MediaFoundationLoaderByteStream final : public IMFByteStream, public IMFAsyncCallback {
++public:
++    // Call on the main thread. Starts loading from the beginning of the file and calls
++    // responseHandler on the main thread once the first response (true) or a failure (false)
++    // arrives: create the media source only then, so it never waits on the main thread.
++    static COMPtr<MediaFoundationLoaderByteStream> create(Ref<PlatformMediaResourceLoader>&&, const URL&, Function<void(bool)>&& responseHandler);
++
++    // Call on the main thread. Stops loading and wakes any waiting read, which then fails.
++    void shutdown();
++
++    // IUnknown
++    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void**) final;
++    ULONG STDMETHODCALLTYPE AddRef() final;
++    ULONG STDMETHODCALLTYPE Release() final;
++
++    // IMFByteStream
++    HRESULT STDMETHODCALLTYPE GetCapabilities(DWORD*) final;
++    HRESULT STDMETHODCALLTYPE GetLength(QWORD*) final;
++    HRESULT STDMETHODCALLTYPE SetLength(QWORD) final;
++    HRESULT STDMETHODCALLTYPE GetCurrentPosition(QWORD*) final;
++    HRESULT STDMETHODCALLTYPE SetCurrentPosition(QWORD) final;
++    HRESULT STDMETHODCALLTYPE IsEndOfStream(BOOL*) final;
++    HRESULT STDMETHODCALLTYPE Read(BYTE*, ULONG, ULONG*) final;
++    HRESULT STDMETHODCALLTYPE BeginRead(BYTE*, ULONG, IMFAsyncCallback*, IUnknown*) final;
++    HRESULT STDMETHODCALLTYPE EndRead(IMFAsyncResult*, ULONG*) final;
++    HRESULT STDMETHODCALLTYPE Write(const BYTE*, ULONG, ULONG*) final;
++    HRESULT STDMETHODCALLTYPE BeginWrite(const BYTE*, ULONG, IMFAsyncCallback*, IUnknown*) final;
++    HRESULT STDMETHODCALLTYPE EndWrite(IMFAsyncResult*, ULONG*) final;
++    HRESULT STDMETHODCALLTYPE Seek(MFBYTESTREAM_SEEK_ORIGIN, LONGLONG, DWORD, QWORD*) final;
++    HRESULT STDMETHODCALLTYPE Flush() final;
++    HRESULT STDMETHODCALLTYPE Close() final;
++
++    // IMFAsyncCallback, for BeginRead: the read runs on a work queue of its own.
++    HRESULT STDMETHODCALLTYPE GetParameters(DWORD*, DWORD*) final;
++    HRESULT STDMETHODCALLTYPE Invoke(IMFAsyncResult*) final;
++
++    // Called by the loader client on the main thread.
++    void didReceiveResponse(unsigned requestNumber, int httpStatusCode, long long expectedContentLength, int64_t contentRangeStart, int64_t contentRangeLength);
++    void didReceiveData(unsigned requestNumber, std::span<const uint8_t>);
++    void didFinish(unsigned requestNumber, bool failed);
++
++    // Bytes held in the cache, and received in all (for loading progress).
++    size_t cachedBytes();
++    size_t receivedBytes();
++
++private:
++    MediaFoundationLoaderByteStream(Ref<PlatformMediaResourceLoader>&&, const URL&, Function<void(bool)>&&);
++    ~MediaFoundationLoaderByteStream();
++
++    HRESULT readAt(QWORD position, std::span<uint8_t>, ULONG& bytesRead);
++    size_t copyFromCache(QWORD position, std::span<uint8_t>) WTF_REQUIRES_LOCK(m_lock);
++    bool requestWillReach(QWORD position) const WTF_REQUIRES_LOCK(m_lock);
++    void startRequest(QWORD position) WTF_REQUIRES_LOCK(m_lock);
++    void startRequestOnMainThread(unsigned requestNumber, QWORD position);
++    void stopLoading();
++    void addToCache(QWORD position, std::span<const uint8_t>) WTF_REQUIRES_LOCK(m_lock);
++    void trimCache(QWORD readPosition) WTF_REQUIRES_LOCK(m_lock);
++
++    ULONG m_refCount { 1 };
++    DWORD m_workQueue { 0 };
++
++    // Main thread only.
++    const Ref<PlatformMediaResourceLoader> m_loader;
++    const URL m_url;
++    RefPtr<PlatformMediaResource> m_resource;
++    RefPtr<MediaFoundationLoaderByteStreamClient> m_client;
++    Function<void(bool)> m_responseHandler;
++
++    Lock m_lock;
++    Condition m_condition;
++    std::map<QWORD, Vector<uint8_t>> m_cache WTF_GUARDED_BY_LOCK(m_lock);
++    size_t m_cachedBytes WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    size_t m_receivedBytes WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    QWORD m_position WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    std::optional<QWORD> m_length WTF_GUARDED_BY_LOCK(m_lock);
++    bool m_receivedResponse WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_closed WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_failed WTF_GUARDED_BY_LOCK(m_lock) { false };
++
++    // The current request: its number (older requests' callbacks are ignored), where it started
++    // and where its next byte goes. It is active until it finishes or fails.
++    unsigned m_requestNumber WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    QWORD m_requestStart WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    QWORD m_requestNext WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    bool m_requestActive WTF_GUARDED_BY_LOCK(m_lock) { false };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(MEDIA_FOUNDATION)
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
+index 45ad11586..bbe031e2b 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
+@@ -37,6 +37,7 @@
+ #include "LocalFrame.h"
+ #include "LocalFrameView.h"
+ #include "MediaPlayer.h"
++#include "MediaPlayerPrivateMediaFoundationReader.h"
+ #include "NotImplemented.h"
+ #include <shlwapi.h>
+ #include <wtf/MainThread.h>
+@@ -149,7 +150,12 @@ private:
+ 
+     Ref<MediaPlayerPrivateInterface> createMediaEnginePlayer(MediaPlayer& player) const final
+     {
++#if USE(CAIRO)
++        // Plays without Direct3D 9 or an audio device, which the sandboxed page process lacks.
++        return adoptRef(*new MediaPlayerPrivateMediaFoundationReader(player));
++#else
+         return adoptRef(*new MediaPlayerPrivateMediaFoundation(player));
++#endif
+     }
+ 
+     void getSupportedTypes(HashSet<String>& types) const final
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
+new file mode 100644
+index 000000000..a4c1a1236
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
+@@ -0,0 +1,1044 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaPlayerPrivateMediaFoundationReader.h"
++
++#if ENABLE(VIDEO) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "GraphicsContext.h"
++#include "MediaFoundationAudioOutput.h"
++#include "MediaFoundationLoaderByteStream.h"
++#include "MediaPlayer.h"
++#include "NativeImage.h"
++#include <cairo.h>
++#include <d3d11_4.h>
++#include <mfapi.h>
++#include <mferror.h>
++#include <mfidl.h>
++#include <mfreadwrite.h>
++#include <wtf/MainThread.h>
++#include <wtf/TZoneMallocInlines.h>
++
++namespace WebCore {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaPlayerPrivateMediaFoundationReader);
++
++// Decoded frames kept ahead of the clock (a 1080p frame takes 8 MB). A paused video keeps only
++// the frame it shows until it plays.
++static constexpr size_t maximumQueuedFrames = 6;
++static constexpr size_t maximumQueuedFramesWhilePaused = 1;
++static constexpr Seconds tickInterval = 8_ms;
++// How often the decoder looks at the sound buffer (one second long), which the browser process
++// drains without telling it.
++static constexpr Seconds audioPollInterval = 40_ms;
++static constexpr int64_t mediaFoundationTimescale = 10000000;
++// While no frame has arrived for this long past the last one shown, the clock waits for data.
++static constexpr double maximumFrameLateness = 0.1;
++
++// A Direct3D 11 device for hardware decoding and color conversion, or null (software then).
++// d3d11.dll is loaded on first use: pages without video never load it.
++static COMPtr<IMFDXGIDeviceManager> createVideoDeviceManager()
++{
++    static auto createDevice = [] {
++        HMODULE module = LoadLibraryW(L"d3d11.dll");
++        return module ? reinterpret_cast<decltype(&D3D11CreateDevice)>(GetProcAddress(module, "D3D11CreateDevice")) : nullptr;
++    }();
++    if (!createDevice)
++        return nullptr;
++    D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
++    COMPtr<ID3D11Device> device;
++    if (FAILED(createDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, std::size(levels), D3D11_SDK_VERSION, &device, nullptr, nullptr)))
++        return nullptr;
++    // The Source Reader uses the device from its own threads.
++    if (COMPtr<ID3D11Multithread> multithread { Query, device.get() })
++        multithread->SetMultithreadProtected(TRUE);
++    UINT resetToken = 0;
++    COMPtr<IMFDXGIDeviceManager> manager;
++    if (FAILED(MFCreateDXGIDeviceManager(&resetToken, &manager)) || FAILED(manager->ResetDevice(device.get(), resetToken)))
++        return nullptr;
++    return manager;
++}
++
++// One device for every video in the process (each device costs tens of MB), released with the
++// last video that uses it.
++static Lock videoDeviceLock;
++static COMPtr<IMFDXGIDeviceManager> sharedVideoDeviceManager WTF_GUARDED_BY_LOCK(videoDeviceLock);
++static unsigned videoDeviceUsers WTF_GUARDED_BY_LOCK(videoDeviceLock) { 0 };
++
++static COMPtr<IMFDXGIDeviceManager> acquireVideoDeviceManager()
++{
++    Locker locker { videoDeviceLock };
++    if (!sharedVideoDeviceManager)
++        sharedVideoDeviceManager = createVideoDeviceManager();
++    if (!sharedVideoDeviceManager)
++        return nullptr;
++    ++videoDeviceUsers;
++    return sharedVideoDeviceManager;
++}
++
++static void releaseVideoDeviceManager(COMPtr<IMFDXGIDeviceManager>&& manager)
++{
++    if (!manager)
++        return;
++    COMPtr<IMFDXGIDeviceManager> last;
++    {
++        Locker locker { videoDeviceLock };
++        manager = nullptr;
++        if (!--videoDeviceUsers)
++            last = std::exchange(sharedVideoDeviceManager, nullptr);
++    }
++    // The device goes away outside the lock.
++}
++
++struct DecodedVideoFrame {
++    MediaTime time;
++    RefPtr<cairo_surface_t> surface;
++};
++
++// Owns the Source Reader and the thread that decodes with it. The player talks to it from the
++// main thread; it reports back on the main thread. Video frames queue here; sound goes straight
++// to the audio output, whose played-frame count is the playback clock.
++class MediaFoundationReaderPipeline final : public ThreadSafeRefCounted<MediaFoundationReaderPipeline> {
++public:
++    static Ref<MediaFoundationReaderPipeline> create(MediaPlayerPrivateMediaFoundationReader& player, IMFByteStream* byteStream)
++    {
++        return adoptRef(*new MediaFoundationReaderPipeline(player, byteStream));
++    }
++
++    void start()
++    {
++        ASSERT(isMainThread());
++        m_thread = Thread::create("Media Foundation decoder"_s, [protectedThis = Ref { *this }] {
++            protectedThis->run();
++        });
++    }
++
++    // Main thread. Shut the byte stream down first, so that a read waiting for the network ends.
++    void stop()
++    {
++        ASSERT(isMainThread());
++        {
++            Locker locker { m_lock };
++            m_stop = true;
++        }
++        m_condition.notifyAll();
++        if (auto thread = std::exchange(m_thread, nullptr))
++            thread->waitForCompletion();
++        m_client = nullptr;
++    }
++
++    // A paused video decodes only the frame it shows.
++    void setPlaying(bool playing)
++    {
++        {
++            Locker locker { m_lock };
++            m_playing = playing;
++        }
++        m_condition.notifyAll();
++    }
++
++    void seek(MediaTime time)
++    {
++        {
++            Locker locker { m_lock };
++            m_pendingSeek = time;
++            m_frames.clear();
++            m_videoEnded = false;
++            m_audioStartTime = std::nullopt;
++            m_audioDone = false;
++        }
++        m_condition.notifyAll();
++    }
++
++    // The latest frame due at `clock`, dropping the ones before it.
++    RefPtr<cairo_surface_t> takeFrame(MediaTime clock, MediaTime& frameTime)
++    {
++        RefPtr<cairo_surface_t> frame;
++        {
++            Locker locker { m_lock };
++            while (!m_frames.isEmpty() && m_frames.first().time <= clock) {
++                auto taken = m_frames.takeFirst();
++                frame = WTF::move(taken.surface);
++                frameTime = taken.time;
++            }
++        }
++        if (frame)
++            m_condition.notifyAll();
++        return frame;
++    }
++
++    RefPtr<cairo_surface_t> firstFrame(MediaTime& frameTime)
++    {
++        Locker locker { m_lock };
++        if (m_frames.isEmpty())
++            return nullptr;
++        frameTime = m_frames.first().time;
++        return m_frames.first().surface;
++    }
++
++    bool isStarved()
++    {
++        Locker locker { m_lock };
++        return m_frames.isEmpty() && !m_videoEnded && !m_pendingSeek && !m_seeking;
++    }
++
++    bool videoEnded()
++    {
++        Locker locker { m_lock };
++        return m_videoEnded && m_frames.isEmpty();
++    }
++
++    MediaTime decodedUntil()
++    {
++        Locker locker { m_lock };
++        return m_decodedUntil;
++    }
++
++    // The media time of the first sound frame written since the last start or seek.
++    std::optional<MediaTime> audioStartTime()
++    {
++        Locker locker { m_lock };
++        return m_audioStartTime;
++    }
++
++    // All the sound has been decoded and handed to the output.
++    bool audioDone()
++    {
++        Locker locker { m_lock };
++        return m_audioDone;
++    }
++
++private:
++    MediaFoundationReaderPipeline(MediaPlayerPrivateMediaFoundationReader& player, IMFByteStream* byteStream)
++        : m_client(player)
++        , m_byteStream(byteStream)
++    {
++    }
++
++    template<typename Function> void postToClient(Function&& function)
++    {
++        callOnMainThread([protectedThis = Ref { *this }, function = std::forward<Function>(function)]() mutable {
++            if (RefPtr client = protectedThis->m_client.get())
++                function(*client);
++        });
++    }
++
++    void run()
++    {
++        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
++        if (openReader())
++            decodeLoop();
++        m_reader = nullptr;
++        releaseVideoDeviceManager(WTF::move(m_deviceManager));
++        CoUninitialize();
++    }
++
++    bool openReader()
++    {
++        COMPtr<IMFAttributes> attributes;
++        if (FAILED(MFCreateAttributes(&attributes, 3)))
++            return false;
++        // Decoding and conversion to RGB32 on the GPU (Direct3D 11) when it can, in software
++        // otherwise. (Direct3D 9, which the Media Session's video renderer needs, is not available
++        // in the page process's AppContainer; Direct3D 11 is.) Frames are copied back to memory.
++        m_deviceManager = acquireVideoDeviceManager();
++        if (m_deviceManager) {
++            attributes->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, m_deviceManager.get());
++            attributes->SetUINT32(MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, TRUE);
++        } else
++            attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
++
++        HRESULT hr = MFCreateSourceReaderFromByteStream(m_byteStream.get(), attributes.get(), &m_reader);
++        if (FAILED(hr)) {
++            auto state = hr == MF_E_UNSUPPORTED_BYTESTREAM_TYPE || hr == MF_E_INVALID_FILE_FORMAT ? MediaPlayer::NetworkState::FormatError : MediaPlayer::NetworkState::NetworkError;
++            postToClient([state](auto& client) { client.didFail(state); });
++            return false;
++        }
++
++        m_reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
++        COMPtr<IMFMediaType> nativeType;
++        bool hasAudio = SUCCEEDED(m_reader->GetNativeMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, &nativeType));
++        nativeType = nullptr;
++        m_hasVideo = SUCCEEDED(m_reader->GetNativeMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &nativeType));
++
++        if (m_hasVideo) {
++            COMPtr<IMFMediaType> outputType;
++            MFCreateMediaType(&outputType);
++            outputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
++            outputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
++            hr = m_reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outputType.get());
++            if (FAILED(hr) || FAILED(m_reader->SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE))) {
++                postToClient([](auto& client) { client.didFail(MediaPlayer::NetworkState::FormatError); });
++                return false;
++            }
++            updateVideoFormat();
++        }
++        if (hasAudio)
++            openAudio();
++        if (!m_hasVideo && !hasAudio) {
++            postToClient([](auto& client) { client.didFail(MediaPlayer::NetworkState::FormatError); });
++            return false;
++        }
++
++        MediaTime duration = MediaTime::zeroTime();
++        PROPVARIANT value;
++        PropVariantInit(&value);
++        if (SUCCEEDED(m_reader->GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &value)) && value.vt == VT_UI8)
++            duration = MediaTime(value.uhVal.QuadPart, mediaFoundationTimescale);
++        PropVariantClear(&value);
++
++        FloatSize naturalSize { static_cast<float>(m_aperture.width()), static_cast<float>(m_aperture.height()) };
++        if (m_pixelAspect > 0 && m_pixelAspect != 1)
++            naturalSize.setWidth(naturalSize.width() * m_pixelAspect);
++        postToClient([duration, naturalSize, aperture = FloatRect(m_aperture), hasVideo = m_hasVideo, hasAudio, audio = m_audio, sampleRate = m_sampleRate](auto& client) mutable {
++            client.didLoadMetadata(duration, naturalSize, aperture, hasVideo, hasAudio, WTF::move(audio), sampleRate);
++        });
++        return true;
++    }
++
++    // Decodes the first sound track to float samples for the audio output. Without an output (no
++    // factory, or a format it does not take) the sound is left out and the video plays on.
++    void openAudio()
++    {
++        COMPtr<IMFMediaType> outputType;
++        MFCreateMediaType(&outputType);
++        outputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
++        outputType->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float);
++        if (FAILED(m_reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, nullptr, outputType.get())))
++            return;
++        COMPtr<IMFMediaType> type;
++        if (FAILED(m_reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, &type)))
++            return;
++        UINT32 sampleRate = MFGetAttributeUINT32(type.get(), MF_MT_AUDIO_SAMPLES_PER_SECOND, 0);
++        UINT32 channels = MFGetAttributeUINT32(type.get(), MF_MT_AUDIO_NUM_CHANNELS, 0);
++        UINT32 bitsPerSample = MFGetAttributeUINT32(type.get(), MF_MT_AUDIO_BITS_PER_SAMPLE, 32);
++        if (!sampleRate || !channels || bitsPerSample != 32)
++            return;
++        auto audio = MediaFoundationAudioOutput::create(sampleRate, channels);
++        if (!audio || FAILED(m_reader->SetStreamSelection(MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE)))
++            return;
++        m_audio = WTF::move(audio);
++        m_sampleRate = sampleRate;
++        m_channels = channels;
++    }
++
++    void updateVideoFormat()
++    {
++        COMPtr<IMFMediaType> type;
++        if (FAILED(m_reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &type)))
++            return;
++        UINT32 width = 0, height = 0;
++        MFGetAttributeSize(type.get(), MF_MT_FRAME_SIZE, &width, &height);
++        m_width = width;
++        m_height = height;
++        UINT32 stride = 0;
++        m_stride = SUCCEEDED(type->GetUINT32(MF_MT_DEFAULT_STRIDE, &stride)) ? static_cast<LONG>(stride) : static_cast<LONG>(width * 4);
++        m_aperture = IntRect(0, 0, width, height);
++        MFVideoArea area;
++        if (SUCCEEDED(type->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, reinterpret_cast<UINT8*>(&area), sizeof(area), nullptr))) {
++            IntRect visible(area.OffsetX.value, area.OffsetY.value, area.Area.cx, area.Area.cy);
++            if (!visible.isEmpty() && IntRect(0, 0, width, height).contains(visible))
++                m_aperture = visible;
++        }
++        UINT32 numerator = 1, denominator = 1;
++        if (SUCCEEDED(MFGetAttributeRatio(type.get(), MF_MT_PIXEL_ASPECT_RATIO, &numerator, &denominator)) && numerator && denominator)
++            m_pixelAspect = static_cast<float>(numerator) / denominator;
++    }
++
++    void decodeLoop()
++    {
++        while (true) {
++            std::optional<MediaTime> seekTo;
++            {
++                Locker locker { m_lock };
++                if (m_stop)
++                    return;
++                seekTo = std::exchange(m_pendingSeek, std::nullopt);
++                if (seekTo)
++                    m_seeking = true;
++            }
++            if (seekTo)
++                startSeek(*seekTo);
++
++            writePendingAudio();
++
++            bool videoWants;
++            {
++                Locker locker { m_lock };
++                videoWants = m_hasVideo && !m_videoEnded && m_frames.size() < (m_playing ? maximumQueuedFrames : maximumQueuedFramesWhilePaused);
++            }
++            bool audioWants = m_audio && !m_audioEnded && m_pendingAudio.isEmpty() && m_audio->writableFrames();
++            if (!videoWants && !audioWants) {
++                Locker locker { m_lock };
++                if (m_stop || m_pendingSeek)
++                    continue;
++                // The browser process drains the sound without telling us: look again soon.
++                if (m_audio && (!m_audioEnded || !m_pendingAudio.isEmpty()))
++                    m_condition.waitFor(m_lock, audioPollInterval);
++                else
++                    m_condition.wait(m_lock);
++                continue;
++            }
++
++            bool readSound = audioWants && (!videoWants || m_audioDecodedTime <= m_videoDecodedTime);
++            if (!(readSound ? readAudio() : readVideo()))
++                return;
++        }
++    }
++
++    void startSeek(MediaTime time)
++    {
++        PROPVARIANT position;
++        PropVariantInit(&position);
++        position.vt = VT_I8;
++        position.hVal.QuadPart = static_cast<LONGLONG>(time.toDouble() * mediaFoundationTimescale);
++        m_reader->SetCurrentPosition(GUID_NULL, position);
++        PropVariantClear(&position);
++
++        m_videoDecodedTime = time;
++        m_audioDecodedTime = time;
++        m_pendingAudio.clear();
++        m_pendingAudioOffset = 0;
++        if (m_audio) {
++            // Drops the sound queued for the old position; nothing is written until that is done.
++            m_audio->flush();
++            m_audioEnded = false;
++            m_dropAudioBefore = time;
++        }
++        if (m_hasVideo)
++            m_dropVideoBefore = time;
++        else
++            finishSeek(time);
++    }
++
++    bool readVideo()
++    {
++        DWORD streamIndex = 0;
++        DWORD flags = 0;
++        LONGLONG timestamp = 0;
++        COMPtr<IMFSample> sample;
++        HRESULT hr = m_reader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &streamIndex, &flags, &timestamp, &sample);
++        if (FAILED(hr) || (flags & MF_SOURCE_READERF_ERROR)) {
++            {
++                Locker locker { m_lock };
++                if (m_stop)
++                    return false;
++            }
++            postToClient([](auto& client) { client.didFail(MediaPlayer::NetworkState::DecodeError); });
++            return false;
++        }
++        if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)
++            updateVideoFormat();
++        if (flags & MF_SOURCE_READERF_ENDOFSTREAM) {
++            {
++                Locker locker { m_lock };
++                m_videoEnded = true;
++            }
++            m_videoDecodedTime = MediaTime::positiveInfiniteTime();
++            if (m_dropVideoBefore)
++                finishSeek(*std::exchange(m_dropVideoBefore, std::nullopt));
++            postToClient([](auto& client) { client.didDecode(); });
++            return true;
++        }
++        if (!sample)
++            return true;
++
++        MediaTime time(timestamp, mediaFoundationTimescale);
++        LONGLONG sampleDuration = 0;
++        sample->GetSampleDuration(&sampleDuration);
++        m_videoDecodedTime = time + MediaTime(sampleDuration, mediaFoundationTimescale);
++        // A seek starts decoding at the key frame before the target: skip to the target.
++        if (m_dropVideoBefore && m_videoDecodedTime <= *m_dropVideoBefore)
++            return true;
++
++        auto surface = convertFrame(sample.get());
++        if (!surface)
++            return true;
++        bool first;
++        {
++            Locker locker { m_lock };
++            if (m_pendingSeek)
++                return true;
++            first = m_frames.isEmpty();
++            m_frames.append({ time, WTF::move(surface) });
++            m_decodedUntil = std::max(m_decodedUntil, time);
++        }
++        if (m_dropVideoBefore)
++            finishSeek(*std::exchange(m_dropVideoBefore, std::nullopt));
++        else if (first)
++            postToClient([](auto& client) { client.didDecode(); });
++        return true;
++    }
++
++    bool readAudio()
++    {
++        DWORD streamIndex = 0;
++        DWORD flags = 0;
++        LONGLONG timestamp = 0;
++        COMPtr<IMFSample> sample;
++        HRESULT hr = m_reader->ReadSample(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, &streamIndex, &flags, &timestamp, &sample);
++        {
++            Locker locker { m_lock };
++            if (m_stop)
++                return false;
++        }
++        if (FAILED(hr) || (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM))) {
++            // A broken sound track ends the sound, not the video.
++            m_audioEnded = true;
++            m_audioDecodedTime = MediaTime::positiveInfiniteTime();
++            writePendingAudio();
++            return true;
++        }
++        if (!sample)
++            return true;
++
++        COMPtr<IMFMediaBuffer> buffer;
++        if (FAILED(sample->ConvertToContiguousBuffer(&buffer)))
++            return true;
++        BYTE* data = nullptr;
++        DWORD length = 0;
++        if (FAILED(buffer->Lock(&data, nullptr, &length)))
++            return true;
++        size_t frames = length / (sizeof(float) * m_channels);
++        auto samples = unsafeMakeSpan(reinterpret_cast<const float*>(data), frames * m_channels);
++
++        MediaTime time(timestamp, mediaFoundationTimescale);
++        m_audioDecodedTime = time + MediaTime(frames, m_sampleRate);
++        size_t skip = 0;
++        if (m_dropAudioBefore) {
++            if (m_audioDecodedTime <= *m_dropAudioBefore) {
++                buffer->Unlock();
++                return true;
++            }
++            if (time < *m_dropAudioBefore) {
++                skip = std::min<size_t>(frames, static_cast<size_t>((*m_dropAudioBefore - time).toDouble() * m_sampleRate));
++                time = *m_dropAudioBefore;
++            }
++            m_dropAudioBefore = std::nullopt;
++        }
++        m_pendingAudio.append(samples.subspan(skip * m_channels));
++        m_pendingAudioOffset = 0;
++        m_pendingAudioTime = time;
++        buffer->Unlock();
++        writePendingAudio();
++        return true;
++    }
++
++    // Hands decoded sound to the output, as much as it takes now.
++    void writePendingAudio()
++    {
++        if (!m_audio)
++            return;
++        Locker locker { m_lock };
++        if (m_pendingSeek)
++            return;
++        if (m_pendingAudioOffset < m_pendingAudio.size()) {
++            bool startsOutput = !m_audio->writtenFrames();
++            size_t written = m_audio->write(m_pendingAudio.span().subspan(m_pendingAudioOffset));
++            if (written && (startsOutput || !m_audioStartTime))
++                m_audioStartTime = m_pendingAudioTime;
++            m_pendingAudioOffset += written * m_channels;
++            m_pendingAudioTime = m_pendingAudioTime + MediaTime(written, m_sampleRate);
++            if (m_pendingAudioOffset >= m_pendingAudio.size()) {
++                m_pendingAudio.clear();
++                m_pendingAudioOffset = 0;
++            }
++        }
++        if (m_audioEnded && m_pendingAudio.isEmpty())
++            m_audioDone = true;
++    }
++
++    void finishSeek(MediaTime time)
++    {
++        {
++            Locker locker { m_lock };
++            m_seeking = false;
++        }
++        postToClient([time](auto& client) { client.didSeek(time); });
++    }
++
++    RefPtr<cairo_surface_t> convertFrame(IMFSample* sample)
++    {
++        if (!m_width || !m_height)
++            return nullptr;
++        COMPtr<IMFMediaBuffer> buffer;
++        if (FAILED(sample->ConvertToContiguousBuffer(&buffer)))
++            return nullptr;
++
++        RefPtr<cairo_surface_t> surface = adoptRef(cairo_image_surface_create(CAIRO_FORMAT_RGB24, m_width, m_height));
++        if (cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS)
++            return nullptr;
++        cairo_surface_flush(surface.get());
++        unsigned char* destination = cairo_image_surface_get_data(surface.get());
++        int destinationStride = cairo_image_surface_get_stride(surface.get());
++        size_t rowBytes = static_cast<size_t>(m_width) * 4;
++
++        BYTE* scanline0 = nullptr;
++        LONG pitch = 0;
++        COMPtr<IMF2DBuffer> buffer2D(Query, buffer.get());
++        bool locked2D = buffer2D && SUCCEEDED(buffer2D->Lock2D(&scanline0, &pitch));
++        BYTE* data = nullptr;
++        if (!locked2D) {
++            DWORD maximumLength = 0;
++            DWORD length = 0;
++            if (FAILED(buffer->Lock(&data, &maximumLength, &length)))
++                return nullptr;
++            pitch = m_stride;
++            size_t needed = static_cast<size_t>(std::abs(pitch)) * m_height;
++            if (std::abs(pitch) < static_cast<LONG>(rowBytes) || length < needed) {
++                buffer->Unlock();
++                return nullptr;
++            }
++            // A negative stride means the image is stored bottom-up.
++            scanline0 = pitch < 0 ? data + static_cast<size_t>(-pitch) * (m_height - 1) : data;
++        } else if (std::abs(pitch) < static_cast<LONG>(rowBytes)) {
++            buffer2D->Unlock2D();
++            return nullptr;
++        }
++
++        WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++        for (UINT32 row = 0; row < m_height; ++row)
++            memcpy(destination + static_cast<size_t>(row) * destinationStride, scanline0 + static_cast<ptrdiff_t>(row) * pitch, rowBytes);
++        WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++        if (locked2D)
++            buffer2D->Unlock2D();
++        else
++            buffer->Unlock();
++        cairo_surface_mark_dirty(surface.get());
++        return surface;
++    }
++
++    WeakPtr<MediaPlayerPrivateMediaFoundationReader> m_client;
++    const COMPtr<IMFByteStream> m_byteStream;
++    RefPtr<Thread> m_thread;
++
++    Lock m_lock;
++    Condition m_condition;
++    bool m_stop WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_playing WTF_GUARDED_BY_LOCK(m_lock) { false };
++    std::optional<MediaTime> m_pendingSeek WTF_GUARDED_BY_LOCK(m_lock);
++    bool m_seeking WTF_GUARDED_BY_LOCK(m_lock) { false };
++    Deque<DecodedVideoFrame> m_frames WTF_GUARDED_BY_LOCK(m_lock);
++    bool m_videoEnded WTF_GUARDED_BY_LOCK(m_lock) { false };
++    MediaTime m_decodedUntil WTF_GUARDED_BY_LOCK(m_lock) { MediaTime::zeroTime() };
++    std::optional<MediaTime> m_audioStartTime WTF_GUARDED_BY_LOCK(m_lock);
++    bool m_audioDone WTF_GUARDED_BY_LOCK(m_lock) { false };
++
++    // Decoder thread only (m_audio and the format are set before the player hears of them).
++    COMPtr<IMFDXGIDeviceManager> m_deviceManager;
++    COMPtr<IMFSourceReader> m_reader;
++    bool m_hasVideo { false };
++    UINT32 m_width { 0 };
++    UINT32 m_height { 0 };
++    LONG m_stride { 0 };
++    IntRect m_aperture;
++    float m_pixelAspect { 1 };
++    MediaTime m_videoDecodedTime { MediaTime::zeroTime() };
++    std::optional<MediaTime> m_dropVideoBefore;
++
++    RefPtr<MediaFoundationAudioOutput> m_audio;
++    uint32_t m_sampleRate { 0 };
++    uint32_t m_channels { 0 };
++    bool m_audioEnded { false };
++    MediaTime m_audioDecodedTime { MediaTime::zeroTime() };
++    std::optional<MediaTime> m_dropAudioBefore;
++    Vector<float> m_pendingAudio;
++    size_t m_pendingAudioOffset { 0 };
++    MediaTime m_pendingAudioTime { MediaTime::zeroTime() };
++};
++
++MediaPlayerPrivateMediaFoundationReader::MediaPlayerPrivateMediaFoundationReader(MediaPlayer& player)
++    : m_player(player)
++    , m_timer(RunLoop::mainSingleton(), "MediaPlayerPrivateMediaFoundationReader::Timer"_s, this, &MediaPlayerPrivateMediaFoundationReader::tick)
++{
++    MFStartup(MF_VERSION, MFSTARTUP_FULL);
++}
++
++MediaPlayerPrivateMediaFoundationReader::~MediaPlayerPrivateMediaFoundationReader()
++{
++    stopPipeline();
++    MFShutdown();
++}
++
++void MediaPlayerPrivateMediaFoundationReader::load(const String& url)
++{
++    RefPtr player = m_player.get();
++    if (!player)
++        return;
++    stopPipeline();
++    setNetworkState(MediaPlayer::NetworkState::Loading);
++    setReadyState(MediaPlayer::ReadyState::HaveNothing);
++
++    m_byteStream = MediaFoundationLoaderByteStream::create(player->mediaResourceLoader(), URL { url }, [weakThis = WeakPtr { *this }](bool succeeded) {
++        RefPtr protectedThis = weakThis.get();
++        if (!protectedThis || !protectedThis->m_byteStream)
++            return;
++        if (!succeeded) {
++            protectedThis->didFail(MediaPlayer::NetworkState::NetworkError);
++            return;
++        }
++        // The Source Reader reads the file's header as it is created, so it is created on the
++        // decoder thread: the loader needs the main thread free.
++        protectedThis->m_pipeline = MediaFoundationReaderPipeline::create(*protectedThis, protectedThis->m_byteStream.get());
++        if (protectedThis->m_clockBase > MediaTime::zeroTime())
++            protectedThis->m_pipeline->seek(protectedThis->m_clockBase);
++        protectedThis->m_pipeline->setPlaying(!protectedThis->m_paused);
++        protectedThis->m_pipeline->start();
++    });
++}
++
++void MediaPlayerPrivateMediaFoundationReader::cancelLoad()
++{
++    stopPipeline();
++}
++
++void MediaPlayerPrivateMediaFoundationReader::stopPipeline()
++{
++    m_timer.stop();
++    if (m_audio)
++        m_audio->stop();
++    if (m_byteStream)
++        m_byteStream->shutdown();
++    if (auto pipeline = std::exchange(m_pipeline, nullptr))
++        pipeline->stop();
++    m_byteStream = nullptr;
++    m_audio = nullptr;
++}
++
++void MediaPlayerPrivateMediaFoundationReader::play()
++{
++    if (!m_paused)
++        return;
++    m_paused = false;
++    m_clockStart = MonotonicTime::now();
++    if (m_pipeline)
++        m_pipeline->setPlaying(true);
++    if (m_audio && !m_ended && m_rate == 1)
++        m_audio->start();
++    m_timer.startRepeating(tickInterval);
++}
++
++void MediaPlayerPrivateMediaFoundationReader::pause()
++{
++    if (m_paused)
++        return;
++    m_clockBase = clockTime();
++    m_paused = true;
++    if (m_pipeline)
++        m_pipeline->setPlaying(false);
++    if (m_audio)
++        m_audio->stop();
++    m_timer.stop();
++}
++
++std::optional<MediaTime> MediaPlayerPrivateMediaFoundationReader::audioClockTime() const
++{
++    // Sound plays at its own speed only: other rates play without it, on the system clock.
++    if (!m_audio || m_audioClockDone || !m_pipeline || m_rate != 1)
++        return std::nullopt;
++    auto start = m_pipeline->audioStartTime();
++    // No sound written yet since the start or the last seek: wait for it.
++    if (!start)
++        return m_clockBase;
++    auto played = m_audio->playedFrames();
++    if (!played)
++        return std::nullopt;
++    return *start + MediaTime(*played, m_audioSampleRate);
++}
++
++MediaTime MediaPlayerPrivateMediaFoundationReader::clockTime() const
++{
++    if (m_paused)
++        return m_clockBase;
++    if (!m_seekPromise) {
++        if (auto time = audioClockTime())
++            return *time;
++    }
++    return m_clockBase + MediaTime::createWithDouble((MonotonicTime::now() - m_clockStart).seconds() * m_rate);
++}
++
++void MediaPlayerPrivateMediaFoundationReader::setClock(MediaTime time)
++{
++    m_clockBase = time;
++    m_clockStart = MonotonicTime::now();
++}
++
++MediaTime MediaPlayerPrivateMediaFoundationReader::currentTime() const
++{
++    if (m_ended)
++        return m_duration;
++    MediaTime time = clockTime();
++    if (m_duration > MediaTime::zeroTime() && time > m_duration)
++        return m_duration;
++    return std::max(time, MediaTime::zeroTime());
++}
++
++void MediaPlayerPrivateMediaFoundationReader::tick()
++{
++    if (m_paused || m_ended)
++        return;
++
++    // The sound is over (or its device is gone): keep time with the system clock from here.
++    if (m_audio && !m_audioClockDone && m_pipeline && !m_seekPromise) {
++        auto played = m_audio->playedFrames();
++        bool drained = played && m_pipeline->audioDone() && *played >= m_audio->writtenFrames();
++        if (!played || drained) {
++            MediaTime time = m_lastAudioClockTime;
++            if (auto audioTime = audioClockTime())
++                time = *audioTime;
++            m_audioClockDone = true;
++            setClock(time);
++        }
++    }
++
++    MediaTime now = clockTime();
++    if (m_audio && !m_audioClockDone)
++        m_lastAudioClockTime = now;
++
++    if (m_pipeline && m_hasVideo) {
++        MediaTime frameTime;
++        if (auto frame = m_pipeline->takeFrame(now, frameTime)) {
++            m_currentFrame = WTF::move(frame);
++            m_currentFrameTime = frameTime;
++            if (RefPtr player = m_player.get())
++                player->repaint();
++        } else if (m_pipeline->isStarved() && (!m_audio || m_audioClockDone)) {
++            // Waiting for data: hold the clock just past the frame on screen, or where playback
++            // started when no frame has come yet. (The sound clock waits by itself.)
++            MediaTime limit = m_currentFrameTime.isValid() ? m_currentFrameTime + MediaTime::createWithDouble(maximumFrameLateness) : m_clockBase;
++            if (now > limit)
++                setClock(limit);
++        }
++        MediaTime decoded = m_pipeline->decodedUntil();
++        if (decoded > MediaTime::zeroTime() && (!m_buffered.length() || m_buffered.maximumBufferedTime() < decoded))
++            m_buffered = PlatformTimeRanges(MediaTime::zeroTime(), decoded);
++    }
++
++    bool atEnd = m_duration > MediaTime::zeroTime() && now >= m_duration;
++    bool videoDone = !m_hasVideo || (m_pipeline && m_pipeline->videoEnded() && now >= m_currentFrameTime);
++    bool audioDone = !m_audio || m_audioClockDone;
++    if (m_pipeline && videoDone && audioDone && (m_hasVideo || m_audio))
++        atEnd = true;
++    if (atEnd) {
++        m_ended = true;
++        m_timer.stop();
++        if (m_audio)
++            m_audio->stop();
++        if (RefPtr player = m_player.get())
++            player->timeChanged();
++    }
++}
++
++Ref<MediaTimePromise> MediaPlayerPrivateMediaFoundationReader::seekToTarget(const SeekTarget& target)
++{
++    MediaTime time = std::max(target.time, MediaTime::zeroTime());
++    if (m_duration > MediaTime::zeroTime())
++        time = std::min(time, m_duration);
++    bool wasEnded = std::exchange(m_ended, false);
++    setClock(time);
++    m_seekTarget = time;
++    m_currentFrameTime = MediaTime::invalidTime();
++    m_audioClockDone = false;
++    m_lastAudioClockTime = time;
++    m_seekPromise.emplace(PlatformMediaError::Cancelled);
++    Ref<MediaTimePromise> promise = *m_seekPromise;
++    if (m_pipeline)
++        m_pipeline->seek(time);
++    else {
++        // Not loaded yet: load() starts the pipeline at the clock's time.
++        callOnMainThread([weakThis = WeakPtr { *this }, time] {
++            if (RefPtr protectedThis = weakThis.get())
++                protectedThis->didSeek(time);
++        });
++    }
++    if (!m_paused) {
++        if (m_audio && wasEnded && m_rate == 1)
++            m_audio->start();
++        m_timer.startRepeating(tickInterval);
++    }
++    return promise;
++}
++
++void MediaPlayerPrivateMediaFoundationReader::setRate(float rate)
++{
++    if (rate == m_rate)
++        return;
++    MediaTime now = clockTime();
++    bool hadSound = m_rate == 1;
++    m_rate = rate;
++    setClock(now);
++    if (!m_audio)
++        return;
++    if (hadSound && rate != 1)
++        m_audio->stop();
++    else if (!hadSound && rate == 1 && m_pipeline && !m_ended) {
++        // Back to normal speed: start the sound again where the picture is.
++        m_seekTarget = now;
++        m_audioClockDone = false;
++        m_lastAudioClockTime = now;
++        m_pipeline->seek(now);
++        if (!m_paused)
++            m_audio->start();
++    }
++}
++
++void MediaPlayerPrivateMediaFoundationReader::setVolume(float volume)
++{
++    m_volume = volume;
++    if (m_audio)
++        m_audio->setVolume(m_muted ? 0 : m_volume);
++}
++
++void MediaPlayerPrivateMediaFoundationReader::setMuted(bool muted)
++{
++    m_muted = muted;
++    if (m_audio)
++        m_audio->setVolume(m_muted ? 0 : m_volume);
++}
++
++bool MediaPlayerPrivateMediaFoundationReader::didLoadingProgress() const
++{
++    if (!m_byteStream)
++        return false;
++    size_t loaded = m_byteStream->receivedBytes();
++    bool progressed = loaded != m_lastLoadedBytes;
++    m_lastLoadedBytes = loaded;
++    return progressed;
++}
++
++void MediaPlayerPrivateMediaFoundationReader::paint(GraphicsContext& context, const FloatRect& rect)
++{
++    if (context.paintingDisabled() || !m_currentFrame)
++        return;
++    auto image = NativeImage::create(RefPtr { m_currentFrame });
++    if (!image)
++        return;
++    FloatRect source = m_videoAperture.isEmpty() ? FloatRect(0, 0, cairo_image_surface_get_width(m_currentFrame.get()), cairo_image_surface_get_height(m_currentFrame.get())) : m_videoAperture;
++    context.drawNativeImage(*image, rect, source);
++}
++
++ColorSpace MediaPlayerPrivateMediaFoundationReader::colorSpace()
++{
++    return ColorSpace::SRGB();
++}
++
++void MediaPlayerPrivateMediaFoundationReader::didLoadMetadata(MediaTime duration, FloatSize naturalSize, FloatRect videoAperture, bool hasVideo, bool hasAudio, RefPtr<MediaFoundationAudioOutput>&& audio, uint32_t sampleRate)
++{
++    m_duration = duration;
++    m_naturalSize = naturalSize;
++    m_videoAperture = videoAperture;
++    m_hasVideo = hasVideo;
++    m_hasAudio = hasAudio;
++    m_audio = WTF::move(audio);
++    m_audioSampleRate = sampleRate;
++    if (m_audio) {
++        m_audio->setVolume(m_muted ? 0 : m_volume);
++        if (!m_paused && !m_ended && m_rate == 1)
++            m_audio->start();
++    }
++    if (RefPtr player = m_player.get()) {
++        player->durationChanged();
++        player->sizeChanged();
++        player->characteristicChanged();
++    }
++    setReadyState(MediaPlayer::ReadyState::HaveMetadata);
++    if (!hasVideo) {
++        setReadyState(MediaPlayer::ReadyState::HaveEnoughData);
++        setNetworkState(MediaPlayer::NetworkState::Idle);
++    }
++}
++
++void MediaPlayerPrivateMediaFoundationReader::didFail(MediaPlayer::NetworkState state)
++{
++    m_timer.stop();
++    if (m_audio)
++        m_audio->stop();
++    setNetworkState(state);
++}
++
++void MediaPlayerPrivateMediaFoundationReader::didDecode()
++{
++    if (!m_pipeline)
++        return;
++    if (!m_currentFrame) {
++        MediaTime frameTime;
++        if (auto frame = m_pipeline->firstFrame(frameTime)) {
++            m_currentFrame = WTF::move(frame);
++            m_currentFrameTime = frameTime;
++            if (RefPtr player = m_player.get())
++                player->repaint();
++        }
++    }
++    if (m_readyState < MediaPlayer::ReadyState::HaveEnoughData) {
++        setReadyState(MediaPlayer::ReadyState::HaveEnoughData);
++        setNetworkState(MediaPlayer::NetworkState::Idle);
++    }
++}
++
++void MediaPlayerPrivateMediaFoundationReader::didSeek(MediaTime time)
++{
++    // A seek that a later one replaced.
++    if (time != m_seekTarget)
++        return;
++    m_ended = false;
++    setClock(time);
++    if (m_pipeline && m_hasVideo) {
++        MediaTime frameTime;
++        if (auto frame = m_pipeline->firstFrame(frameTime)) {
++            m_currentFrame = WTF::move(frame);
++            m_currentFrameTime = frameTime;
++            if (RefPtr player = m_player.get())
++                player->repaint();
++        }
++    }
++    if (auto promise = std::exchange(m_seekPromise, std::nullopt))
++        promise->resolve(time);
++    if (RefPtr player = m_player.get())
++        player->timeChanged();
++}
++
++void MediaPlayerPrivateMediaFoundationReader::setReadyState(MediaPlayer::ReadyState state)
++{
++    if (m_readyState == state)
++        return;
++    m_readyState = state;
++    if (RefPtr player = m_player.get())
++        player->readyStateChanged();
++}
++
++void MediaPlayerPrivateMediaFoundationReader::setNetworkState(MediaPlayer::NetworkState state)
++{
++    if (m_networkState == state)
++        return;
++    m_networkState = state;
++    if (RefPtr player = m_player.get())
++        player->networkStateChanged();
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h
+new file mode 100644
+index 000000000..742dd5781
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h
+@@ -0,0 +1,154 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(VIDEO) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "COMPtr.h"
++#include "MediaFoundationAudioOutput.h"
++#include "MediaPlayerPrivate.h"
++#include "PlatformTimeRanges.h"
++#include "RefPtrCairo.h"
++#include <wtf/Condition.h>
++#include <wtf/Deque.h>
++#include <wtf/Lock.h>
++#include <wtf/RunLoop.h>
++#include <wtf/TZoneMalloc.h>
++#include <wtf/Threading.h>
++#include <wtf/WeakPtr.h>
++
++namespace WebCore {
++
++class MediaFoundationLoaderByteStream;
++class MediaFoundationReaderPipeline;
++
++// Plays media with Media Foundation's Source Reader: it decodes on a thread of its own and this
++// player shows the frames when their time comes. Unlike MediaPlayerPrivateMediaFoundation (the
++// Media Session with the Enhanced Video Renderer and the Streaming Audio Renderer), it needs
++// neither Direct3D 9 nor an audio device, which a page process in an AppContainer cannot open:
++// the sound goes to a MediaFoundationAudioOutput (in WebKit, played by the browser process), and
++// the frames it has played are the clock. The file is read through WebKit's loader
++// (MediaFoundationLoaderByteStream).
++class MediaPlayerPrivateMediaFoundationReader final
++    : public MediaPlayerPrivateInterface
++    , public CanMakeWeakPtr<MediaPlayerPrivateMediaFoundationReader>
++    , public RefCounted<MediaPlayerPrivateMediaFoundationReader> {
++    WTF_MAKE_TZONE_ALLOCATED(MediaPlayerPrivateMediaFoundationReader);
++public:
++    void ref() const final { RefCounted::ref(); }
++    void deref() const final { RefCounted::deref(); }
++
++    explicit MediaPlayerPrivateMediaFoundationReader(MediaPlayer&);
++    ~MediaPlayerPrivateMediaFoundationReader();
++
++    constexpr MediaPlayerType mediaPlayerType() const final { return MediaPlayerType::MediaFoundation; }
++
++    void load(const String& url) final;
++    void cancelLoad() final;
++
++    void play() final;
++    void pause() final;
++    bool paused() const final { return m_paused; }
++
++    bool supportsFullscreen() const final { return false; }
++    FloatSize naturalSize() const final { return m_naturalSize; }
++    bool hasVideo() const final { return m_hasVideo; }
++    bool hasAudio() const final { return m_hasAudio; }
++    void setPageIsVisible(bool) final { }
++
++    Ref<MediaTimePromise> seekToTarget(const SeekTarget&) final;
++
++    void setRate(float) final;
++    double rate() const final { return m_rate; }
++    MediaTime duration() const final { return m_duration; }
++    MediaTime currentTime() const final;
++
++    void setVolume(float) final;
++    void setMuted(bool) final;
++
++    MediaPlayer::NetworkState networkState() const final { return m_networkState; }
++    MediaPlayer::ReadyState readyState() const final { return m_readyState; }
++
++    MediaTime maxTimeSeekable() const final { return m_duration; }
++    const PlatformTimeRanges& buffered() const final { return m_buffered; }
++    bool didLoadingProgress() const final;
++
++    void paint(GraphicsContext&, const FloatRect&) final;
++    ColorSpace colorSpace() final;
++
++    // Called by the pipeline, on the main thread.
++    void didLoadMetadata(MediaTime duration, FloatSize naturalSize, FloatRect videoAperture, bool hasVideo, bool hasAudio, RefPtr<MediaFoundationAudioOutput>&&, uint32_t sampleRate);
++    void didFail(MediaPlayer::NetworkState);
++    void didDecode();
++    void didSeek(MediaTime);
++
++private:
++    void tick();
++    MediaTime clockTime() const;
++    std::optional<MediaTime> audioClockTime() const;
++    void setClock(MediaTime);
++    void setReadyState(MediaPlayer::ReadyState);
++    void setNetworkState(MediaPlayer::NetworkState);
++    void stopPipeline();
++
++    ThreadSafeWeakPtr<MediaPlayer> m_player;
++    RefPtr<MediaFoundationReaderPipeline> m_pipeline;
++    COMPtr<MediaFoundationLoaderByteStream> m_byteStream;
++    RefPtr<MediaFoundationAudioOutput> m_audio;
++    uint32_t m_audioSampleRate { 0 };
++    // Set when the sound has all played (or its device went away): the system clock takes over.
++    bool m_audioClockDone { false };
++    MediaTime m_lastAudioClockTime { MediaTime::zeroTime() };
++    RunLoop::Timer m_timer;
++
++    MediaPlayer::NetworkState m_networkState { MediaPlayer::NetworkState::Empty };
++    MediaPlayer::ReadyState m_readyState { MediaPlayer::ReadyState::HaveNothing };
++    MediaTime m_duration { MediaTime::zeroTime() };
++    FloatSize m_naturalSize;
++    FloatRect m_videoAperture;
++    bool m_hasVideo { false };
++    bool m_hasAudio { false };
++    bool m_paused { true };
++    bool m_ended { false };
++    float m_rate { 1 };
++    float m_volume { 1 };
++    bool m_muted { false };
++    std::optional<MediaTimePromise::AutoRejectProducer> m_seekPromise;
++    MediaTime m_seekTarget { MediaTime::invalidTime() };
++    PlatformTimeRanges m_buffered;
++    mutable size_t m_lastLoadedBytes { 0 };
++
++    // The playback clock: m_clockBase at m_clockStart, advancing at m_rate while playing.
++    MediaTime m_clockBase { MediaTime::zeroTime() };
++    MonotonicTime m_clockStart;
++
++    RefPtr<cairo_surface_t> m_currentFrame;
++    MediaTime m_currentFrameTime { MediaTime::invalidTime() };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebKit/PlatformWin.cmake b/Source/WebKit/PlatformWin.cmake
+index a97f90665..c9886cdd7 100644
+--- a/Source/WebKit/PlatformWin.cmake
++++ b/Source/WebKit/PlatformWin.cmake
+@@ -55,6 +55,7 @@ list(APPEND WebKit_SOURCES
+     UIProcess/win/AutomationClientWin.cpp
+     UIProcess/win/AutomationSessionClientWin.cpp
+     UIProcess/win/PageClientImpl.cpp
++    UIProcess/win/WebAudioOutputProxyWin.cpp
+     UIProcess/win/WebContextMenuProxyWin.cpp
+     UIProcess/win/WebPageProxyWin.cpp
+     UIProcess/win/WebPasteboardProxyWin.cpp
+@@ -77,6 +78,7 @@ list(APPEND WebKit_SOURCES
+ 
+     WebProcess/WebPage/win/WebPageWin.cpp
+ 
++    WebProcess/win/WebMediaAudioOutputWin.cpp
+     WebProcess/win/WebProcessMainWin.cpp
+     WebProcess/win/WebProcessWin.cpp
+ 
+diff --git a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
+index e1e9b65b2..46c0a80b7 100644
+--- a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
++++ b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
+@@ -484,6 +484,12 @@
+     # frames copyExternalImageToTexture copies from a video element or a WebCodecs frame.
+     [Legacy] MessageParam RemoteQueue.SetSharedVideoFrameMemory storageHandle
+ 
++    # Windows: a media player's decoded sound, which the browser process plays (the page process's
++    # AppContainer has no audio device). The browser process maps it only if it is at least as large
++    # as the ring the rate and channel count describe, keeps its own read and played counts, checks
++    # the page's written count against them, and never reads outside the ring (AudioOutputRing.h).
++    [NeedsReview] MessageParam WebProcessProxy.CreateAudioOutput ring
++
+     [NotSentFromWebContent] MessageParam VisitedLinkTableController.SetVisitedLinkTable handle
+     [NotSentFromWebContent] MessageParam WebSWClientConnection.SetSWOriginTableSharedMemory handle
+     [NotSentFromWebContent] MessageParam RemoteVideoFrameObjectHeapProxyProcessor.SetSharedVideoFrameMemory storageHandle
+diff --git a/Source/WebKit/Shared/win/AudioOutputRing.h b/Source/WebKit/Shared/win/AudioOutputRing.h
+new file mode 100644
+index 000000000..cb0522452
+--- /dev/null
++++ b/Source/WebKit/Shared/win/AudioOutputRing.h
+@@ -0,0 +1,68 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <atomic>
++#include <cstdint>
++
++namespace WebKit {
++
++// The shared memory through which a page process's media player hands decoded sound to the
++// browser process, which plays it (the page process's AppContainer has no audio device).
++// A header, then a ring of capacityFrames frames of 32-bit float samples, interleaved.
++// Frame counts only grow; a frame's slot is its count modulo capacityFrames.
++//
++// The page process may be compromised: the browser process reads writtenFrames and the samples
++// as untrusted, checks every count against what it knows, and never reads outside the ring.
++struct AudioOutputRingHeader {
++    // Written by the page process.
++    std::atomic<uint64_t> writtenFrames;
++    // Written by the browser process.
++    std::atomic<uint64_t> readFrames;
++    std::atomic<uint64_t> playedFrames; // readFrames minus what the device has not played yet.
++    std::atomic<uint64_t> flushGeneration; // The last flush done.
++    std::atomic<uint32_t> state;
++    uint32_t padding;
++};
++static_assert(sizeof(AudioOutputRingHeader) == 40);
++
++enum class AudioOutputRingState : uint32_t {
++    Starting = 0,
++    Running = 1,
++    Failed = 2, // No audio device, or it went away: the page keeps time on its own.
++};
++
++static constexpr uint32_t audioOutputRingMinimumSampleRate = 8000;
++static constexpr uint32_t audioOutputRingMaximumSampleRate = 384000;
++static constexpr uint32_t audioOutputRingMaximumChannels = 8;
++// One second of sound at the stream's rate.
++inline uint64_t audioOutputRingCapacityFrames(uint32_t sampleRate) { return sampleRate; }
++inline uint64_t audioOutputRingSize(uint32_t sampleRate, uint32_t channels)
++{
++    return sizeof(AudioOutputRingHeader) + audioOutputRingCapacityFrames(sampleRate) * channels * sizeof(float);
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/WebProcessProxy.cpp b/Source/WebKit/UIProcess/WebProcessProxy.cpp
+index c1cd9ffcb..c0fdb59a1 100644
+--- a/Source/WebKit/UIProcess/WebProcessProxy.cpp
++++ b/Source/WebKit/UIProcess/WebProcessProxy.cpp
+@@ -180,6 +180,10 @@
+ #include "RemoteMediaSessionManagerProxyMessages.h"
+ #endif
+ 
++#if PLATFORM(WIN)
++#include "WebAudioOutputProxyWin.h"
++#endif
++
+ #define MESSAGE_CHECK(assertion) MESSAGE_CHECK_BASE(assertion, connection())
+ #define MESSAGE_CHECK_URL(url) MESSAGE_CHECK_BASE(checkURLReceivedFromWebProcess(url), connection())
+ #define MESSAGE_CHECK_COMPLETION(assertion, completion) MESSAGE_CHECK_COMPLETION_BASE(assertion, connection(), completion)
+@@ -1065,6 +1069,9 @@ void WebProcessProxy::shutDown()
+ #endif
+ 
+     m_backgroundResponsivenessTimer->invalidate();
++#if PLATFORM(WIN)
++    m_audioOutputs.clear();
++#endif
+     m_audibleMediaActivity = std::nullopt;
+     m_mediaStreamingActivity = std::nullopt;
+     m_foregroundToken = nullptr;
+@@ -2490,6 +2497,58 @@ void WebProcessProxy::requestTermination(ProcessTerminationReason reason, std::o
+     processDidTerminateOrFailedToLaunch(reason);
+ }
+ 
++#if PLATFORM(WIN)
++// A page process may play a few media elements at once; more than this is a broken or hostile one.
++static constexpr unsigned maximumAudioOutputsPerProcess = 32;
++
++void WebProcessProxy::createAudioOutput(uint64_t identifier, uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle&& ring)
++{
++    if (!decltype(m_audioOutputs)::isValidKey(identifier) || m_audioOutputs.contains(identifier) || m_audioOutputs.size() >= maximumAudioOutputsPerProcess)
++        return;
++    if (auto output = WebAudioOutputProxyWin::create(sampleRate, channels, WTF::move(ring)))
++        m_audioOutputs.add(identifier, WTF::move(output));
++}
++
++void WebProcessProxy::startAudioOutput(uint64_t identifier)
++{
++    if (!decltype(m_audioOutputs)::isValidKey(identifier))
++        return;
++    if (auto* output = m_audioOutputs.get(identifier))
++        output->start();
++}
++
++void WebProcessProxy::stopAudioOutput(uint64_t identifier)
++{
++    if (!decltype(m_audioOutputs)::isValidKey(identifier))
++        return;
++    if (auto* output = m_audioOutputs.get(identifier))
++        output->stop();
++}
++
++void WebProcessProxy::flushAudioOutput(uint64_t identifier, uint64_t generation)
++{
++    if (!decltype(m_audioOutputs)::isValidKey(identifier))
++        return;
++    if (auto* output = m_audioOutputs.get(identifier))
++        output->flush(generation);
++}
++
++void WebProcessProxy::setAudioOutputVolume(uint64_t identifier, float volume)
++{
++    if (!decltype(m_audioOutputs)::isValidKey(identifier))
++        return;
++    if (auto* output = m_audioOutputs.get(identifier))
++        output->setVolume(volume);
++}
++
++void WebProcessProxy::destroyAudioOutput(uint64_t identifier)
++{
++    if (!decltype(m_audioOutputs)::isValidKey(identifier))
++        return;
++    m_audioOutputs.remove(identifier);
++}
++#endif
++
+ void WebProcessProxy::enableSuddenTermination()
+ {
+     if (state() != State::Running)
+diff --git a/Source/WebKit/UIProcess/WebProcessProxy.h b/Source/WebKit/UIProcess/WebProcessProxy.h
+index c9548e6fe..a42a69bdb 100644
+--- a/Source/WebKit/UIProcess/WebProcessProxy.h
++++ b/Source/WebKit/UIProcess/WebProcessProxy.h
+@@ -62,6 +62,9 @@
+ #include <WebCore/SharedStringHash.h>
+ #include <WebCore/Site.h>
+ #include <WebCore/UserGestureTokenIdentifier.h>
++#if PLATFORM(WIN)
++#include <WebCore/SharedMemory.h>
++#endif
+ #include <pal/SessionID.h>
+ #include <wtf/Forward.h>
+ #include <wtf/HashCountedSet.h>
+@@ -159,6 +162,9 @@ class WebPreferences;
+ class WebProcessPool;
+ class WebUserContentControllerProxy;
+ class WebsiteDataStore;
++#if PLATFORM(WIN)
++class WebAudioOutputProxyWin;
++#endif
+ 
+ struct BidiPreloadScripts;
+ struct CoreIPCAuditToken;
+@@ -836,6 +842,17 @@ private:
+     void updateBackgroundResponsivenessTimer();
+ 
+     void processDidTerminateOrFailedToLaunch(ProcessTerminationReason);
++
++#if PLATFORM(WIN)
++    // Sound for the page process's media players, which cannot open an audio device.
++    void createAudioOutput(uint64_t identifier, uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle&&);
++    void startAudioOutput(uint64_t identifier);
++    void stopAudioOutput(uint64_t identifier);
++    void flushAudioOutput(uint64_t identifier, uint64_t generation);
++    void setAudioOutputVolume(uint64_t identifier, float volume);
++    void destroyAudioOutput(uint64_t identifier);
++    HashMap<uint64_t, std::unique_ptr<WebAudioOutputProxyWin>> m_audioOutputs;
++#endif
+     Vector<PageProcessTermination> classifyAffectedPagesUponTermination() const;
+ 
+     void didStartRunningProcess();
+diff --git a/Source/WebKit/UIProcess/WebProcessProxy.messages.in b/Source/WebKit/UIProcess/WebProcessProxy.messages.in
+index 893683d25..408df285f 100644
+--- a/Source/WebKit/UIProcess/WebProcessProxy.messages.in
++++ b/Source/WebKit/UIProcess/WebProcessProxy.messages.in
+@@ -146,4 +146,13 @@ messages -> WebProcessProxy WantsDispatchMessage {
+     [EnabledBy=RemoteSnapshottingEnabled] ReleaseDisplayOnlyImage(WebCore::PageIdentifier pageID, WebKit::RemoteSnapshotIdentifier imageIdentifier)
+ #endif
+     EnsureMediaKeysStorageDirectory(WebCore::FrameIdentifier frameID)
++
++#if PLATFORM(WIN)
++    CreateAudioOutput(uint64_t identifier, uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle ring)
++    StartAudioOutput(uint64_t identifier)
++    StopAudioOutput(uint64_t identifier)
++    FlushAudioOutput(uint64_t identifier, uint64_t generation)
++    SetAudioOutputVolume(uint64_t identifier, float volume)
++    DestroyAudioOutput(uint64_t identifier)
++#endif
+ }
+diff --git a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp
+new file mode 100644
+index 000000000..95b28d26a
+--- /dev/null
++++ b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp
+@@ -0,0 +1,303 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "WebAudioOutputProxyWin.h"
++
++#include "AudioOutputRing.h"
++#include <WebCore/COMPtr.h>
++#include <audioclient.h>
++#include <ks.h>
++#include <ksmedia.h>
++#include <mmdeviceapi.h>
++
++namespace WebKit {
++
++// The device buffer: 100 ms, in 100 ns units.
++static constexpr REFERENCE_TIME deviceBufferDuration = 1000000;
++static constexpr DWORD idleWakeMilliseconds = 50;
++
++struct WebAudioOutputProxyWin::Device {
++    WTF_DEPRECATED_MAKE_FAST_ALLOCATED(Device);
++public:
++    COMPtr<IAudioClient> client;
++    COMPtr<IAudioRenderClient> renderClient;
++    COMPtr<ISimpleAudioVolume> volume;
++    HANDLE event { nullptr };
++    UINT32 bufferFrames { 0 };
++
++    ~Device()
++    {
++        if (client)
++            client->Stop();
++        if (event)
++            CloseHandle(event);
++    }
++};
++
++std::unique_ptr<WebAudioOutputProxyWin> WebAudioOutputProxyWin::create(uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle&& handle)
++{
++    if (sampleRate < audioOutputRingMinimumSampleRate || sampleRate > audioOutputRingMaximumSampleRate || !channels || channels > audioOutputRingMaximumChannels)
++        return nullptr;
++    RefPtr memory = WebCore::SharedMemory::map(WTF::move(handle), WebCore::SharedMemory::Protection::ReadWrite);
++    if (!memory || memory->size() < audioOutputRingSize(sampleRate, channels))
++        return nullptr;
++    return std::unique_ptr<WebAudioOutputProxyWin>(new WebAudioOutputProxyWin(sampleRate, channels, memory.releaseNonNull()));
++}
++
++WebAudioOutputProxyWin::WebAudioOutputProxyWin(uint32_t sampleRate, uint32_t channels, Ref<WebCore::SharedMemory>&& memory)
++    : m_sampleRate(sampleRate)
++    , m_channels(channels)
++    , m_capacityFrames(audioOutputRingCapacityFrames(sampleRate))
++    , m_memory(WTF::move(memory))
++{
++    m_commandEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
++    m_thread = Thread::create("Audio output"_s, [this] {
++        run();
++    }, ThreadType::Audio, Thread::QOS::UserInteractive);
++}
++
++WebAudioOutputProxyWin::~WebAudioOutputProxyWin()
++{
++    post({ CommandType::Quit });
++    if (m_thread)
++        m_thread->waitForCompletion();
++    if (m_commandEvent)
++        CloseHandle(m_commandEvent);
++}
++
++AudioOutputRingHeader& WebAudioOutputProxyWin::header() const
++{
++    return *reinterpret_cast<AudioOutputRingHeader*>(m_memory->mutableSpan().data());
++}
++
++std::span<const float> WebAudioOutputProxyWin::samples() const
++{
++    auto bytes = m_memory->span().subspan(sizeof(AudioOutputRingHeader), m_capacityFrames * m_channels * sizeof(float));
++    return unsafeMakeSpan(reinterpret_cast<const float*>(bytes.data()), m_capacityFrames * m_channels);
++}
++
++void WebAudioOutputProxyWin::start()
++{
++    post({ CommandType::Start });
++}
++
++void WebAudioOutputProxyWin::stop()
++{
++    post({ CommandType::Stop });
++}
++
++void WebAudioOutputProxyWin::flush(uint64_t generation)
++{
++    post({ CommandType::Flush, generation });
++}
++
++void WebAudioOutputProxyWin::setVolume(float volume)
++{
++    if (!std::isfinite(volume))
++        return;
++    post({ CommandType::Volume, 0, std::clamp(volume, 0.0f, 1.0f) });
++}
++
++void WebAudioOutputProxyWin::post(Command command)
++{
++    {
++        Locker locker { m_lock };
++        // A page process that floods us gains nothing: keep the queue short.
++        if (m_commands.size() >= 64 && command.type != CommandType::Quit)
++            return;
++        m_commands.append(command);
++    }
++    SetEvent(m_commandEvent);
++}
++
++void WebAudioOutputProxyWin::run()
++{
++    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
++    if (!openDevice())
++        header().state.store(static_cast<uint32_t>(AudioOutputRingState::Failed), std::memory_order_release);
++    else
++        header().state.store(static_cast<uint32_t>(AudioOutputRingState::Running), std::memory_order_release);
++
++    while (true) {
++        HANDLE handles[2] = { m_commandEvent, m_device ? m_device->event : nullptr };
++        // Stopped, the thread sleeps until a command comes.
++        WaitForMultipleObjects(m_device ? 2 : 1, handles, FALSE, m_running ? idleWakeMilliseconds : INFINITE);
++
++        Deque<Command> commands;
++        {
++            Locker locker { m_lock };
++            commands = std::exchange(m_commands, { });
++        }
++        bool quit = false;
++        for (auto& command : commands) {
++            switch (command.type) {
++            case CommandType::Start:
++                if (m_device && !m_running) {
++                    fill();
++                    m_running = SUCCEEDED(m_device->client->Start());
++                }
++                break;
++            case CommandType::Stop:
++                if (m_device && m_running)
++                    m_device->client->Stop();
++                m_running = false;
++                break;
++            case CommandType::Flush:
++                flushNow(command.generation);
++                break;
++            case CommandType::Volume:
++                m_volume = command.volume;
++                if (m_device && m_device->volume)
++                    m_device->volume->SetMasterVolume(m_volume, nullptr);
++                break;
++            case CommandType::Quit:
++                quit = true;
++                break;
++            }
++        }
++        if (quit)
++            break;
++        if (m_device && m_running)
++            fill();
++    }
++
++    closeDevice();
++    CoUninitialize();
++}
++
++bool WebAudioOutputProxyWin::openDevice()
++{
++    auto device = makeUnique<Device>();
++    COMPtr<IMMDeviceEnumerator> enumerator;
++    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator))))
++        return false;
++    COMPtr<IMMDevice> endpoint;
++    if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &endpoint)))
++        return false;
++    if (FAILED(endpoint->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&device->client))))
++        return false;
++
++    WAVEFORMATEXTENSIBLE format { };
++    format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
++    format.Format.nChannels = static_cast<WORD>(m_channels);
++    format.Format.nSamplesPerSec = m_sampleRate;
++    format.Format.wBitsPerSample = 32;
++    format.Format.nBlockAlign = static_cast<WORD>(m_channels * sizeof(float));
++    format.Format.nAvgBytesPerSec = m_sampleRate * format.Format.nBlockAlign;
++    format.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
++    format.Samples.wValidBitsPerSample = 32;
++    format.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
++    switch (m_channels) {
++    case 1: format.dwChannelMask = KSAUDIO_SPEAKER_MONO; break;
++    case 2: format.dwChannelMask = KSAUDIO_SPEAKER_STEREO; break;
++    case 4: format.dwChannelMask = KSAUDIO_SPEAKER_QUAD; break;
++    case 6: format.dwChannelMask = KSAUDIO_SPEAKER_5POINT1; break;
++    case 8: format.dwChannelMask = KSAUDIO_SPEAKER_7POINT1_SURROUND; break;
++    default: format.dwChannelMask = 0; break;
++    }
++
++    // The audio engine converts the stream's rate and channels to the device's.
++    DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
++    if (FAILED(device->client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, deviceBufferDuration, 0, &format.Format, nullptr)))
++        return false;
++    device->event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
++    if (!device->event || FAILED(device->client->SetEventHandle(device->event)))
++        return false;
++    if (FAILED(device->client->GetBufferSize(&device->bufferFrames)) || !device->bufferFrames)
++        return false;
++    if (FAILED(device->client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&device->renderClient))))
++        return false;
++    if (SUCCEEDED(device->client->GetService(__uuidof(ISimpleAudioVolume), reinterpret_cast<void**>(&device->volume))))
++        device->volume->SetMasterVolume(m_volume, nullptr);
++    m_device = WTF::move(device);
++    return true;
++}
++
++void WebAudioOutputProxyWin::closeDevice()
++{
++    m_device = nullptr;
++    m_running = false;
++}
++
++void WebAudioOutputProxyWin::fill()
++{
++    UINT32 padding = 0;
++    HRESULT hr = m_device->client->GetCurrentPadding(&padding);
++    if (FAILED(hr)) {
++        // The device went away (unplugged, or the default changed): stop, and let the page
++        // keep time with the system clock.
++        closeDevice();
++        header().state.store(static_cast<uint32_t>(AudioOutputRingState::Failed), std::memory_order_release);
++        return;
++    }
++
++    // Untrusted: a count that runs backwards or past the ring means a broken page process; play
++    // nothing until it makes sense again.
++    uint64_t written = header().writtenFrames.load(std::memory_order_acquire);
++    uint64_t available = written >= m_readFrames && written - m_readFrames <= m_capacityFrames ? written - m_readFrames : 0;
++    uint64_t frames = std::min<uint64_t>(available, m_device->bufferFrames - std::min(padding, m_device->bufferFrames));
++
++    if (frames) {
++        BYTE* buffer = nullptr;
++        if (SUCCEEDED(m_device->renderClient->GetBuffer(static_cast<UINT32>(frames), &buffer))) {
++            auto ring = samples();
++            auto destination = unsafeMakeSpan(reinterpret_cast<float*>(buffer), frames * m_channels);
++            uint64_t start = m_readFrames % m_capacityFrames;
++            uint64_t first = std::min(frames, m_capacityFrames - start);
++            memcpySpan(destination.first(first * m_channels), ring.subspan(start * m_channels, first * m_channels));
++            if (frames > first)
++                memcpySpan(destination.subspan(first * m_channels), ring.first((frames - first) * m_channels));
++            m_device->renderClient->ReleaseBuffer(static_cast<UINT32>(frames), 0);
++            m_readFrames += frames;
++            padding += static_cast<UINT32>(frames);
++        }
++    }
++    m_playedFrames = std::max(m_playedFrames, m_readFrames - std::min<uint64_t>(padding, m_readFrames));
++    publish();
++}
++
++void WebAudioOutputProxyWin::flushNow(uint64_t generation)
++{
++    if (m_device) {
++        m_device->client->Stop();
++        m_device->client->Reset();
++    }
++    // The page process writes nothing until it sees this flush done, so its count is the new start.
++    m_readFrames = header().writtenFrames.load(std::memory_order_acquire);
++    m_playedFrames = m_readFrames;
++    publish();
++    header().flushGeneration.store(generation, std::memory_order_release);
++    if (m_device && m_running)
++        m_running = SUCCEEDED(m_device->client->Start());
++}
++
++void WebAudioOutputProxyWin::publish()
++{
++    header().readFrames.store(m_readFrames, std::memory_order_release);
++    header().playedFrames.store(m_playedFrames, std::memory_order_release);
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h
+new file mode 100644
+index 000000000..6ae453575
+--- /dev/null
++++ b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h
+@@ -0,0 +1,93 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <WebCore/SharedMemory.h>
++#include <wtf/Deque.h>
++#include <wtf/FastMalloc.h>
++#include <wtf/Lock.h>
++#include <wtf/Threading.h>
++#include <windows.h>
++
++namespace WebKit {
++
++struct AudioOutputRingHeader;
++
++// Plays, in the browser process, the sound a page process's media player decoded into shared
++// memory (see AudioOutputRing.h). One thread per output, on the default audio device.
++class WebAudioOutputProxyWin {
++    WTF_DEPRECATED_MAKE_FAST_ALLOCATED(WebAudioOutputProxyWin);
++public:
++    // Null if the arguments do not describe a valid ring.
++    static std::unique_ptr<WebAudioOutputProxyWin> create(uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle&&);
++    ~WebAudioOutputProxyWin();
++
++    void start();
++    void stop();
++    void flush(uint64_t generation);
++    void setVolume(float);
++
++private:
++    WebAudioOutputProxyWin(uint32_t sampleRate, uint32_t channels, Ref<WebCore::SharedMemory>&&);
++
++    enum class CommandType : uint8_t { Start, Stop, Flush, Volume, Quit };
++    struct Command {
++        CommandType type;
++        uint64_t generation { 0 };
++        float volume { 1 };
++    };
++    void post(Command);
++    void run();
++    bool openDevice();
++    void closeDevice();
++    void fill();
++    void flushNow(uint64_t generation);
++    void publish();
++
++    AudioOutputRingHeader& header() const;
++    std::span<const float> samples() const;
++
++    const uint32_t m_sampleRate;
++    const uint32_t m_channels;
++    const uint64_t m_capacityFrames;
++    const Ref<WebCore::SharedMemory> m_memory;
++    RefPtr<Thread> m_thread;
++    HANDLE m_commandEvent { nullptr };
++
++    Lock m_lock;
++    Deque<Command> m_commands WTF_GUARDED_BY_LOCK(m_lock);
++
++    // Audio thread only. Counts are kept here and only copied out: the page process can write
++    // the whole shared memory.
++    struct Device;
++    std::unique_ptr<Device> m_device;
++    bool m_running { false };
++    float m_volume { 1 };
++    uint64_t m_readFrames { 0 };
++    uint64_t m_playedFrames { 0 };
++};
++
++} // namespace WebKit
+diff --git a/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.cpp b/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.cpp
+new file mode 100644
+index 000000000..be24683a3
+--- /dev/null
++++ b/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.cpp
+@@ -0,0 +1,168 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "WebMediaAudioOutputWin.h"
++
++#if ENABLE(VIDEO) && USE(MEDIA_FOUNDATION)
++
++#include "AudioOutputRing.h"
++#include "WebProcess.h"
++#include "WebProcessProxyMessages.h"
++#include <atomic>
++
++namespace WebKit {
++
++static std::atomic<uint64_t> lastAudioOutputIdentifier;
++
++template<typename Message> static void sendToBrowserProcess(Message&& message)
++{
++    if (auto* connection = WebProcess::singleton().parentProcessConnection())
++        connection->send(std::forward<Message>(message), 0);
++}
++
++RefPtr<WebCore::MediaFoundationAudioOutput> WebMediaAudioOutputWin::create(uint32_t sampleRate, uint32_t channels)
++{
++    if (sampleRate < audioOutputRingMinimumSampleRate || sampleRate > audioOutputRingMaximumSampleRate || !channels || channels > audioOutputRingMaximumChannels)
++        return nullptr;
++    RefPtr memory = WebCore::SharedMemory::allocate(audioOutputRingSize(sampleRate, channels));
++    if (!memory)
++        return nullptr;
++    auto handle = memory->createHandle(WebCore::SharedMemory::Protection::ReadWrite);
++    if (!handle)
++        return nullptr;
++    uint64_t identifier = ++lastAudioOutputIdentifier;
++    sendToBrowserProcess(Messages::WebProcessProxy::CreateAudioOutput(identifier, sampleRate, channels, WTF::move(*handle)));
++    return adoptRef(*new WebMediaAudioOutputWin(identifier, channels, audioOutputRingCapacityFrames(sampleRate), memory.releaseNonNull()));
++}
++
++WebMediaAudioOutputWin::WebMediaAudioOutputWin(uint64_t identifier, uint32_t channels, uint64_t capacityFrames, Ref<WebCore::SharedMemory>&& memory)
++    : m_identifier(identifier)
++    , m_channels(channels)
++    , m_capacityFrames(capacityFrames)
++    , m_memory(WTF::move(memory))
++{
++}
++
++WebMediaAudioOutputWin::~WebMediaAudioOutputWin()
++{
++    sendToBrowserProcess(Messages::WebProcessProxy::DestroyAudioOutput(m_identifier));
++}
++
++AudioOutputRingHeader& WebMediaAudioOutputWin::header() const
++{
++    return *reinterpret_cast<AudioOutputRingHeader*>(m_memory->mutableSpan().data());
++}
++
++bool WebMediaAudioOutputWin::isReadyLocked() const
++{
++    return header().flushGeneration.load(std::memory_order_acquire) == m_generation;
++}
++
++bool WebMediaAudioOutputWin::isReady()
++{
++    Locker locker { m_lock };
++    return isReadyLocked();
++}
++
++size_t WebMediaAudioOutputWin::writableFramesLocked() const
++{
++    if (!isReadyLocked())
++        return 0;
++    uint64_t read = header().readFrames.load(std::memory_order_acquire);
++    uint64_t queued = m_writtenFrames >= read ? m_writtenFrames - read : 0;
++    return m_capacityFrames - std::min(queued, m_capacityFrames);
++}
++
++size_t WebMediaAudioOutputWin::writableFrames()
++{
++    Locker locker { m_lock };
++    return writableFramesLocked();
++}
++
++size_t WebMediaAudioOutputWin::write(std::span<const float> interleavedFrames)
++{
++    Locker locker { m_lock };
++    uint64_t frames = std::min<uint64_t>(interleavedFrames.size() / m_channels, writableFramesLocked());
++    if (!frames)
++        return 0;
++    auto ringBytes = m_memory->mutableSpan().subspan(sizeof(AudioOutputRingHeader), m_capacityFrames * m_channels * sizeof(float));
++    auto ring = unsafeMakeSpan(reinterpret_cast<float*>(ringBytes.data()), m_capacityFrames * m_channels);
++    uint64_t start = m_writtenFrames % m_capacityFrames;
++    uint64_t first = std::min(frames, m_capacityFrames - start);
++    memcpySpan(ring.subspan(start * m_channels, first * m_channels), interleavedFrames.first(first * m_channels));
++    if (frames > first)
++        memcpySpan(ring.first((frames - first) * m_channels), interleavedFrames.subspan(first * m_channels, (frames - first) * m_channels));
++    m_writtenFrames += frames;
++    header().writtenFrames.store(m_writtenFrames, std::memory_order_release);
++    return frames;
++}
++
++std::optional<uint64_t> WebMediaAudioOutputWin::playedFrames()
++{
++    Locker locker { m_lock };
++    if (header().state.load(std::memory_order_acquire) == static_cast<uint32_t>(AudioOutputRingState::Failed))
++        return std::nullopt;
++    if (!isReadyLocked())
++        return 0;
++    uint64_t played = std::min(header().playedFrames.load(std::memory_order_acquire), m_writtenFrames);
++    return played >= m_flushStart ? played - m_flushStart : 0;
++}
++
++uint64_t WebMediaAudioOutputWin::writtenFrames()
++{
++    Locker locker { m_lock };
++    return m_writtenFrames - m_flushStart;
++}
++
++void WebMediaAudioOutputWin::start()
++{
++    sendToBrowserProcess(Messages::WebProcessProxy::StartAudioOutput(m_identifier));
++}
++
++void WebMediaAudioOutputWin::stop()
++{
++    sendToBrowserProcess(Messages::WebProcessProxy::StopAudioOutput(m_identifier));
++}
++
++void WebMediaAudioOutputWin::flush()
++{
++    uint64_t generation;
++    {
++        Locker locker { m_lock };
++        generation = ++m_generation;
++        m_flushStart = m_writtenFrames;
++    }
++    sendToBrowserProcess(Messages::WebProcessProxy::FlushAudioOutput(m_identifier, generation));
++}
++
++void WebMediaAudioOutputWin::setVolume(float volume)
++{
++    sendToBrowserProcess(Messages::WebProcessProxy::SetAudioOutputVolume(m_identifier, volume));
++}
++
++} // namespace WebKit
++
++#endif // ENABLE(VIDEO) && USE(MEDIA_FOUNDATION)
+diff --git a/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.h b/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.h
+new file mode 100644
+index 000000000..f6044ddec
+--- /dev/null
++++ b/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.h
+@@ -0,0 +1,76 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(VIDEO) && USE(MEDIA_FOUNDATION)
++
++#include <WebCore/MediaFoundationAudioOutput.h>
++#include <WebCore/SharedMemory.h>
++#include <wtf/Lock.h>
++
++namespace WebKit {
++
++struct AudioOutputRingHeader;
++
++// A media player's sound output in the page process: samples go into shared memory and the
++// browser process plays them (WebAudioOutputProxyWin).
++class WebMediaAudioOutputWin final : public WebCore::MediaFoundationAudioOutput {
++public:
++    static RefPtr<WebCore::MediaFoundationAudioOutput> create(uint32_t sampleRate, uint32_t channels);
++    ~WebMediaAudioOutputWin();
++
++    size_t writableFrames() final;
++    size_t write(std::span<const float>) final;
++    bool isReady() final;
++    std::optional<uint64_t> playedFrames() final;
++    uint64_t writtenFrames() final;
++
++    void start() final;
++    void stop() final;
++    void flush() final;
++    void setVolume(float) final;
++
++private:
++    WebMediaAudioOutputWin(uint64_t identifier, uint32_t channels, uint64_t capacityFrames, Ref<WebCore::SharedMemory>&&);
++
++    AudioOutputRingHeader& header() const;
++    bool isReadyLocked() const WTF_REQUIRES_LOCK(m_lock);
++    size_t writableFramesLocked() const WTF_REQUIRES_LOCK(m_lock);
++
++    const uint64_t m_identifier;
++    const uint32_t m_channels;
++    const uint64_t m_capacityFrames;
++    const Ref<WebCore::SharedMemory> m_memory;
++
++    mutable Lock m_lock;
++    uint64_t m_writtenFrames WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    uint64_t m_flushStart WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    uint64_t m_generation WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++};
++
++} // namespace WebKit
++
++#endif // ENABLE(VIDEO) && USE(MEDIA_FOUNDATION)
+diff --git a/Source/WebKit/WebProcess/win/WebProcessWin.cpp b/Source/WebKit/WebProcess/win/WebProcessWin.cpp
+index 84fb7a19c..54e674337 100644
+--- a/Source/WebKit/WebProcess/win/WebProcessWin.cpp
++++ b/Source/WebKit/WebProcess/win/WebProcessWin.cpp
+@@ -26,12 +26,18 @@
+ #include "config.h"
+ #include "WebProcess.h"
+ 
++#include "WebMediaAudioOutputWin.h"
+ #include <WebCore/SharedBuffer.h>
+ 
+ namespace WebKit {
+ 
+ void WebProcess::platformInitializeWebProcess(WebProcessCreationParameters&)
+ {
++#if ENABLE(VIDEO) && USE(MEDIA_FOUNDATION)
++    // The page process cannot open an audio device in its AppContainer: media players play
++    // through the browser process.
++    WebCore::MediaFoundationAudioOutput::setFactory(WebMediaAudioOutputWin::create);
++#endif
+ }
+ 
+ void WebProcess::platformInitializeProcess(const AuxiliaryProcessInitializationParameters&)

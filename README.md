@@ -11,8 +11,8 @@ dashboard shows its gaps in red until they are fixed.
 
 **Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
-public pages and test accounts only. This is a developer preview, measured on 2026-12-13 and
-2026-12-14 (0.4.0, WebKit commit 7340174b9 with patches 0001 to 0014):
+public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
+2026-12-15 (0.5.0, WebKit commit 7340174b9 with patches 0001 to 0015):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -177,9 +177,12 @@ Keys: Ctrl+T new tab, Ctrl+W or Ctrl+F4 close tab, Ctrl+Tab and Ctrl+Shift+Tab s
 Ctrl+L, Alt+D or F6 address bar, Enter go, Esc undo typing, F5 or Ctrl+R reload,
 Alt+Left and Alt+Right back and forward.
 
-Not yet: video and audio (broken since 0.3.0: WebKit's Windows media player downloads files
-itself, which the sandboxed page process may not do; 0 of 2 test videos play), page text
-prompts (answered as Cancel), downloads, file pickers, right-click menu, find in page, zoom,
+Video and sound: files Windows' Media Foundation can read (MP4 with H.264 and AAC, for
+example) play inside the page sandbox, decoded on the graphics card when it can. Not yet for
+video: YouTube and other sites that stream through Media Source Extensions, playback speeds
+other than 1x with sound (they play silently), and full screen.
+
+Not yet: page text prompts (answered as Cancel), downloads, file pickers, right-click menu, find in page, zoom,
 element hiding and scriptlets (only network blocking is wired in), tab sleeping and the
 dashboard.
 
@@ -194,17 +197,17 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
 | | Crisp shell | Trial WebKit | Brave |
 |---|---|---|---|
 | Blank | 41 MB | 40 MB | 87 MB |
-| 1 tab | 115 MB | 141 MB | 166 MB |
-| 5 tabs | 916 MB | 1,144 MB | 719 MB |
-| 10 tabs | 1,399 MB | 1,995 MB | 1,289 MB |
-| 20 tabs | 3,113 MB | 4,022 MB | 2,647 MB |
-| 20 opened, 17 closed | 652 MB | 417 MB | 689 MB |
+| 1 tab | 122 MB | 141 MB | 166 MB |
+| 5 tabs | 1,093 MB | 1,144 MB | 719 MB |
+| 10 tabs | 1,572 MB | 1,995 MB | 1,289 MB |
+| 20 tabs | 3,229 MB | 4,022 MB | 2,647 MB |
+| 20 opened, 17 closed | 662 MB | 417 MB | 689 MB |
 
-With every tab live, Brave used less memory at 5 and 20 tabs. The under-1 GB goal depends
+With every tab live, Brave used less memory at 5, 10 and 20 tabs. The under-1 GB goal depends
 on tab sleeping (crisp-tabs), which is not built yet. The Crisp column was measured on
-2026-12-14 with 0.4.0 (0.3.0 the same day: 40, 114, 747, 1,196, 3,051 and 599 MB; a second
-run of an earlier 0.4.0 build: 41, 115, 1,040, 1,468, 3,263 and 614 MB), the other two on
-2026-12-12. The live sites change from run to run by more than the gap between versions, so
+2026-12-15 with video working again (0.4.0 on 2026-12-14: 41, 115, 916, 1,399, 3,113 and
+652 MB, with page videos failing to load; 0.2.0, the last version where they loaded: 41, 136,
+1,097, 1,527, 3,429 and 633 MB), the other two on 2026-12-12. The live sites change from run to run by more than the gap between versions, so
 no change is credited to or blamed on the sandbox. Control Flow Guard costs about 2.5 MB at a blank start and nothing
 measurable with tabs: in a same-day run with it forced off, 20 tabs took 3,507 MB against
 3,429 MB with it on.
@@ -250,8 +253,14 @@ Security checks (the results feed the "Security status" table above):
 - `trial\clipboard-shell.ps1`: copies from one text box with Ctrl+C and pastes into another
   with Ctrl+V (about 15 seconds). It uses the Windows clipboard: your clipboard text is saved
   first and put back at the end, and it does not run if the clipboard holds anything else.
-- `trial\video-shell.ps1`: plays two MP4 files from a local page and reports how far each got
-  (about 20 seconds).
+- `trial\video-shell.ps1`: plays two MP4 files from a local page and reports how far each got,
+  draws a local test clip (`trial\media\colors.mp4`: red for 2 seconds, then blue) to a canvas
+  at 1 and 3 seconds and after seeking back from its end, and saves a screenshot to
+  `trial\results\video-shell.png` (about 20 seconds).
+- `trial\audio-shell.ps1`: plays the test clip's 440 Hz tone at volume 0.001 (about -78 dB, not
+  audible) and reads Windows' per-application audio meter: the sound must reach the browser
+  process at the volume the page set, and the page process must have no audio session (about
+  20 seconds).
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
 
@@ -283,6 +292,14 @@ cannot (for example a folder it may not change), the page process falls back to 
 integrity sandbox from 0013. WebKit lets a local page load files only from its own drive, and
 on Windows checked that by opening both files, which an AppContainer may not do: 0014 compares
 the drives named in the paths when the files cannot be opened.
+0015 makes video and sound work in that sandbox. WebKit's Windows media player let Media
+Foundation download files itself and play through Direct3D 9 and the audio device, none of
+which an AppContainer allows. A new player reads files through WebKit's loader (so the network
+process downloads them), decodes with Media Foundation's Source Reader on Direct3D 11 (or the
+processor), and paints the frames itself. The sound goes through shared memory to the browser
+process, which plays it with WASAPI; the frames the device has played are the playback clock.
+The browser process keeps its own counts and checks the ones the page writes, so a compromised
+page cannot make it read outside the shared buffer.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
@@ -344,7 +361,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
 4. **Public alpha:** public repository, contribution guide, automated builds, and a Crisp Tech
    home page.
 5. **Closing engine gaps:** a sandbox for page processes (done: an AppContainer), video
-   playback inside that sandbox, sandboxes for the GPU and network processes, YouTube playback (Media Source
+   playback inside that sandbox (done), sandboxes for the GPU and network processes, YouTube playback (Media Source
    Extensions), video calls (WebRTC), speed.
 6. **De-Google over time:** zero Google contact from day one. Google-written libraries still
    inside (ANGLE for GPU graphics; libwebp, brotli, woff2, highway and libjxl for image, font
