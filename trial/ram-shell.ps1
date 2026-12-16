@@ -2,7 +2,9 @@
 # time (New Tab, address bar, Go), whole process tree measured with measure-ram.ps1 after a
 # settle, then the 17 oldest tabs closed so 3 stay live. Throwaway profile in trial\profiles.
 # About 4 minutes. Writes results\ram-shell.json.
-param([int]$Settle = 20, [int]$LoadWait = 6)
+# -RamCap MB passes --ram-cap (0 keeps every tab awake, as before tab sleeping) and writes
+# results\ram-shell-cap<MB>.json; without it the browser's default cap applies.
+param([int]$Settle = 20, [int]$LoadWait = 6, [int]$RamCap = -1)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -32,7 +34,8 @@ function Child($main, $cls) { [W]::FindWindowEx($main, [IntPtr]::Zero, $cls, [Nu
 function Command($main, $id) { [W]::PostMessage($main, 0x0111, [IntPtr]$id, [IntPtr]::Zero) | Out-Null }
 function TabCount($main) { [int][W]::SendMessage((Child $main 'SysTabControl32'), 0x1304, [IntPtr]::Zero, [IntPtr]::Zero) }
 
-$psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "about:blank --profile `"$profile\Crisp`""
+$capArg = if ($RamCap -ge 0) { " --ram-cap $RamCap" } else { '' }
+$psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "about:blank --profile `"$profile\Crisp`"$capArg"
 $psi.UseShellExecute = $false
 $psi.EnvironmentVariables['USERPROFILE'] = $profile
 $psi.EnvironmentVariables['LOCALAPPDATA'] = "$profile\AppData\Local"
@@ -49,8 +52,9 @@ function Get-TreeRam($label) {
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'measure-ram.ps1') -RootPid $p.Id -SettleSeconds $Settle -OutJson $tmp | Out-Null
   $m = Get-Content $tmp -Raw | ConvertFrom-Json
   Remove-Item $tmp
-  $script:steps += [pscustomobject]@{ label = $label; tabs = (TabCount $main); privateWsMB = $m.totalPrivateWorkingSetMB; processes = $m.processCount }
-  "{0,-22} tabs={1,-3} {2,6} MB  ({3} processes)" -f $label, (TabCount $main), $m.totalPrivateWorkingSetMB, $m.processCount
+  $pages = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id) AND Name='WebKitWebProcess.exe'").Count
+  $script:steps += [pscustomobject]@{ label = $label; tabs = (TabCount $main); pageProcesses = $pages; privateWsMB = $m.totalPrivateWorkingSetMB; processes = $m.processCount }
+  "{0,-22} tabs={1,-3} page processes={2,-3} {3,6} MB  ({4} processes)" -f $label, (TabCount $main), $pages, $m.totalPrivateWorkingSetMB, $m.processCount
 }
 
 Get-TreeRam 'blank'
@@ -72,6 +76,6 @@ for ($i = 0; $i -lt 17; $i++) { Command $main 106; Start-Sleep -Milliseconds 300
 Get-TreeRam '20 open, 3 live'
 
 taskkill /PID $p.Id /T /F | Out-Null
-$out = Join-Path $root 'results\ram-shell.json'
-[pscustomobject]@{ engine = 'crisp-shell (WebKit Cairo build)'; when = (Get-Date).ToString('o'); settleSeconds = $Settle; urls = $urls; steps = $steps } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $out
+$out = Join-Path $root $(if ($RamCap -ge 0) { "results\ram-shell-cap$RamCap.json" } else { 'results\ram-shell.json' })
+[pscustomobject]@{ engine = 'crisp-shell (WebKit Cairo build)'; when = (Get-Date).ToString('o'); ramCapMB = $(if ($RamCap -ge 0) { $RamCap } else { 'default 1000' }); settleSeconds = $Settle; urls = $urls; steps = $steps } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $out
 "wrote $out"

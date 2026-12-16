@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-15
+
+- Tab sleeping: the browser keeps itself under a RAM cap (1000 MB by default, `--ram-cap MB`
+  to change it, `--ram-cap 0` to turn it off). Above the cap, the tabs you used least recently
+  go to sleep: their page closes and its memory is freed, and selecting the tab loads it again
+  with its history and scroll position. The shown tab, tabs left less than 10 seconds ago,
+  tabs playing sound and tabs linked to an open pop-up never sleep. The status bar shows how
+  many tabs are asleep. On the trial's 20 sites, 20 open tabs took 687 MB (3,019 MB with
+  sleeping off, same day; 3,076 MB in 0.5.1). A sleeping local test page woke with its history
+  and scroll position in 59 to 295 ms, median 122 ms (`trial\sleep-shell.ps1`, 20 of 20 runs).
+- A woken tab also returns to the right place on pages that scroll themselves while loading or
+  open at an `#anchor`: WebKit now saves the scroll position when a tab leaves the screen
+  (patch 0017). Without it such a tab came back at the top in 4 of 21 test runs (0 of 20 with it).
+
 ## 0.5.1 - 2026-12-15
 
 - A web page that takes over its own page process can no longer read your files. WebKit's

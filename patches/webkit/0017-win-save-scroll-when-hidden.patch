@@ -1,0 +1,18 @@
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+index 90ab55b40..65cb2e51d 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+@@ -5246,6 +5246,13 @@ void WebPage::updateIsInWindow(bool isInitialState)
+         // The WebProcess does not yet know about this page; no need to tell it we're leaving the window.
+         if (!isInitialState)
+             WebProcess::singleton().pageWillLeaveWindow(m_identifier);
++#if PLATFORM(WIN)
++        // Crisp puts background tabs to sleep from their saved history. A scroll made before the
++        // first paint (a page's own scrollTo at load, an #anchor) never starts the scroll
++        // hysteresis, so save the position now, as pageStoppedScrolling does after a scroll.
++        if (!isInitialState)
++            pageStoppedScrolling();
++#endif
+     } else {
+         // Defer the call to Page::setCanStartMedia() since it ends up sending a synchronous message to the UI process
+         // in order to get plug-in connections, and the UI process will be waiting for the Web process to update the backing

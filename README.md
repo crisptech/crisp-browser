@@ -12,7 +12,7 @@ dashboard shows its gaps in red until they are fixed.
 **Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
-2026-12-15 (0.5.1, WebKit commit 7340174b9 with patches 0001 to 0016):
+2026-12-15 (0.6.0, WebKit commit 7340174b9 with patches 0001 to 0017):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -43,10 +43,9 @@ documented behaviour, not measured here.
 | Path | What it is |
 |---|---|
 | `crates/crisp-guard` | The privacy and safety monitor behind the dashboard. Built. |
-| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit. v0 works; see below. |
+| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, and the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`). v0 works; see below. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
 | `crates/crisp-dashboard` | The dashboard panel inside the browser (planned). |
-| `crates/crisp-tabs` | The RAM cap that puts least-used tabs to sleep (planned). |
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. Network blocking works in crisp-shell; element hiding and scriptlets are not wired in yet. |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
 
@@ -145,7 +144,7 @@ Invoke-WebRequest https://easylist.to/easylist/easyprivacy.txt -OutFile target\r
 
 Without them the status bar says "Ad blocking off" and pages load unfiltered.
 
-`crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--compositing]`
+`crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--compositing]`
 
 - `URL`: a web address or search words, the same as the address bar.
 - `--profile DIR`: where cookies, cache and site data are kept. Default
@@ -154,6 +153,8 @@ Without them the status bar says "Ad blocking off" and pages load unfiltered.
   blocking. Repeat it for more lists. Default: every `*.txt` file in the `filters\` folder next
   to `crisp.exe`.
 - `--no-block`: turn ad and tracker blocking off.
+- `--ram-cap MB`: memory for the whole browser, all its processes together (default 1000).
+  `--ram-cap 0` keeps every tab awake.
 - `--compositing`: turn GPU compositing on. It is off by default because it shows a black page
   in the current WebKit build.
 - WebKit2.dll is found through the `CRISP_WEBKIT_BIN` folder, next to `crisp.exe`, or in this
@@ -172,6 +173,17 @@ Tabs wait for the rules before loading, so no page is fetched unfiltered, and th
 shows how many rules are active. Background tabs are taken out of
 WebKit's "in window" state.
 
+Tab sleeping: every 5 seconds the browser adds up the memory of all its processes (private
+working set, the figure Task Manager shows). Over the RAM cap, the background tabs used least
+recently go to sleep until the total is back under it: the tab's history is kept, its page and
+page process close. Selecting a sleeping tab starts a new page process and loads the page it
+showed, back at its scroll position, with Back and Forward as before. The page reloads from
+the network or cache, so anything it held only in memory (a half-typed comment, a running
+timer) starts over. Never put to sleep: the shown tab, tabs left less than 10 seconds ago
+(so switching back and forth does not reload pages), tabs playing sound, tabs still waiting
+to load, and a pop-up together with the tab that opened it while both are open (sign-in
+pop-ups need both). The status bar shows "N tabs asleep".
+
 Keys: Ctrl+T new tab, Ctrl+W or Ctrl+F4 close tab, Ctrl+Tab and Ctrl+Shift+Tab switch tabs,
 Ctrl+L, Alt+D or F6 address bar, Enter go, Esc undo typing, F5 or Ctrl+R reload,
 Alt+Left and Alt+Right back and forward.
@@ -182,32 +194,51 @@ video: YouTube and other sites that stream through Media Source Extensions, play
 other than 1x with sound (they play silently), and full screen.
 
 Not yet: page text prompts (answered as Cancel), downloads, file pickers, right-click menu, find in page, zoom,
-element hiding and scriptlets (only network blocking is wired in), tab sleeping and the
-dashboard.
+element hiding and scriptlets (only network blocking is wired in), a RAM cap setting in the
+window (only `--ram-cap` for now) and the dashboard.
 
-Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\ram-shell.ps1`):
+Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\ram-shell.ps1`,
+`trial\sleep-shell.ps1`):
 
 - Window on screen 48 to 67 ms after launch (3 runs). Showing the window before starting
   WebKit took this from 585 ms.
 - Scripted test: 6 of 6 checks pass (local page, alert box, link to a new tab, close tab, New
   Tab plus address bar, switching tabs).
-- RAM on the trial's 20 pages, against the trial's WebKit and Brave:
+- Tab sleeping (`trial\sleep-shell.ps1`, 20 runs, 20 of 20 with all 5 checks passing): a
+  background tab with two history entries, scrolled to 2,000 px, sleeps 12.8 to 13.1 s after
+  it leaves the screen (10 s minimum plus the next 5-second check) and its page process ends;
+  a background tab playing sound stays awake through 3 more checks; selecting the sleeping tab
+  brings back the page with both history entries and the scroll position in 59 to 295 ms
+  (median 122 ms) on a local page. With the sound rule taken out, the sound check fails, so it
+  does test the rule. Before WebKit patch 0017 the scroll position was lost in 4 of 21 runs.
+- The memory check runs only when some tab could sleep: an idle browser with one tab used
+  31 ms of CPU per minute with the cap on (78 to 125 ms with it off; the difference is noise),
+  against 266 ms per minute before that rule.
+- RAM on the trial's 20 pages (opened one at a time, each shown for 6 s), against the trial's
+  WebKit and Brave:
 
-| | Crisp shell | Trial WebKit | Brave |
-|---|---|---|---|
-| Blank | 41 MB | 40 MB | 87 MB |
-| 1 tab | 118 MB | 141 MB | 166 MB |
-| 5 tabs | 997 MB | 1,144 MB | 719 MB |
-| 10 tabs | 1,422 MB | 1,995 MB | 1,289 MB |
-| 20 tabs | 3,076 MB | 4,022 MB | 2,647 MB |
-| 20 opened, 17 closed | 640 MB | 417 MB | 689 MB |
+| | Crisp, 1000 MB cap (default) | Crisp, every tab awake | Trial WebKit | Brave |
+|---|---|---|---|---|
+| Blank | 41 MB | 41 MB | 40 MB | 87 MB |
+| 1 tab | 119 MB | 119 MB | 141 MB | 166 MB |
+| 5 tabs | 901 MB (4 page processes) | 964 MB | 1,144 MB | 719 MB |
+| 10 tabs | 943 MB (7) | 1,398 MB | 1,995 MB | 1,289 MB |
+| 20 tabs | **687 MB** (4) | 3,019 MB | 4,022 MB | 2,647 MB |
+| 20 opened, 17 closed | 441 MB | 618 MB | 417 MB | 689 MB |
 
-With every tab live, Brave used less memory at 5, 10 and 20 tabs. The under-1 GB goal depends
-on tab sleeping (crisp-tabs), which is not built yet. The Crisp column was measured on
-2026-12-15 with 0.5.1 (0.5.0 the same day: 41, 122, 1,093, 1,572, 3,229 and 662 MB; 0.4.0 on 2026-12-14: 41, 115, 916, 1,399, 3,113 and
+With the default cap, 20 open tabs take 687 MB, under the 1 GB goal and about a quarter of
+Brave's 2,647 MB at the same step. The cap holds for the whole browser: the 5-tab and 10-tab
+readings sit just under 1000 MB because tabs sleep only once the total goes over. With every
+tab awake, Brave used less memory at 5, 10 and 20 tabs. Both Crisp columns were measured on
+2026-12-15 with 0.6.0 on an idle machine (`trial\ram-shell.ps1` and `trial\ram-shell.ps1 -RamCap 0`);
+an earlier pair the same day, before the 10-second rule, gave 685 and 2,894 MB at 20 tabs. 0.5.1
+with every tab awake measured 41, 118, 997, 1,422, 3,076 and 640 MB the same day (0.5.0: 41,
+122, 1,093, 1,572, 3,229 and 662 MB; 0.4.0 on 2026-12-14: 41, 115, 916, 1,399, 3,113 and
 652 MB, with page videos failing to load; 0.2.0, the last version where they loaded: 41, 136,
-1,097, 1,527, 3,429 and 633 MB), the other two on 2026-12-12. The live sites change from run to run by more than the gap between versions, so
-no change is credited to or blamed on the sandbox. Control Flow Guard costs about 2.5 MB at a blank start and nothing
+1,097, 1,527, 3,429 and 633 MB), the trial WebKit and Brave on 2026-12-12. The live sites change
+from run to run by more than the gap between versions, so no change is credited to or blamed on
+the sandbox (the two awake runs differ by 125 MB at 20 tabs). Tab sleeping is well outside that
+noise: 687 against 3,019 MB at 20 tabs. Control Flow Guard costs about 2.5 MB at a blank start and nothing
 measurable with tabs: in a same-day run with it forced off, 20 tabs took 3,507 MB against
 3,429 MB with it on.
 
@@ -262,6 +293,10 @@ Security checks (the results feed the "Security status" table above):
   20 seconds).
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
+- `trial\sleep-shell.ps1`: tab sleeping with `--ram-cap 1`, so every background tab is over the
+  cap: a scrolled page with two history entries must sleep, a tab playing an inaudible tone
+  must stay awake, and the sleeping tab must come back with its history and scroll position
+  (about 40 seconds). `trial\ram-shell.ps1 -RamCap 0` measures with every tab awake.
 
 ## Building WebKit
 
@@ -298,6 +333,10 @@ itself opens a local file in a tab, that tab's page process may read files on th
 or network share, which is what WebKit lets a local page load anyway, and the network process
 refuses every other `file:` load and redirect. A page from the web gets no local files at all,
 and keeps none after a local page in the same tab, because a website gets a new page process.
+0017 saves a page's scroll position into its history when its tab leaves the screen. WebKit
+saved it only about a second after the page was scrolled, and only for scrolls that repainted
+the page, so a page that scrolled itself while loading (or jumped to an `#anchor`) kept 0 in
+its history and woke from tab sleeping at the top (4 of 21 test runs before, 0 of 20 after).
 0015 makes video and sound work in that sandbox. WebKit's Windows media player let Media
 Foundation download files itself and play through Direct3D 9 and the audio device, none of
 which an AppContainer allows. A new player reads files through WebKit's loader (so the network
@@ -358,7 +397,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    the privacy dashboard panel, and a zip you can unpack and run. Pass marks: loads the trial
    site list at least as well as the trial's WebKit, 0 self-initiated connections, 0 Google
    contact.
-3. **Daily use:** RAM cap with tab sleeping (under 1 GB with 20 tabs), ad blocking that beats
+3. **Daily use:** RAM cap with tab sleeping (done: 685 MB with 20 tabs), ad blocking that beats
    Brave on measured counts, local-only bookmarks, history, downloads and settings,
    themes (the classic Win95-style look, a dark mode and others), and the basics for safe
    sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies

@@ -1,6 +1,6 @@
 //! crisp: the Crisp browser.
 //!
-//! Usage: `crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--compositing]`
+//! Usage: `crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--compositing]`
 //!
 //! - `URL`: page to open (anything the address bar accepts, including a search).
 //! - `--profile DIR`: where cookies, cache and site data are kept.
@@ -8,6 +8,9 @@
 //! - `--filters FILE`: filter list (Adblock Plus / uBlock Origin syntax) for ad and tracker
 //!   blocking. Repeat for more lists. Default: every `*.txt` in `filters\` next to crisp.exe.
 //! - `--no-block`: turn ad and tracker blocking off.
+//! - `--ram-cap MB`: memory for the whole browser (default 1000). Above it, the tabs used least
+//!   recently go to sleep: their pages close and load again, with history and scroll position,
+//!   when selected. `--ram-cap 0` keeps every tab awake.
 //! - `--compositing`: turn GPU compositing on (it renders a black page in the current
 //!   WebKit Cairo build, so it is off by default).
 //!
@@ -20,6 +23,7 @@ mod address;
 mod blocking;
 mod browser;
 mod security;
+mod sleep;
 mod tabs;
 mod webkit;
 mod win32;
@@ -32,6 +36,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     let mut compositing = false;
     let mut filters = Vec::new();
     let mut no_block = false;
+    let mut ram_cap_mb = sleep::DEFAULT_CAP_MB;
     let mut args = args.peekable();
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -39,6 +44,10 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
             "--compositing" => compositing = true,
             "--filters" => filters.push(PathBuf::from(args.next().ok_or("--filters needs a file")?)),
             "--no-block" => no_block = true,
+            "--ram-cap" => {
+                let v = args.next().ok_or("--ram-cap needs a size in MB")?;
+                ram_cap_mb = v.parse().map_err(|_| format!("--ram-cap needs a size in MB, not {v}"))?;
+            }
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => url = address::resolve(&a),
         }
@@ -48,7 +57,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
         (false, true) => blocking::default_lists(),
         (false, false) => filters,
     };
-    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), compositing, filters })
+    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), compositing, filters, ram_cap_mb })
 }
 
 fn main() {
@@ -93,6 +102,15 @@ mod tests {
         assert_eq!(o.url, None);
         assert!(!o.compositing);
         assert!(o.profile.ends_with(r"Crisp\Profile"));
+        assert_eq!(o.ram_cap_mb, 1000);
+    }
+
+    #[test]
+    fn ram_cap() {
+        assert_eq!(parse(&["--ram-cap", "600"]).unwrap().ram_cap_mb, 600);
+        assert_eq!(parse(&["--ram-cap", "0"]).unwrap().ram_cap_mb, 0);
+        assert!(parse(&["--ram-cap"]).is_err());
+        assert!(parse(&["--ram-cap", "lots"]).is_err());
     }
 
     #[test]

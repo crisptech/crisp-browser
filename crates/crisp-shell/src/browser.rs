@@ -1,5 +1,6 @@
 //! The browser window: classic Win32 controls (toolbar, tab strip, status bar) around one
-//! WebKit view per tab.
+//! WebKit view per tab. Over the RAM cap, background tabs sleep: their view and page process
+//! close and their history is kept until they are selected again (see sleep.rs).
 //!
 //! WebKit callbacks only post messages to the main window; all state changes happen in the
 //! window procedure. App state is borrowed briefly and never held across a call into WebKit,
@@ -8,10 +9,12 @@
 use crate::address;
 use crate::blocking::{self, Built};
 use crate::security::{self, Connection};
+use crate::sleep;
 use crate::tabs::Tabs;
 use crate::webkit::{self, Api, Ref};
 use crate::win32::*;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::null_mut;
@@ -34,6 +37,7 @@ const WM_RULES_BUILT: u32 = WM_APP + 3;
 const WM_RULES_READY: u32 = WM_APP + 4;
 const RULES_LOOKUP: usize = 1;
 const RULES_COMPILE: usize = 2;
+const TIMER_SLEEP: usize = 1;
 
 const ID_BACK: u16 = 101;
 const ID_FORWARD: u16 = 102;
@@ -51,6 +55,8 @@ pub struct Options {
     pub compositing: bool,
     /// Filter list files for ad and tracker blocking; empty turns blocking off.
     pub filters: Vec<PathBuf>,
+    /// Memory cap for the whole browser in MB; 0 keeps every tab awake.
+    pub ram_cap_mb: u64,
 }
 
 struct Tab {
@@ -68,6 +74,16 @@ struct Tab {
     error: bool,
     /// An error page was requested; the next commit is that page.
     error_pending: bool,
+    /// Sleeping: view, page and hwnd are null and `session` holds the saved history (or is null
+    /// when there was nothing to save; `url` is loaded then).
+    asleep: bool,
+    session: Ref,
+    /// When the tab last stopped being the shown tab (or was opened), to pick the tabs that
+    /// sleep first and to let a page settle before it can sleep.
+    left_at: Instant,
+    /// The tab whose page opened this one (window.open). Neither sleeps while both are open, so
+    /// the pages can still talk to each other (sign-in pop-ups do).
+    opener: Option<usize>,
 }
 
 struct Controls {
@@ -93,6 +109,7 @@ struct App {
     tabs: Tabs<Tab>,
     next_id: usize,
     block: Block,
+    ram_cap: u64,
 }
 
 /// Ad blocking state. Until the rule list is attached, tabs wait to load so no page is
@@ -189,6 +206,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 tabs: Tabs::new(),
                 next_id: 1,
                 block: Block::default(),
+                ram_cap: opts.ram_cap_mb.saturating_mul(1 << 20),
             })
         });
         // Show the window first so it appears while WebKit starts up.
@@ -215,7 +233,10 @@ pub fn run(api: Api, opts: Options) -> i32 {
             a.block.lists = opts.filters.clone();
         });
         start_blocking();
-        open_tab(None, opts.url.as_deref(), true);
+        if opts.ram_cap_mb > 0 {
+            SetTimer(hwnd, TIMER_SLEEP, sleep::CHECK_INTERVAL_MS, std::ptr::null());
+        }
+        open_tab(None, None, opts.url.as_deref(), true);
         if opts.url.is_none() {
             focus_address();
         }
@@ -317,36 +338,18 @@ fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
     }
 }
 
-/// Opens a tab and returns its page. `config` comes from WebKit for pop-ups; otherwise a
-/// configuration is made from the shared context, preferences and data store.
-fn open_tab(config: Option<Ref>, url: Option<&str>, activate: bool) -> Ref {
-    let wk = wk();
-    let Some((parent, context, preferences, store, controller, id)) = with_app(|a| {
+/// Opens a tab and returns its page. `config` comes from WebKit for pop-ups (then `opener` is
+/// the tab that opened it); otherwise a configuration is made from the shared context,
+/// preferences and data store.
+fn open_tab(config: Option<Ref>, opener: Option<usize>, url: Option<&str>, activate: bool) -> Ref {
+    let Some(id) = with_app(|a| {
         a.next_id += 1;
-        (a.hwnd, a.context, a.preferences, a.store, a.block.controller, a.next_id - 1)
+        a.next_id - 1
     }) else {
         return std::ptr::null();
     };
-    // SAFETY: WebKit C API calls with objects owned by the app; the client structs are
-    // copied by WebKit during the Set calls.
-    let (view, page, hwnd) = unsafe {
-        let own_config = config.is_none();
-        let conf = config.unwrap_or_else(|| {
-            let c = (wk.WKPageConfigurationCreate)();
-            (wk.WKPageConfigurationSetContext)(c, context);
-            (wk.WKPageConfigurationSetPreferences)(c, preferences);
-            (wk.WKPageConfigurationSetWebsiteDataStore)(c, store);
-            (wk.WKPageConfigurationSetUserContentController)(c, controller);
-            c
-        });
-        let view = (wk.WKViewCreate)(RECT::default(), conf, parent);
-        if own_config {
-            wk.release(conf);
-        }
-        let page = (wk.WKViewGetPage)(view);
-        let hwnd = (wk.WKViewGetWindow)(view);
-        install_clients(page, id);
-        (view, page, hwnd)
+    let Some((view, page, hwnd)) = create_view(config, id) else {
+        return std::ptr::null();
     };
     let index = with_app(|a| {
         let tab = Tab {
@@ -362,6 +365,10 @@ fn open_tab(config: Option<Ref>, url: Option<&str>, activate: bool) -> Ref {
             can_forward: false,
             error: false,
             error_pending: false,
+            asleep: false,
+            session: std::ptr::null(),
+            left_at: Instant::now(),
+            opener,
         };
         // Opened in the background; select_tab below hides the old view and shows this one.
         let at = a.tabs.open(tab, false);
@@ -379,8 +386,6 @@ fn open_tab(config: Option<Ref>, url: Option<&str>, activate: bool) -> Ref {
         unsafe { SendMessageW(a.c.tabs, TCM_INSERTITEMW, at, &item as *const _ as isize) };
         at
     });
-    // SAFETY: hwnd is the new view's window.
-    unsafe { ShowWindow(hwnd, SW_HIDE) };
     if let Some(u) = url {
         let wait = with_app(|a| {
             if !a.block.ready {
@@ -396,6 +401,168 @@ fn open_tab(config: Option<Ref>, url: Option<&str>, activate: bool) -> Ref {
         select_tab(i);
     }
     page
+}
+
+/// Creates a hidden view, page and window for tab `id`, with WebKit's configuration for a
+/// pop-up or one made from the shared context, preferences, data store and rules.
+fn create_view(config: Option<Ref>, id: usize) -> Option<(Ref, Ref, HWND)> {
+    let wk = wk();
+    let (parent, context, preferences, store, controller) =
+        with_app(|a| (a.hwnd, a.context, a.preferences, a.store, a.block.controller))?;
+    // SAFETY: WebKit C API calls with objects owned by the app; the client structs are
+    // copied by WebKit during the Set calls.
+    unsafe {
+        let own_config = config.is_none();
+        let conf = config.unwrap_or_else(|| {
+            let c = (wk.WKPageConfigurationCreate)();
+            (wk.WKPageConfigurationSetContext)(c, context);
+            (wk.WKPageConfigurationSetPreferences)(c, preferences);
+            (wk.WKPageConfigurationSetWebsiteDataStore)(c, store);
+            (wk.WKPageConfigurationSetUserContentController)(c, controller);
+            c
+        });
+        let view = (wk.WKViewCreate)(RECT::default(), conf, parent);
+        if own_config {
+            wk.release(conf);
+        }
+        let page = (wk.WKViewGetPage)(view);
+        let hwnd = (wk.WKViewGetWindow)(view);
+        install_clients(page, id);
+        ShowWindow(hwnd, SW_HIDE);
+        Some((view, page, hwnd))
+    }
+}
+
+/// Puts background tab `id` to sleep: saves its history, then closes its view, which ends its
+/// page process. Does nothing to the active tab or one already asleep.
+fn sleep_tab(id: usize) {
+    let wk = wk();
+    let Some((view, page, hwnd)) = with_app(|a| {
+        let i = a.tabs.position(|t| t.id == id)?;
+        let t = a.tabs.get(i)?;
+        (i != a.tabs.active() && !t.asleep).then_some((t.view, t.page, t.hwnd))
+    })
+    .flatten() else {
+        return;
+    };
+    // SAFETY: page is live; the odd context asks for a session object (+1, kept in the tab).
+    // Destroying the view window closes the page, as close_tab does.
+    let session = unsafe {
+        let session = (wk.WKPageCopySessionState)(page, std::ptr::without_provenance::<c_void>(1), std::ptr::null());
+        DestroyWindow(hwnd);
+        session
+    };
+    wk.release(view);
+    with_app(|a| {
+        if let Some(t) = a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get_mut(i)) {
+            (t.view, t.page, t.hwnd) = (std::ptr::null(), std::ptr::null(), null_mut());
+            t.session = session;
+            t.asleep = true;
+            t.loading = false;
+            t.progress = 0.0;
+        }
+    });
+}
+
+/// Wakes tab `i`: a new view and page process, then its saved history, which loads the page it
+/// showed and returns to its scroll position.
+fn wake_tab(i: usize) {
+    let wk = wk();
+    let Some((id, session, url)) = with_app(|a| {
+        let t = a.tabs.get_mut(i).filter(|t| t.asleep)?;
+        t.asleep = false;
+        Some((t.id, std::mem::replace(&mut t.session, std::ptr::null()), t.url.clone()))
+    })
+    .flatten() else {
+        return;
+    };
+    let Some((view, page, hwnd)) = create_view(None, id) else { return };
+    with_app(|a| {
+        if let Some(t) = a.tabs.get_mut(i) {
+            (t.view, t.page, t.hwnd) = (view, page, hwnd);
+        }
+    });
+    if session.is_null() {
+        if !url.is_empty() {
+            load(page, &url);
+        }
+    } else {
+        // SAFETY: page is live; WebKit copies the session state, then ours is dropped.
+        unsafe { (wk.WKPageRestoreFromSessionState)(page, session) };
+        wk.release(session);
+    }
+}
+
+/// Measures the browser's processes and sleeps the least recently used background tabs while
+/// the total is over the cap.
+fn check_memory() {
+    let wk = wk();
+    struct Seen {
+        id: usize,
+        page: Ref,
+        idle_ms: u64,
+        asleep: bool,
+        keep: bool,
+    }
+    let Some((cap, seen)) = with_app(|a| {
+        let active = a.tabs.active();
+        let seen: Vec<Seen> = (0..)
+            .map_while(|i| a.tabs.get(i).map(|t| (i, t)))
+            .map(|(i, t)| {
+                let waiting = a.block.pending.iter().any(|(id, _)| *id == t.id);
+                let has_opener = t.opener.is_some_and(|o| a.tabs.position(|x| x.id == o).is_some());
+                let has_popup = a.tabs.position(|x| x.opener == Some(t.id)).is_some();
+                Seen { id: t.id, page: t.page, idle_ms: t.left_at.elapsed().as_millis() as u64, asleep: t.asleep, keep: i == active || waiting || has_opener || has_popup }
+            })
+            .collect();
+        (a.ram_cap, seen)
+    }) else {
+        return;
+    };
+    // Nothing could sleep (one tab, or every other tab kept awake or already asleep): skip the
+    // process snapshot, which costs about 16 ms.
+    if !seen.iter().any(|t| !t.asleep && !t.keep) {
+        return;
+    }
+    let pids: Vec<(usize, Option<u32>, bool)> = seen
+        .iter()
+        .map(|t| {
+            if t.asleep || t.page.is_null() {
+                return (t.id, None, false);
+            }
+            // SAFETY: the pages of awake tabs are live.
+            let (pid, audio) = unsafe { ((wk.WKPageGetProcessIdentifier)(t.page), (wk.WKPageIsPlayingAudio)(t.page)) };
+            (t.id, u32::try_from(pid).ok().filter(|&p| p != 0), audio)
+        })
+        .collect();
+    let all = crisp_guard::process::snapshot();
+    let mut bytes: HashMap<u32, u64> = HashMap::new();
+    for p in crisp_guard::process::tree(&all, std::process::id()) {
+        if let Some(m) = crisp_guard::ffi::open_process(p.pid).and_then(|h| crisp_guard::process::memory(&h)) {
+            bytes.insert(p.pid, m.private_working_set);
+        }
+    }
+    let total = bytes.values().sum();
+    let tab_pids: Vec<(usize, Option<u32>)> = pids.iter().map(|&(id, pid, _)| (id, pid)).collect();
+    let shares = sleep::share_by_process(&tab_pids, &bytes);
+    let infos: Vec<sleep::TabInfo> = seen
+        .iter()
+        .zip(&pids)
+        .map(|(t, &(_, _, audio))| sleep::TabInfo {
+            id: t.id,
+            idle_ms: t.idle_ms,
+            bytes: shares[&t.id],
+            keep_awake: t.keep || audio,
+            asleep: t.asleep,
+        })
+        .collect();
+    let chosen = sleep::choose(&infos, total, cap);
+    for &id in &chosen {
+        sleep_tab(id);
+    }
+    if !chosen.is_empty() {
+        update_chrome();
+    }
 }
 
 fn load(page: Ref, url: &str) {
@@ -604,8 +771,8 @@ unsafe extern "C" fn on_close(_page: Ref, info: *const c_void) {
 
 /// window.open and target=_blank links: open a tab with WebKit's configuration and return
 /// the new page with a +1 reference, as WebKit expects.
-unsafe extern "C" fn on_create_page(_page: Ref, config: Ref, _action: Ref, _features: Ref, _info: *const c_void) -> Ref {
-    let page = open_tab(Some(config), None, true);
+unsafe extern "C" fn on_create_page(_page: Ref, config: Ref, _action: Ref, _features: Ref, info: *const c_void) -> Ref {
+    let page = open_tab(Some(config), Some(info as usize), None, true);
     if page.is_null() {
         return page;
     }
@@ -639,10 +806,17 @@ fn active_page() -> Option<(Ref, HWND)> {
 
 fn select_tab(i: usize) {
     let wk = wk();
+    wake_tab(i);
     let Some((old, new)) = with_app(|a| {
-        let old = a.tabs.get(a.tabs.active()).map(|t| (t.view, t.hwnd));
+        let was = a.tabs.active();
+        let old = a.tabs.get(was).map(|t| (t.view, t.hwnd));
         if !a.tabs.select(i) {
             return None;
+        }
+        if was != i
+            && let Some(t) = a.tabs.get_mut(was)
+        {
+            t.left_at = Instant::now();
         }
         let t = a.tabs.get(i)?;
         // SAFETY: tab control is live.
@@ -656,6 +830,7 @@ fn select_tab(i: usize) {
     unsafe {
         if let Some((view, hwnd)) = old
             && hwnd != new.1
+            && !hwnd.is_null()
         {
             ShowWindow(hwnd, SW_HIDE);
             (wk.WKViewSetIsInWindow)(view, false);
@@ -681,11 +856,13 @@ fn close_tab(i: usize) {
         return;
     };
     // SAFETY: destroying the view window closes its page (WebView::closeInternal); then
-    // our reference to the view is dropped.
-    unsafe {
-        DestroyWindow(tab.hwnd);
+    // our reference to the view is dropped. A sleeping tab only has its saved history.
+    if tab.asleep {
+        wk.release(tab.session);
+    } else {
+        unsafe { DestroyWindow(tab.hwnd) };
+        wk.release(tab.view);
     }
-    wk.release(tab.view);
     if now_empty {
         // SAFETY: closing the main window ends the message loop.
         unsafe { PostMessageW(main_hwnd(), WM_CLOSE, 0, 0) };
@@ -697,6 +874,7 @@ fn close_tab(i: usize) {
 /// Shows tab `i` after a close, where the previous active view no longer exists.
 fn show_only(i: usize) {
     let wk = wk();
+    wake_tab(i);
     let Some((view, hwnd)) = with_app(|a| {
         a.tabs.select(i);
         // SAFETY: tab control is live.
@@ -782,6 +960,10 @@ fn update_chrome() {
                 status.push_str("    ");
                 status.push_str(&a.block.note);
             }
+            let asleep = (0..).map_while(|i| a.tabs.get(i)).filter(|t| t.asleep).count();
+            if asleep > 0 {
+                status.push_str(&format!("    {asleep} {} asleep", if asleep == 1 { "tab" } else { "tabs" }));
+            }
             let ws = wide(status);
             SendMessageW(a.c.status, SB_SETTEXTW, 1, ws.as_ptr() as isize);
             let connection = wide(Connection::for_url(&t.url, t.error).label());
@@ -797,6 +979,10 @@ fn refresh_tab(id: usize, toggled_loading: bool) {
     let Some(page) = with_app(|a| a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get(i)).map(|t| t.page)).flatten() else {
         return;
     };
+    // A message from a tab that has gone to sleep since.
+    if page.is_null() {
+        return;
+    }
     // SAFETY: page belongs to a live tab; copied strings are released by take_*.
     let (title, url, progress, back, forward) = unsafe {
         (
@@ -894,7 +1080,7 @@ fn reload_or_stop() {
 }
 
 fn new_blank_tab() {
-    open_tab(None, None, true);
+    open_tab(None, None, None, true);
     focus_address();
 }
 
@@ -1005,6 +1191,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_TAB_STATE => refresh_tab(wp, lp == LOADING_TOGGLED),
+        WM_TIMER if wp == TIMER_SLEEP => check_memory(),
         WM_TAB_CLOSE => {
             if let Some(i) = with_app(|a| a.tabs.position(|t| t.id == wp)).flatten() {
                 close_tab(i);

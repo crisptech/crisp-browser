@@ -6,7 +6,7 @@
         "ok":  true,
         "shown":  "",
         "connection":  "Secure (HTTPS)",
-        "seconds":  1,
+        "seconds":  3.4,
         "attempts":  1,
         "title":  "badssl.com"
     },
@@ -17,7 +17,7 @@
         "ok":  true,
         "shown":  "",
         "connection":  "Secure (HTTPS)",
-        "seconds":  0.8,
+        "seconds":  8.1,
         "attempts":  1,
         "title":  "sha256.badssl.com"
     },
@@ -39,7 +39,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  0.5,
+        "seconds":  8,
         "attempts":  1,
         "title":  "Not loaded: certificate refused"
     },
@@ -50,7 +50,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  0.8,
+        "seconds":  4.9,
         "attempts":  1,
         "title":  "Not loaded: certificate refused"
     },
@@ -62,7 +62,7 @@
         "shown":  "error page",
         "connection":  "Not loaded",
         "seconds":  0.8,
-        "attempts":  1,
+        "attempts":  2,
         "title":  "Not loaded: certificate refused"
     },
     {
@@ -72,7 +72,7 @@
         "ok":  false,
         "shown":  "",
         "connection":  "Secure (HTTPS)",
-        "seconds":  0.8,
+        "seconds":  1.6,
         "attempts":  1,
         "title":  "revoked.badssl.com"
     },
@@ -94,7 +94,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  1,
+        "seconds":  2,
         "attempts":  1,
         "title":  "Not loaded: insecure connection refused"
     },
@@ -105,8 +105,8 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  0.5,
-        "attempts":  1,
+        "seconds":  3.6,
+        "attempts":  2,
         "title":  "Not loaded: insecure connection refused"
     },
     {
@@ -127,7 +127,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  0.5,
+        "seconds":  0.3,
         "attempts":  1,
         "title":  "Not loaded: site not found"
     }

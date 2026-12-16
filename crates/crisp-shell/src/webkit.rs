@@ -97,6 +97,12 @@ webkit_api! {
     WKPageRunJavaScriptAlertResultListenerCall: fn(Ref);
     WKPageRunJavaScriptConfirmResultListenerCall: fn(Ref, bool);
     WKPageRunJavaScriptPromptResultListenerCall: fn(Ref, Ref);
+    // Tab sleeping. An odd context makes WKPageCopySessionState return a session object instead
+    // of encoded data; a null filter keeps every history item.
+    WKPageCopySessionState: fn(Ref, *const c_void, *const c_void) -> Ref;
+    WKPageRestoreFromSessionState: fn(Ref, Ref);
+    WKPageGetProcessIdentifier: fn(Ref) -> i32;
+    WKPageIsPlayingAudio: fn(Ref) -> bool;
 }
 
 /// Finds the folder holding WebKit2.dll: `CRISP_WEBKIT_BIN`, then next to crisp.exe, then

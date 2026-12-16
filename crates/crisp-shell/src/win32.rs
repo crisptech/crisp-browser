@@ -110,6 +110,7 @@ pub const WM_NOTIFY: u32 = 0x004E;
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_SYSKEYDOWN: u32 = 0x0104;
 pub const WM_COMMAND: u32 = 0x0111;
+pub const WM_TIMER: u32 = 0x0113;
 pub const WM_MBUTTONUP: u32 = 0x0208;
 pub const WM_DPICHANGED: u32 = 0x02E0;
 pub const WM_APP: u32 = 0x8000;
@@ -195,6 +196,7 @@ unsafe extern "system" {
     pub fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
     pub fn GetKeyState(key: i32) -> i16;
     pub fn DestroyWindow(h: HWND) -> i32;
+    pub fn SetTimer(h: HWND, id: usize, ms: u32, f: *const c_void) -> usize;
 }
 
 pub const SWP_NOZORDER: u32 = 0x0004;
