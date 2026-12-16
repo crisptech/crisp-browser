@@ -1072,9 +1072,19 @@ mod tests {
     #[test]
     #[ignore]
     fn github_over_https() {
-        // No release carries an update file yet: a clean 404 through TLS.
-        let e = fetch(MANIFEST_URL, MAX_SMALL).unwrap_err();
-        assert!(e.contains("answered 404"), "{e}");
+        // The published release's update file, checked with the key built into this exe (from
+        // 0.9.0 on): up to date, or a newer signed version.
+        let key = EMBEDDED_KEY.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).and_then(from_hex::<64>);
+        if let Some(key) = key {
+            let src = Source { manifest: MANIFEST_URL.into(), signature: SIGNATURE_URL.into(), key };
+            match check(&src).unwrap() {
+                Checked::UpToDate => {}
+                Checked::Available(m) => assert!(parse_version(&m.version) > parse_version(current_version()), "{}", m.version),
+            }
+            // Another key refuses the same files.
+            let other = Source { key: crypto::test_key().0, ..src };
+            assert!(check(&other).is_err());
+        }
         // The tag's source archive redirects to codeload.github.com; more than 64 KB arrives.
         let e = fetch("https://github.com/crisptech/crisp-browser/archive/refs/tags/v0.8.0.zip", MAX_SMALL).unwrap_err();
         assert!(e.contains("larger than announced"), "{e}");

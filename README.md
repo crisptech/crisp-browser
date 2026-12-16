@@ -25,12 +25,13 @@ public pages and test accounts only. This is a developer preview, measured on 20
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". It does not yet flag HTTPS pages that pull in plain HTTP parts. | Yes |
 | Phishing and malware warnings | **None** (Safe Browsing is a Google service; no replacement yet). | Yes |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
-| Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 9 of 9 on this PC). 0.9.0 is the first version with the signing key built in; 0.8.0 and older cannot update themselves. No update has been published yet, so in practice there are still none. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
+| Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 9 of 9 on this PC). 0.9.0 is the first version with the signing key built in and the first published release; 0.8.0 and older cannot update themselves. The first update a copy can actually receive will be the release after 0.9.0. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
 What would change this verdict: above all security updates actually shipping through the new
-update path (a signing key, published releases, a WebKit kept current), then sandboxes for the
+update path (the signing key and the first release exist since 0.9.0; WebKit is not yet kept
+current), then sandboxes for the
 GPU and network processes, and revocation checks.
 Crisp's 76 beats Brave's 66 on idle traffic (0 servers against 10), not on the sandbox, where
 Brave gets 20 of 30 to Crisp's 10. The sandbox points count sandboxed processes, not what they
@@ -103,7 +104,8 @@ checks in 110 ms and downloads, checks and unpacks in 0.66 s without touching th
 copy's files; "Restart now" puts it in, keeps a user's filter list and starts the new version
 in 0.40 s on the same page, which then removes the old files; a second update goes in when
 Crisp is simply closed. A test against github.com itself
-(`cargo test -p crisp-shell -- --ignored`) reaches it over TLS and follows its redirects.
+(`cargo test -p crisp-shell -- --ignored`, 1.9 s) fetches the published release's update file
+over TLS, checks it with the key built into crisp.exe, and refuses it under another key.
 The updater adds 88 KB to crisp.exe (557,568 bytes against 467,456 in 0.8.0). Start time,
 memory and page speed are unchanged (0.8.0 and 0.9.0 run alternately on this PC: window on
 screen 59 ms vs 58 ms, median of 5; JavaScript 70 to 72 ms vs 71 to 73 ms and DOM 185 to 190 ms
@@ -534,7 +536,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard
    (done for the network process), revocation checks, and a way to ship security updates
-   (built: signed updates on request; no update published yet).
+   (built: signed updates on request; 0.9.0 is the first release that can receive one).
    Then a password manager (planned, not built; it comes after the update path, because real
    passwords should not go into a browser that cannot be patched). On the first saved password
    you choose where logins live:
