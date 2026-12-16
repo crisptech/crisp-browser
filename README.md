@@ -12,7 +12,7 @@ dashboard shows its gaps in red until they are fixed.
 **Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
-2026-12-16 (0.7.0, WebKit commit 7340174b9 with patches 0001 to 0017):
+2026-12-16 (0.8.0, WebKit commit 7340174b9 with patches 0001 to 0017):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -38,6 +38,39 @@ GPU and network processes.
 These are on the roadmap below (stages 3 and 5). Brave cells without a number are its
 documented behaviour, not measured here.
 
+## Running Crisp from the zip
+
+`scripts\package.ps1` builds `dist\crisp-<version>-win64.zip` (about 9 seconds), with a
+`.sha256` file next to it. Unpack it into a folder you own, such as your Downloads or
+Documents folder, and run `crisp.exe` (tested there; an install under Program Files is not
+tested yet). Nothing is installed: settings, cookies and site data
+go to `%LOCALAPPDATA%\Crisp\Profile`. To remove Crisp, delete the unpacked folder and that
+profile folder.
+
+- Requirements: Windows 10 or 11, 64-bit (tested on Windows 11 Pro, build 26200). On "N"
+  editions of Windows, video needs Microsoft's Media Feature Pack.
+- The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
+  ("More info", then "Run anyway").
+- Contents (0.8.0: 115 files, 65.2 MB zipped, 177.3 MB unpacked): `crisp.exe`,
+  `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
+  the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
+  and EasyPrivacy in `filters\` (when present in `third_party\filters`), README, CHANGELOG,
+  LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
+- The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
+  messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
+  path of the same length (3,440 places in 0.8.0), so the zip does not carry the builder's
+  user name; the build folder itself is not changed.
+
+Checked by `trial\package-shell.ps1` (7 of 7): the zip unpacks to a temporary folder outside
+the repo and starts with PATH cut down to Windows' own folders; an HTTPS page loads and shows
+"Secure (HTTPS)" (certificates come from Windows' store); the bundled lists block (112,715
+rules); the page process runs in its AppContainer; of the DLLs the browser's processes
+loaded, 156 came from the unpacked folder (the Visual C++ runtime included) and 220 to 231 from
+Windows, none from the build; a local MP4 plays with its frames reaching the page; the profile
+went to `%LOCALAPPDATA%\Crisp\Profile`. Not yet checked on a second PC or in a fresh Windows
+install: this one has the Visual C++ runtime installed, but the check shows the packaged copy
+is the one loaded.
+
 ## Layout
 
 | Path | What it is |
@@ -46,6 +79,7 @@ documented behaviour, not measured here.
 | `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) and the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`). v0 works; see below. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. Network blocking works in crisp-shell; element hiding and scriptlets are not wired in yet. |
+| `scripts/` | `build-webkit.ps1` (builds WebKit from source) and `package.ps1` (builds the zip). |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
 
 ## crisp-guard
@@ -322,6 +356,9 @@ Security checks (the results feed the "Security status" table above):
   20 seconds).
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
+- `trial\package-shell.ps1`: unpacks the newest zip in `dist\` to a temporary folder and runs
+  it from there (about 1.5 minutes); see "Running Crisp from the zip". Writes
+  `trial\results\package-shell.json`.
 - `trial\dashboard-shell.ps1`: opens the privacy dashboard on a page, compares it with
   crisp-guard, sets and saves the RAM cap, restarts twice and measures the CPU cost of the
   readings (about 2 minutes). Writes `trial\results\dashboard-shell.json` and a screenshot of
@@ -426,7 +463,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
 
 1. **Foundation** (done): crisp-guard monitor (done), engine trial (done), WebKit built
    from source with Cairo instead of Google's Skia (done).
-2. **First testable build** (in progress; the window with tabs and address bar and the privacy dashboard work): a window with tabs and an address bar in the Win95-inspired look,
+2. **First testable build** (in progress; the window with tabs and address bar, the privacy dashboard and the zip work; the site list pass mark is not yet measured on crisp-shell): a window with tabs and an address bar in the Win95-inspired look,
    the privacy dashboard panel, and a zip you can unpack and run. Pass marks: loads the trial
    site list at least as well as the trial's WebKit, 0 self-initiated connections, 0 Google
    contact.

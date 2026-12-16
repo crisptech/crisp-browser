@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-16
+
+- A zip you can unpack and run: `scripts\package.ps1` builds `dist\crisp-<version>-win64.zip`
+  (115 files, 65.2 MB, 177.3 MB unpacked) with the browser, the WebKit files and Visual C++
+  runtime it needs, the filter lists and every bundled licence. Unpacked to a temporary folder
+  with PATH cut down to Windows' own folders, it loads an HTTPS page, blocks with the bundled
+  lists, sandboxes pages, plays video and loads no DLL from the build folder
+  (`trial\package-shell.ps1`, 7 of 7 checks). The packaged copies of WebKit's files have the
+  build folder's path rewritten (3,440 places), so they do not carry the builder's user name.
+
 ## 0.7.0 - 2026-12-16
 
 - Privacy dashboard: the new Privacy button (or Ctrl+Shift+D) opens a window with the safety

@@ -1,0 +1,39 @@
+﻿{
+    "zip":  "crisp-0.8.0-win64.zip",
+    "passed":  7,
+    "of":  7,
+    "checks":  {
+                   "starts_from_the_zip":  true,
+                   "https_page_loads":  true,
+                   "bundled_lists_block":  true,
+                   "page_process_sandboxed":  true,
+                   "nothing_loaded_from_the_build":  true,
+                   "video_plays":  true,
+                   "profile_in_localappdata":  true
+               },
+    "facts":  {
+                  "zipMB":  65.2,
+                  "unzipMs":  1777,
+                  "files":  115,
+                  "unpackedMB":  177.3,
+                  "windowMs":  264,
+                  "title":  "Web browser - Wikipedia - Crisp",
+                  "connection":  "Secure (HTTPS)",
+                  "blocking":  "Blocking 112,715 rules",
+                  "dashboardScore":  "70 / 100",
+                  "guardScore":  70,
+                  "pageProcess":  "appContainer=True integrity=Low",
+                  "modules":  {
+                                  "fromZip":  156,
+                                  "fromWindows":  231,
+                                  "fromBuildOrWrongPlace":  0,
+                                  "otherSoftware":  [
+
+                                                    ],
+                                  "unreadable":  [
+
+                                                 ]
+                              },
+                  "video":  "played 4.0 RB - Crisp"
+              }
+}
