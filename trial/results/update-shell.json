@@ -1,0 +1,35 @@
+﻿{
+    "passed":  9,
+    "of":  9,
+    "checks":  {
+                   "built_in_key_button":  true,
+                   "nothing_asked_before_the_button":  true,
+                   "changed_update_file_refused":  true,
+                   "changed_zip_refused":  true,
+                   "escaping_zip_refused":  true,
+                   "update_ready_files_untouched":  true,
+                   "restart_installs_new_version":  true,
+                   "old_files_removed":  true,
+                   "closing_installs_downloaded_update":  true
+               },
+    "facts":  {
+                  "oldZip":  "crisp-0.9.0-win64.zip",
+                  "newZipMB":  72.4,
+                  "builtInKeyText":  "Crisp 0.9.0, built 2026-12-16. Crisp checks only when you press the button (it asks github.com).",
+                  "builtInKey":  "d7bfe621169873fd...",
+                  "idleText":  "Crisp 0.9.0, built 2026-12-16. Crisp checks only when you press the button (it asks github.com).",
+                  "changedFile":  "Update failed: the update file\u0027s signature is not valid: refused",
+                  "checkMs":  110,
+                  "changedZip":  "Update failed: the download does not match the signed size and SHA-256: refused",
+                  "escapingZip":  "Update failed: the zip holds files outside its folder: refused",
+                  "installText":  "Crisp 99.0.0 is downloaded and checked. It goes in when you restart or close Crisp.",
+                  "installMs":  656,
+                  "zipRequests":  3,
+                  "restartMs":  401,
+                  "oldEnded":  true,
+                  "newTitle":  "Before the update - Crisp",
+                  "newText":  "Crisp 99.0.0, built 2026-12-16. Crisp checks only when you press the button (it asks github.com).",
+                  "cleanupMs":  0,
+                  "nextText":  "Crisp 99.0.1 is downloaded and checked. It goes in when you restart or close Crisp."
+              }
+}

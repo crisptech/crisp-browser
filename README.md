@@ -12,7 +12,7 @@ dashboard shows its gaps in red until they are fixed.
 **Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
-2026-12-16 (0.8.0, WebKit commit 7340174b9 with patches 0001 to 0017):
+2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -25,12 +25,13 @@ public pages and test accounts only. This is a developer preview, measured on 20
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". It does not yet flag HTTPS pages that pull in plain HTTP parts. | Yes |
 | Phishing and malware warnings | **None** (Safe Browsing is a Google service; no replacement yet). | Yes |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
-| Security updates | **None.** WebKit is built from a development snapshot and nothing updates it, or the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4. Filter lists do not update either. | Automatic |
+| Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 9 of 9 on this PC). 0.9.0 is the first version with the signing key built in; 0.8.0 and older cannot update themselves. No update has been published yet, so in practice there are still none. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
-What would change this verdict: above all a way to ship security updates, then sandboxes for
-the GPU and network processes, and revocation checks.
+What would change this verdict: above all security updates actually shipping through the new
+update path (a signing key, published releases, a WebKit kept current), then sandboxes for the
+GPU and network processes, and revocation checks.
 Crisp's 76 beats Brave's 66 on idle traffic (0 servers against 10), not on the sandbox, where
 Brave gets 20 of 30 to Crisp's 10. The sandbox points count sandboxed processes, not what they
 can still do: Crisp's page process now passes all 7 probe checks, but Brave also sandboxes its
@@ -51,14 +52,14 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.8.0: 115 files, 65.2 MB zipped, 177.3 MB unpacked): `crisp.exe`,
+- Contents (0.9.0: 115 files, 65.3 MB zipped, 177.4 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,440 places in 0.8.0), so the zip does not carry the builder's
+  path of the same length (3,440 places in 0.9.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (7 of 7): the zip unpacks to a temporary folder outside
@@ -71,15 +72,70 @@ went to `%LOCALAPPDATA%\Crisp\Profile`. Not yet checked on a second PC or in a f
 install: this one has the Visual C++ runtime installed, but the check shows the packaged copy
 is the one loaded.
 
+### Updates
+
+Crisp never checks for updates by itself, so it still makes no connection you did not start.
+The privacy dashboard shows the version and build date, and a "Check for updates" button. When
+a build is 30 days old or more, the status bar says so (worked out from the build date, with no
+network). Pressing the button:
+
+1. Asks github.com for two small files from the latest release: `crisp-update.txt` (version,
+   zip address, size, SHA-256, folder name) and `crisp-update.sig`, an ECDSA P-256 signature of
+   it. The public key is built into `crisp.exe`; a file changed after signing, or signed with
+   another key, is refused. Requests go through Windows' WinHTTP, TLS 1.2 or newer, no cookies.
+2. If the version is newer, offers "Download and install". The zip goes into `.update` in the
+   Crisp folder and must match the signed size and SHA-256. Every entry must sit inside the
+   release's folder (no `..`, no backslashes), read from the zip's own directory, before
+   Windows' `tar.exe` unpacks it.
+3. Leaves the running copy's files alone until "Restart now", or until you close Crisp: WebKit
+   starts new page processes (a new tab, a tab waking from sleep) from the files on disk, so
+   they must stay the old version while the old browser runs. Then the old files move to
+   `.old` and the new ones in; if a move fails, every move is undone and the old version stays.
+   Filter lists you added to `filters\` stay. "Restart now" starts the new version on the page
+   you were looking at; it waits for the old one to close, then deletes `.old`.
+
+Checked by `trial\update-shell.ps1` (9 of 9, about 30 seconds, on an unpacked zip with a
+throwaway test key and a server on 127.0.0.1): the zip's crisp.exe carries the key in
+`update-key.pub` and shows the button (not pressed); nothing is
+requested before the button; a changed update file, a zip with one byte changed and a signed
+zip with a `../` entry are all refused with the files unchanged; the real update (72.4 MB)
+checks in 110 ms and downloads, checks and unpacks in 0.66 s without touching the running
+copy's files; "Restart now" puts it in, keeps a user's filter list and starts the new version
+in 0.40 s on the same page, which then removes the old files; a second update goes in when
+Crisp is simply closed. A test against github.com itself
+(`cargo test -p crisp-shell -- --ignored`) reaches it over TLS and follows its redirects.
+The updater adds 88 KB to crisp.exe (557,568 bytes against 467,456 in 0.8.0). Start time,
+memory and page speed are unchanged (0.8.0 and 0.9.0 run alternately on this PC: window on
+screen 59 ms vs 58 ms, median of 5; JavaScript 70 to 72 ms vs 71 to 73 ms and DOM 185 to 190 ms
+vs 192 to 193 ms, within run-to-run spread).
+
+Not covered yet: Crisp under Program Files (updating there would need administrator rights),
+and an update interrupted by a power cut halfway through the file moves (the next start does
+not finish or undo it).
+
+### Publishing a release (maintainers)
+
+1. Once: `powershell -File scripts\update-key.ps1` creates the signing key in `keys\` (ignored
+   by git, encrypted with DPAPI for your Windows account) and writes the public half to
+   `crates\crisp-shell\update-key.pub`. Then `-Backup <file>` writes a copy protected by a
+   passphrase (PBKDF2-SHA256, 600,000 rounds, AES-256 with HMAC-SHA256) to a USB stick or other
+   drive away from this PC (the script checks the drive is ready before asking for it). A
+   lost key means existing copies can never update again; `-Restore <file>` puts a backup back.
+2. `cargo build --release`, then `powershell -File scripts\package.ps1`.
+3. `powershell -File scripts\sign-update.ps1` writes `crisp-update.txt` and `crisp-update.sig`
+   next to the zip, after checking the signature against `update-key.pub`.
+4. Upload the zip and both files to the GitHub release for the tag, published as the latest
+   release (Crisp asks for `releases/latest/download/`, which skips pre-releases).
+
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `crates/crisp-guard` | The privacy and safety monitor behind the dashboard. Built. |
-| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) and the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`). v0 works; see below. |
+| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) and updates on request (`src/update.rs`). v0 works; see below. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. Network blocking works in crisp-shell; element hiding and scriptlets are not wired in yet. |
-| `scripts/` | `build-webkit.ps1` (builds WebKit from source) and `package.ps1` (builds the zip). |
+| `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files). |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
 
 ## crisp-guard
@@ -233,6 +289,8 @@ while the window is open and not at all while it is closed.
   sandboxed, connections to Google-owned servers.
 - The RAM cap: type a size in MB (0 keeps every tab awake) and press Apply or Enter. It takes
   effect at once and is saved in the profile (`settings.txt`), so the next start uses it.
+- The version and build date, and "Check for updates" (see "Updates" above). Nothing is asked
+  of any server until you press it.
 
 The dashboard reads Windows' own records (process tokens, memory counters, the TCP table, the
 DNS cache). It sends nothing anywhere and reads no page content. Enter applies the cap and Esc
@@ -359,6 +417,9 @@ Security checks (the results feed the "Security status" table above):
 - `trial\package-shell.ps1`: unpacks the newest zip in `dist\` to a temporary folder and runs
   it from there (about 1.5 minutes); see "Running Crisp from the zip". Writes
   `trial\results\package-shell.json`.
+- `trial\update-shell.ps1`: updates an unpacked zip to a test "99.0.0" build from a local
+  server with a throwaway key, after checking that the shipped crisp.exe carries the real key
+  and that changed or escaping updates are refused (about 30 seconds); see "Updates". Writes `trial\results\update-shell.json`.
 - `trial\dashboard-shell.ps1`: opens the privacy dashboard on a page, compares it with
   crisp-guard, sets and saves the RAM cap, restarts twice and measures the CPU cost of the
   readings (about 2 minutes). Writes `trial\results\dashboard-shell.json` and a screenshot of
@@ -472,7 +533,8 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    themes (the classic Win95-style look, a dark mode and others), and the basics for safe
    sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard
-   (done for the network process), revocation checks, and a way to ship security updates.
+   (done for the network process), revocation checks, and a way to ship security updates
+   (built: signed updates on request; no update published yet).
    Then a password manager (planned, not built; it comes after the update path, because real
    passwords should not go into a browser that cannot be patched). On the first saved password
    you choose where logins live:

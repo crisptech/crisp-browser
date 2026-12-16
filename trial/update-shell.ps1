@@ -1,0 +1,298 @@
+# Checks Crisp's updater end to end on an unpacked zip (about 20 seconds, nothing leaves this PC):
+#  0. the zip's crisp.exe carries the key in crates\crisp-shell\update-key.pub and shows the
+#     button (not pressed: that would ask github.com); with "none" there, it says it cannot
+#     check and shows no button;
+#  1. Crisp asks the server for nothing until the button is pressed;
+#  2. an update file changed after signing is refused, and no zip is downloaded;
+#  3. a zip that does not match the signed SHA-256 is refused, and no file changes;
+#  4. a signed zip with an entry that climbs out of its folder ("..") is refused;
+#  5. the real update downloads and is checked, and the running copy's files stay untouched
+#     (WebKit starts new page processes from them until the restart);
+#  6. "Restart now" puts it in (new crisp.exe, a filter list the user added kept) and starts the
+#     new version (its dashboard says 99.0.0) on the page shown before;
+#  7. the old files are removed once the old version has ended;
+#  8. a downloaded update (99.0.1) also goes in when Crisp is simply closed.
+# The "new version" is this crisp.exe built with CRISP_VERSION_OVERRIDE=99.0.0 (in
+# target\update-test), packed like a release. Updates are signed with a throwaway key made by
+# scripts\update-key.ps1 in the temporary folder and given to Crisp through
+# CRISP_TEST_UPDATE_KEY (honoured only together with a 127.0.0.1 address).
+# Writes results\update-shell.json. The temporary folder is removed at the end.
+param([string]$Zip = '')
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$repo = Split-Path $root -Parent
+if (-not $Zip) { $Zip = (Get-ChildItem (Join-Path $repo 'dist') -Filter 'crisp-*-win64.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName }
+if (-not $Zip -or -not (Test-Path $Zip)) { throw 'no zip in dist\: run scripts\package.ps1 first' }
+$newExe = Join-Path $repo 'target\update-test\release\crisp.exe'
+# Always build (incremental, seconds when nothing changed), so the 99.0.0 copy never lags the source.
+$env:CRISP_VERSION_OVERRIDE = '99.0.0'
+# cargo reports progress on stderr, which PowerShell 5.1 turns into errors under 'Stop'.
+$ErrorActionPreference = 'Continue'
+cargo build --release -j 4 -p crisp-shell --target-dir (Join-Path $repo 'target\update-test') 2>&1 | Out-Null
+$built = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+Remove-Item Env:\CRISP_VERSION_OVERRIDE
+if ($built -ne 0) { throw 'building the 99.0.0 test copy failed' }
+$realKey = (Get-Content (Join-Path $repo 'crates\crisp-shell\update-key.pub') | Where-Object { $_ -and -not $_.StartsWith('#') } | Select-Object -First 1).Trim()
+$work = Join-Path ([IO.Path]::GetTempPath()) "crisp-update-test-$(Get-Date -Format yyyyMMddHHmmss)"
+$home2 = Join-Path $work 'user'
+New-Item -ItemType Directory -Force "$home2\AppData\Local", "$home2\AppData\Roaming", "$home2\Temp", "$work\srv", "$work\key" | Out-Null
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem, System.Core, System.Security
+[IO.Compression.ZipFile]::ExtractToDirectory($Zip, $work)
+$app = (Get-ChildItem $work -Directory -Filter 'crisp-*').FullName
+$oldName = Split-Path $app -Leaf
+$exe = Join-Path $app 'crisp.exe'
+Set-Content -Encoding ascii "$app\filters\mine.txt" '||added-by-the-user.example^'
+
+Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class U {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, StringBuilder l);
+  public static string Text(IntPtr h) { var sb = new StringBuilder(4096); SendMessageW(h, 0x000D, (IntPtr)4096, sb); return sb.ToString(); }
+}
+'@
+
+# Zip a staged folder the way scripts\package.ps1 does (forward slashes), plus extra entries.
+function New-Zip([string]$stage, [string]$zip, [hashtable]$extra = @{}) {
+  $name = Split-Path $stage -Leaf
+  $out = [IO.File]::Open($zip, [IO.FileMode]::CreateNew)
+  $a = New-Object IO.Compression.ZipArchive($out, [IO.Compression.ZipArchiveMode]::Create)
+  try {
+    foreach ($f in Get-ChildItem $stage -Recurse -File) {
+      [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($a, $f.FullName, "$name/" + $f.FullName.Substring($stage.Length + 1).Replace('\', '/'), [IO.Compression.CompressionLevel]::Fastest)
+    }
+    foreach ($k in $extra.Keys) {
+      $w = New-Object IO.StreamWriter($a.CreateEntry($k).Open()); $w.Write($extra[$k]); $w.Dispose()
+    }
+  } finally { $a.Dispose(); $out.Dispose() }
+}
+# Signs text with the throwaway key (as scripts\sign-update.ps1 does) into crisp-update.txt/.sig.
+function Write-Signed([string]$text) {
+  $entropy = [Text.Encoding]::ASCII.GetBytes('Crisp update key 1')
+  $blob = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes("$work\key\k.key"), $entropy, 'CurrentUser')
+  $s = New-Object Security.Cryptography.ECDsaCng ([Security.Cryptography.CngKey]::Import($blob, [Security.Cryptography.CngKeyBlobFormat]::EccPrivateBlob))
+  $s.HashAlgorithm = [Security.Cryptography.CngAlgorithm]::Sha256
+  $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+  [IO.File]::WriteAllBytes("$work\srv\crisp-update.txt", $bytes)
+  [IO.File]::WriteAllText("$work\srv\crisp-update.sig", (-join ($s.SignData($bytes) | ForEach-Object { $_.ToString('x2') })))
+}
+function Hash([string]$f) { (Get-FileHash $f -Algorithm SHA256).Hash }
+
+# The new version: same files, the 99.0.0 crisp.exe, folder crisp-99.0.0-win64.
+$newName = 'crisp-99.0.0-win64'
+$stage = Join-Path $work "build\$newName"
+New-Item -ItemType Directory -Force (Split-Path $stage -Parent) | Out-Null
+Copy-Item -Recurse $app $stage
+Remove-Item "$stage\filters\mine.txt"
+Copy-Item -Force $newExe "$stage\crisp.exe"
+$goodZip = "$work\build\$newName.zip"
+New-Zip $stage $goodZip
+New-Zip $stage "$work\build\evil.zip" @{ "$newName/../escaped.txt" = 'should never be written' }
+# 99.0.1: the same files plus a marker, for the update that goes in on close.
+$nextName = 'crisp-99.0.1-win64'
+Copy-Item -Recurse $stage "$work\build\$nextName"
+Set-Content -Encoding ascii "$work\build\$nextName\marker-99.0.1.txt" 'next'
+$nextZip = "$work\build\$nextName.zip"
+New-Zip "$work\build\$nextName" $nextZip
+
+& (Join-Path $repo 'scripts\update-key.ps1') -KeyFile "$work\key\k.key" -PublicOut "$work\key\pub.txt" | Out-Null
+$pubHex = (Get-Content "$work\key\pub.txt" | Where-Object { $_ -and -not $_.StartsWith('#') } | Select-Object -First 1).Trim()
+
+$log = "$work\requests.log"
+$spsi = New-Object System.Diagnostics.ProcessStartInfo 'node', "`"$(Join-Path $root 'serve.js')`" `"$work\srv`" `"$log`""
+$spsi.UseShellExecute = $false; $spsi.RedirectStandardInput = $true; $spsi.RedirectStandardOutput = $true
+$server = [Diagnostics.Process]::Start($spsi)
+$port = $server.StandardOutput.ReadLine()
+$base = "http://127.0.0.1:$port"
+New-Item -ItemType File -Force $log | Out-Null
+Set-Content -Encoding ascii "$work\srv\page.html" '<!doctype html><title>Before the update</title><p>page</p>'
+
+function Start-App([string]$url, [switch]$NoKey) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "`"$url`""
+  $psi.UseShellExecute = $false
+  $psi.WorkingDirectory = $home2
+  foreach ($k in @($psi.EnvironmentVariables.Keys)) { if ($k -match '^CRISP_') { $psi.EnvironmentVariables.Remove($k) } }
+  if (-not $NoKey) {
+    $psi.EnvironmentVariables['CRISP_TEST_UPDATE_URL'] = "$base/crisp-update.txt"
+    $psi.EnvironmentVariables['CRISP_TEST_UPDATE_KEY'] = $pubHex
+  }
+  $psi.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+  $psi.EnvironmentVariables['USERPROFILE'] = $home2
+  $psi.EnvironmentVariables['LOCALAPPDATA'] = "$home2\AppData\Local"
+  $psi.EnvironmentVariables['APPDATA'] = "$home2\AppData\Roaming"
+  $psi.EnvironmentVariables['TEMP'] = "$home2\Temp"
+  $psi.EnvironmentVariables['TMP'] = "$home2\Temp"
+  $p = [Diagnostics.Process]::Start($psi)
+  $t0 = Get-Date
+  while ($p.MainWindowHandle -eq 0 -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50; $p.Refresh() }
+  $p
+}
+function Open-Dash([IntPtr]$main) {
+  [U]::SendMessageW($main, 0x0111, [IntPtr]107, [IntPtr]::Zero) | Out-Null
+  for ($i = 0; $i -lt 50; $i++) {
+    Start-Sleep -Milliseconds 100
+    $h = [IntPtr]::Zero
+    while (($h = [U]::FindWindowExW([IntPtr]::Zero, $h, 'CrispDashboard', [NullString]::Value)) -ne [IntPtr]::Zero) {
+      $o = 0; [void][U]::GetWindowThreadProcessId($h, [ref]$o)
+      $mo = 0; [void][U]::GetWindowThreadProcessId($main, [ref]$mo)
+      if ($o -eq $mo) { return $h }
+    }
+  }
+  [IntPtr]::Zero
+}
+function Get-UpdateText($dash) { [U]::Text([U]::GetDlgItem($dash, 219)) }
+function Press($dash) { [U]::SendMessageW($dash, 0x0111, [IntPtr]218, [U]::GetDlgItem($dash, 218)) | Out-Null }
+function Wait-Text($dash, [string]$pattern, [int]$seconds) {
+  $t0 = Get-Date
+  do { $t = Get-UpdateText $dash; if ($t -match $pattern) { break }; Start-Sleep -Milliseconds 100 } while (((Get-Date) - $t0).TotalSeconds -lt $seconds)
+  [pscustomobject]@{ Text = $t; Ms = [int]((Get-Date) - $t0).TotalMilliseconds }
+}
+function Requests { @(Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -ne '/page.html' -and $_ -ne '/favicon.ico' }) }
+function Stop-AppFolder {
+  Get-CimInstance Win32_Process -Property ProcessId, ExecutablePath | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+$checks = [ordered]@{}
+$facts = [ordered]@{ oldZip = Split-Path $Zip -Leaf; newZipMB = [math]::Round((Get-Item $goodZip).Length / 1MB, 1) }
+try {
+  # 0. The built-in key, as shipped (no test key given; the button is not pressed).
+  $p = Start-App "$base/page.html" -NoKey
+  $dash = Open-Dash $p.MainWindowHandle
+  Start-Sleep -Milliseconds 300
+  $facts.builtInKeyText = Get-UpdateText $dash
+  $btn = [U]::GetDlgItem($dash, 218)
+  if ($realKey -eq 'none') {
+    $checks.no_key_no_button = ($facts.builtInKeyText -match 'cannot check for updates') -and -not [U]::IsWindowVisible($btn)
+  } else {
+    $facts.builtInKey = $realKey.Substring(0, 16) + '...'
+    $inExe = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe)).Contains($realKey)
+    $checks.built_in_key_button = $inExe -and ($facts.builtInKeyText -match 'only when you press') -and [U]::IsWindowVisible($btn) -and [U]::IsWindowEnabled($btn)
+  }
+  taskkill /PID $p.Id /T /F | Out-Null; Start-Sleep -Seconds 2
+
+  # 1. Nothing is asked for before the button.
+  $p = Start-App "$base/page.html"
+  $oldPid = $p.Id
+  $dash = Open-Dash $p.MainWindowHandle
+  Start-Sleep -Seconds 3
+  $facts.idleText = Get-UpdateText $dash
+  $checks.nothing_asked_before_the_button = (Requests).Count -eq 0 -and $facts.idleText -match '^Crisp 0\.\d+\.\d+, built \d{4}-\d\d-\d\d\. Crisp checks only when you press'
+
+  # 2. An update file changed after signing.
+  Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize $((Get-Item $goodZip).Length)`nsha256 $((Hash $goodZip).ToLower())`nfolder $newName`n"
+  $good = [IO.File]::ReadAllText("$work\srv\crisp-update.txt")
+  [IO.File]::WriteAllText("$work\srv\crisp-update.txt", $good.Replace('version 99.0.0', 'version 99.0.1'))
+  Copy-Item $goodZip "$work\srv\$newName.zip"
+  Press $dash
+  $r = Wait-Text $dash 'failed' 15
+  $facts.changedFile = $r.Text
+  $checks.changed_update_file_refused = $r.Text -match 'signature is not valid' -and -not ((Requests) -match '\.zip$')
+
+  # 3. A zip that does not match the signed hash (one byte changed, same size).
+  [IO.File]::WriteAllText("$work\srv\crisp-update.txt", $good)
+  $bytes = [IO.File]::ReadAllBytes($goodZip); $bytes[1000] = $bytes[1000] -bxor 0xFF
+  [IO.File]::WriteAllBytes("$work\srv\$newName.zip", $bytes)
+  $before = Hash $exe
+  Press $dash
+  $r = Wait-Text $dash 'is available' 15
+  $facts.checkMs = $r.Ms
+  Press $dash
+  $r = Wait-Text $dash 'failed' 60
+  $facts.changedZip = $r.Text
+  $checks.changed_zip_refused = $r.Text -match 'does not match the signed size and SHA-256' -and (Hash $exe) -eq $before -and -not (Test-Path "$app\.update") -and -not (Test-Path "$app\.old")
+
+  # 4. A signed zip with an entry outside its folder.
+  $evil = "$work\build\evil.zip"
+  Copy-Item -Force $evil "$work\srv\$newName.zip"
+  Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize $((Get-Item $evil).Length)`nsha256 $((Hash $evil).ToLower())`nfolder $newName`n"
+  Press $dash
+  Wait-Text $dash 'is available' 15 | Out-Null
+  Press $dash
+  $r = Wait-Text $dash 'failed' 60
+  $facts.escapingZip = $r.Text
+  $escaped = @(Get-ChildItem $work -Recurse -Filter 'escaped.txt' -ErrorAction SilentlyContinue)
+  $checks.escaping_zip_refused = $r.Text -match 'outside its folder' -and $escaped.Count -eq 0 -and (Hash $exe) -eq $before
+
+  # 5. The real update.
+  Copy-Item -Force $goodZip "$work\srv\$newName.zip"
+  Write-Signed $good
+  Press $dash
+  Wait-Text $dash 'is available' 15 | Out-Null
+  Press $dash
+  $r = Wait-Text $dash 'downloaded and checked|failed' 120
+  $facts.installText = $r.Text; $facts.installMs = $r.Ms
+  $checks.update_ready_files_untouched = $r.Text -match 'Crisp 99\.0\.0 is downloaded and checked' -and (Hash $exe) -eq $before -and
+    -not (Test-Path "$app\.old") -and (Test-Path "$app\.update\ready")
+  $facts.zipRequests = @((Requests) -match '\.zip$').Count
+
+  # 6. Restart into the new version.
+  $t0 = Get-Date
+  Press $dash
+  $p.WaitForExit(20000) | Out-Null
+  $new = $null
+  for ($i = 0; $i -lt 150 -and -not $new; $i++) {
+    Start-Sleep -Milliseconds 200
+    $new = Get-Process crisp -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $oldPid -and $_.MainWindowHandle -ne 0 -and $_.Path -and $_.Path.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+  }
+  $facts.restartMs = [int]((Get-Date) - $t0).TotalMilliseconds
+  $facts.oldEnded = $p.HasExited
+  if ($new) {
+    $t1 = Get-Date
+    do { Start-Sleep -Milliseconds 200; $new.Refresh() } while ($new.MainWindowTitle -notmatch 'Before the update' -and ((Get-Date) - $t1).TotalSeconds -lt 15)
+    $facts.newTitle = $new.MainWindowTitle
+    $dash2 = Open-Dash $new.MainWindowHandle
+    Start-Sleep -Milliseconds 300
+    $facts.newText = Get-UpdateText $dash2
+    $checks.restart_installs_new_version = $facts.oldEnded -and $facts.newText -match '^Crisp 99\.0\.0, built' -and $facts.newTitle -match 'Before the update' -and
+      (Hash $exe) -eq (Hash $newExe) -and (Get-Content "$app\filters\mine.txt") -eq '||added-by-the-user.example^'
+    # 7. The old files go once the old processes have ended.
+    $t2 = Get-Date
+    while (((Test-Path "$app\.old") -or (Test-Path "$app\.update")) -and ((Get-Date) - $t2).TotalSeconds -lt 60) { Start-Sleep -Milliseconds 250 }
+    $facts.cleanupMs = [int]((Get-Date) - $t2).TotalMilliseconds
+    $checks.old_files_removed = -not (Test-Path "$app\.old") -and -not (Test-Path "$app\.update")
+
+    # 8. 99.0.1, downloaded, then Crisp is closed instead of restarted.
+    Copy-Item -Force $nextZip "$work\srv\$nextName.zip"
+    Write-Signed "crisp-update 1`nversion 99.0.1`nurl $base/$nextName.zip`nsize $((Get-Item $nextZip).Length)`nsha256 $((Hash $nextZip).ToLower())`nfolder $nextName`n"
+    Press $dash2
+    Wait-Text $dash2 'is available' 15 | Out-Null
+    Press $dash2
+    $r = Wait-Text $dash2 'downloaded and checked|failed' 120
+    $facts.nextText = $r.Text
+    $beforeClose = Test-Path "$app\marker-99.0.1.txt"
+    [U]::SendMessageW($new.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    $new.WaitForExit(20000) | Out-Null
+    $checks.closing_installs_downloaded_update = $r.Text -match '99\.0\.1 is downloaded' -and -not $beforeClose -and $new.HasExited -and
+      (Test-Path "$app\marker-99.0.1.txt") -and (Get-Content "$app\filters\mine.txt") -eq '||added-by-the-user.example^'
+  } else {
+    $checks.restart_installs_new_version = $false
+    $checks.old_files_removed = $false
+    $checks.closing_installs_downloaded_update = $false
+  }
+} catch {
+  "ERROR at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+} finally {
+  Stop-AppFolder
+  $server.StandardInput.Close(); $server.WaitForExit(3000) | Out-Null
+}
+
+$passed = @($checks.Values | Where-Object { $_ }).Count
+$out = [ordered]@{ passed = $passed; of = $checks.Count; checks = $checks; facts = $facts }
+$json = $out | ConvertTo-Json -Depth 5
+$json = $json.Replace($work.Replace('\', '\\'), '<temp>').Replace($work, '<temp>')
+Set-Content -Encoding utf8 (Join-Path $root 'results\update-shell.json') $json
+foreach ($k in $checks.Keys) { '{0,-34} {1}' -f $k, $(if ($checks[$k]) { 'PASS' } else { 'FAIL' }) }
+$facts | ConvertTo-Json -Depth 5
+"$passed of $($checks.Count) checks passed"
+Start-Sleep -Seconds 1
+Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+if (Test-Path $work) { "could not remove the temporary folder (a file is still in use)" }

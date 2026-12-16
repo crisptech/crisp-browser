@@ -30,6 +30,8 @@ const ID_SUMMARY: u16 = 214;
 const ID_MEMORY: u16 = 215;
 const ID_CAP: u16 = 216;
 const ID_APPLY: u16 = 217;
+const ID_UPDATE: u16 = 218;
+const ID_UPDATE_TEXT: u16 = 219;
 
 /// Facts the browser adds to crisp-guard's reading.
 pub struct Extra {
@@ -193,6 +195,8 @@ struct Dash {
     mb: HWND,
     apply: HWND,
     memory: HWND,
+    update: HWND,
+    update_btn: HWND,
     font: HFONT,
     big: HFONT,
     scale: f64,
@@ -299,6 +303,8 @@ pub fn open(notify: HWND, scale: f64, cap_mb: u64) {
             mb: child("STATIC", "MB", SS_LEFT, 0, 0),
             apply: child("BUTTON", "Apply", WS_TABSTOP | BS_PUSHBUTTON, 0, ID_APPLY),
             memory: child("STATIC", "", SS_LEFT, 0, ID_MEMORY),
+            update: child("STATIC", "", SS_LEFT, 0, ID_UPDATE_TEXT),
+            update_btn: child("BUTTON", "Check for updates", WS_TABSTOP | BS_PUSHBUTTON, 0, ID_UPDATE),
             font: ui_font(11.0 * scale, 400),
             big: ui_font(28.0 * scale, 700),
             scale,
@@ -327,6 +333,7 @@ pub fn open(notify: HWND, scale: f64, cap_mb: u64) {
         }
         set_fonts(&d);
         DASH.with(|s| *s.borrow_mut() = Some(d));
+        show_update();
         layout();
         ShowWindow(hwnd, SW_SHOW);
         SetTimer(hwnd, TIMER_REFRESH, REFRESH_MS, std::ptr::null());
@@ -342,7 +349,7 @@ pub fn close() {
 }
 
 fn set_fonts(d: &Dash) {
-    let mut all = vec![d.summary, d.cap_label, d.cap, d.mb, d.apply, d.memory];
+    let mut all = vec![d.summary, d.cap_label, d.cap, d.mb, d.apply, d.memory, d.update, d.update_btn];
     all.extend(d.labels);
     all.extend(d.lists);
     // SAFETY: live children; WM_SETFONT takes the font handle.
@@ -458,6 +465,24 @@ fn apply() {
     }
 }
 
+/// Shows the update state (called on open and when the main window gets update::WM_UPDATE).
+pub fn show_update() {
+    let installable = crate::update::app_dir().is_some();
+    let has_key = crate::update::source().is_some();
+    let (text, button) = crate::update::describe(&crate::update::state(), has_key, installable);
+    with_dash(|d| {
+        set_text(d.update, &text);
+        // SAFETY: live child windows.
+        unsafe {
+            if let Some(b) = button {
+                set_text(d.update_btn, b);
+            }
+            EnableWindow(d.update_btn, button.is_some() as i32);
+            ShowWindow(d.update_btn, if has_key { SW_SHOW } else { SW_HIDE });
+        }
+    });
+}
+
 fn layout() {
     with_dash(|d| {
         let px = |v: f64| (v * d.scale).round() as i32;
@@ -479,7 +504,11 @@ fn layout() {
             y += cats_h + pad;
             let row_h = px(22.0);
             let bottom_y = h - pad - row_h;
-            let rest = (bottom_y - pad - y - 2 * (label_h + px(2.0))).max(px(60.0));
+            let update_y = bottom_y - pad - row_h;
+            let btn_w = px(150.0);
+            MoveWindow(d.update, pad, update_y + px(4.0), (inner - btn_w - pad).max(px(50.0)), label_h, 1);
+            MoveWindow(d.update_btn, pad + inner - btn_w, update_y, btn_w, row_h, 1);
+            let rest = (update_y - pad - y - 2 * (label_h + px(2.0))).max(px(60.0));
             for i in 1..3 {
                 MoveWindow(d.labels[i], pad, y, inner, label_h, 1);
                 y += label_h + px(2.0);
@@ -538,6 +567,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         // Enter in the cap box arrives as IDOK and Escape as IDCANCEL, through IsDialogMessage.
         WM_COMMAND if (wp >> 16) as u16 == BN_CLICKED => match wp as u16 as i32 {
             x if x == ID_APPLY as i32 || x == IDOK => apply(),
+            x if x == ID_UPDATE as i32 => crate::update::press(NOTIFY.load(Ordering::Relaxed)),
             IDCANCEL => {
                 // SAFETY: our own live window.
                 unsafe { DestroyWindow(hwnd) };

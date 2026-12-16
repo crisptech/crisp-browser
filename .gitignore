@@ -28,6 +28,10 @@ credentials*.json
 .idea/
 .vscode/
 Thumbs.db
+.~lock.*#
 
 # Third-party source trees (WebKit), fetched separately
 third_party/
+
+# Update signing key (scripts\update-key.ps1)
+keys/

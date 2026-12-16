@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-16
+
+- Updates, only when you ask: the privacy dashboard shows the version and build date and a
+  "Check for updates" button. Crisp then fetches a small update file from the latest GitHub
+  release, checks its ECDSA P-256 signature against the key built into crisp.exe, downloads the
+  zip, checks its size and SHA-256 and refuses entries outside the release's folder. The files
+  are swapped when you restart or close Crisp, never under the running copy, and every move is
+  undone if one fails; "Restart now" reopens the page you were on. Filter lists you added stay.
+  Nothing is requested before you press the button. Checked end to end on an unpacked zip
+  (`trial\update-shell.ps1`, 9 of 9): the shipped crisp.exe carries the signing key and shows
+  the button; with a throwaway test key, changed update files, changed zips and zips that climb
+  out of their folder are refused; a 72.4 MB update is downloaded and checked in 0.66 s and the
+  restart takes 0.40 s. crisp.exe grows by 88 KB (to 557,568 bytes); start time, memory and
+  page speed are unchanged.
+- The status bar says when your Crisp is 30 days old or more (from the build date; no network).
+- `scripts\update-key.ps1` makes the update signing key (kept encrypted for your Windows
+  account, with a passphrase-protected backup) and `scripts\sign-update.ps1` signs a release
+  zip. 0.9.0 is the first version with the key built in, so it is the first that can update
+  itself; 0.8.0 and older need the new zip downloaded by hand.
+- The zip's entries now use forward slashes, as the zip format requires. Before, unzip tools
+  other than Windows' own could create files named like `crisp-0.8.0-win64\crisp.exe`.
+
 ## 0.8.0 - 2026-12-16
 
 - A zip you can unpack and run: `scripts\package.ps1` builds `dist\crisp-<version>-win64.zip`

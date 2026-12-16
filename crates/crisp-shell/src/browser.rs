@@ -242,6 +242,11 @@ pub fn run(api: Api, opts: Options) -> i32 {
             a.block.lists = opts.filters.clone();
         });
         start_blocking();
+        if let Some(app) = crate::update::app_dir()
+            && (app.join(".old").exists() || app.join(".update").exists())
+        {
+            std::thread::spawn(move || crate::update::clean_up(&app));
+        }
         if ram_cap_mb > 0 {
             SetTimer(hwnd, TIMER_SLEEP, sleep::CHECK_INTERVAL_MS, std::ptr::null());
         }
@@ -978,6 +983,10 @@ fn update_chrome() {
             if asleep > 0 {
                 status.push_str(&format!("    {asleep} {} asleep", if asleep == 1 { "tab" } else { "tabs" }));
             }
+            if let Some(note) = crate::update::age_note(crate::update::built_unix(), crate::update::now_unix()) {
+                status.push_str("    ");
+                status.push_str(&note);
+            }
             let ws = wide(status);
             SendMessageW(a.c.status, SB_SETTEXTW, 1, ws.as_ptr() as isize);
             let connection = wide(Connection::for_url(&t.url, t.error).label());
@@ -1273,6 +1282,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             show_report(&report);
         }
         dashboard::WM_SET_RAM_CAP => set_ram_cap(wp as u64),
+        crate::update::WM_UPDATE => dashboard::show_update(),
+        crate::update::WM_RESTART => {
+            let page = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.url.clone())).flatten();
+            match crate::update::apply_now().and_then(|_| crate::update::restart(page.as_deref())) {
+                // SAFETY: our own live window; the new browser waits for this process to end.
+                Ok(()) => unsafe {
+                    DestroyWindow(hwnd);
+                },
+                Err(e) => {
+                    message_box(hwnd, &e, "Crisp", MB_OK | MB_ICONERROR);
+                }
+            }
+        }
         WM_DPICHANGED => {
             // SAFETY: lParam points at the suggested window rectangle.
             let r = unsafe { *(lp as *const RECT) };
@@ -1294,6 +1316,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_DESTROY => {
             dashboard::close();
+            // An update that was downloaded and checked goes in as the old browser closes (after
+            // Restart now it is already in, and this does nothing).
+            let _ = crate::update::apply_now();
             // SAFETY: ends the message loop.
             unsafe { PostQuitMessage(0) };
         }

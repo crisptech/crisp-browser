@@ -28,6 +28,7 @@ mod security;
 mod settings;
 mod sleep;
 mod tabs;
+mod update;
 mod webkit;
 mod win32;
 
@@ -40,6 +41,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     let mut filters = Vec::new();
     let mut no_block = false;
     let mut ram_cap_mb = None;
+    let mut after_pid = None;
     let mut args = args.peekable();
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -51,6 +53,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
                 let v = args.next().ok_or("--ram-cap needs a size in MB")?;
                 ram_cap_mb = Some(v.parse().map_err(|_| format!("--ram-cap needs a size in MB, not {v}"))?);
             }
+            // Internal: the updater's restart waits for the old browser to end.
+            "--after-pid" => after_pid = args.next().and_then(|v| v.parse::<u32>().ok()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => url = address::resolve(&a),
         }
@@ -60,6 +64,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
         (false, true) => blocking::default_lists(),
         (false, false) => filters,
     };
+    if let Some(pid) = after_pid {
+        update::wait_for(pid);
+    }
     Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), compositing, filters, ram_cap_mb })
 }
 

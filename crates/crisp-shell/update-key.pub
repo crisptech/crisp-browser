@@ -1,0 +1,3 @@
+# The public key that signs Crisp updates: X and Y of an ECDSA P-256 key, 128 hex digits.
+# Written by scripts\update-key.ps1. "none" means this build cannot check for updates.
+d7bfe621169873fdc9727b26c7cf1dafb0ced744291d4df4b9ce5d6e9f93575dd7f8fcc653a8a91fde10f7bad5df7adac862f17b51796c49af18addf47edf9ab

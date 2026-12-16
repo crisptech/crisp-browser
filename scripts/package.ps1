@@ -186,8 +186,18 @@ if ($filters -and -not $NoFilters) {
 }
 Set-Content -Encoding utf8 (Join-Path $stage 'THIRD-PARTY-NOTICES.txt') $notice
 
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
+# Entries are written one by one with forward slashes: .NET Framework's CreateFromDirectory
+# stores backslashes, which the zip format does not allow (other unzip tools then make files
+# named "crisp-0.9.0-win64\crisp.exe"). Crisp's updater refuses such entries.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$out = [IO.File]::Open($zip, [IO.FileMode]::CreateNew)
+$archive = New-Object IO.Compression.ZipArchive($out, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($f in Get-ChildItem $stage -Recurse -File | Sort-Object FullName) {
+        $entry = "$name/" + $f.FullName.Substring($stage.Length + 1).Replace('\', '/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally { $archive.Dispose(); $out.Dispose() }
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 Set-Content -Encoding ascii "$zip.sha256" "$hash  $name.zip"
 
