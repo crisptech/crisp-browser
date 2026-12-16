@@ -8,7 +8,9 @@
 
 use crate::address;
 use crate::blocking::{self, Built};
+use crate::dashboard;
 use crate::security::{self, Connection};
+use crate::settings;
 use crate::sleep;
 use crate::tabs::Tabs;
 use crate::webkit::{self, Api, Ref};
@@ -45,6 +47,7 @@ const ID_RELOAD: u16 = 103;
 const ID_GO: u16 = 104;
 const ID_NEW_TAB: u16 = 105;
 const ID_CLOSE_TAB: u16 = 106;
+const ID_PRIVACY: u16 = 107;
 const ID_ADDRESS: u16 = 110;
 const ID_TABS: u16 = 111;
 const ID_STATUS: u16 = 112;
@@ -55,8 +58,9 @@ pub struct Options {
     pub compositing: bool,
     /// Filter list files for ad and tracker blocking; empty turns blocking off.
     pub filters: Vec<PathBuf>,
-    /// Memory cap for the whole browser in MB; 0 keeps every tab awake.
-    pub ram_cap_mb: u64,
+    /// Memory cap for the whole browser in MB for this run; 0 keeps every tab awake. `None`
+    /// uses the cap saved in the profile (set in the dashboard), or the default.
+    pub ram_cap_mb: Option<u64>,
 }
 
 struct Tab {
@@ -94,6 +98,7 @@ struct Controls {
     go: HWND,
     new_tab: HWND,
     close_tab: HWND,
+    privacy: HWND,
     tabs: HWND,
     status: HWND,
 }
@@ -110,6 +115,8 @@ struct App {
     next_id: usize,
     block: Block,
     ram_cap: u64,
+    /// The profile folder, where the dashboard saves settings.
+    profile: PathBuf,
 }
 
 /// Ad blocking state. Until the rule list is attached, tabs wait to load so no page is
@@ -150,7 +157,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let icc = INITCOMMONCONTROLSEX {
             dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
-            dwICC: ICC_TAB_CLASSES | ICC_BAR_CLASSES,
+            dwICC: ICC_TAB_CLASSES | ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES,
         };
         InitCommonControlsEx(&icc);
         let instance = GetModuleHandleW(std::ptr::null());
@@ -193,6 +200,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
         let c = create_controls(hwnd, instance);
         let font = make_font(scale);
         set_font(&c, font);
+        let ram_cap_mb = opts.ram_cap_mb.or_else(|| settings::load(&opts.profile).ram_cap_mb).unwrap_or(sleep::DEFAULT_CAP_MB);
 
         APP.with(|a| {
             *a.borrow_mut() = Some(App {
@@ -206,7 +214,8 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 tabs: Tabs::new(),
                 next_id: 1,
                 block: Block::default(),
-                ram_cap: opts.ram_cap_mb.saturating_mul(1 << 20),
+                ram_cap: ram_cap_mb.saturating_mul(1 << 20),
+                profile: opts.profile.clone(),
             })
         });
         // Show the window first so it appears while WebKit starts up.
@@ -233,7 +242,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
             a.block.lists = opts.filters.clone();
         });
         start_blocking();
-        if opts.ram_cap_mb > 0 {
+        if ram_cap_mb > 0 {
             SetTimer(hwnd, TIMER_SLEEP, sleep::CHECK_INTERVAL_MS, std::ptr::null());
         }
         open_tab(None, None, opts.url.as_deref(), true);
@@ -243,6 +252,13 @@ pub fn run(api: Api, opts: Options) -> i32 {
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            // The dashboard gets dialog keys (Tab, Enter applies, Escape closes) and none of the
+            // browser's shortcuts.
+            if let Some(d) = dashboard::hwnd()
+                && IsDialogMessageW(d, &msg) != 0
+            {
+                continue;
+            }
             if handle_key(&msg) {
                 continue;
             }
@@ -283,20 +299,18 @@ unsafe fn create_controls(hwnd: HWND, instance: HINSTANCE) -> Controls {
         go: child("BUTTON", "Go", button, 0, ID_GO),
         new_tab: child("BUTTON", "New Tab", button, 0, ID_NEW_TAB),
         close_tab: child("BUTTON", "Close Tab", button, 0, ID_CLOSE_TAB),
+        privacy: child("BUTTON", "Privacy", button, 0, ID_PRIVACY),
         tabs: child("SysTabControl32", "", WS_CLIPSIBLINGS | TCS_FOCUSNEVER, 0, ID_TABS),
         status: child("msctls_statusbar32", "", SBARS_SIZEGRIP, 0, ID_STATUS),
     }
 }
 
 fn make_font(scale: f64) -> HFONT {
-    let face = wide("Microsoft Sans Serif");
-    let height = -((11.0 * scale).round() as i32);
-    // SAFETY: plain GDI font creation with a NUL-terminated face name.
-    unsafe { CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr()) }
+    ui_font(11.0 * scale, 400)
 }
 
 fn set_font(c: &Controls, font: HFONT) {
-    for h in [c.back, c.forward, c.reload, c.address, c.go, c.new_tab, c.close_tab, c.tabs, c.status] {
+    for h in [c.back, c.forward, c.reload, c.address, c.go, c.new_tab, c.close_tab, c.privacy, c.tabs, c.status] {
         // SAFETY: h is a live child window; WM_SETFONT takes the font handle.
         unsafe { SendMessageW(h, WM_SETFONT, font as usize, 1) };
     }
@@ -917,11 +931,11 @@ fn layout() {
                 MoveWindow(hw, x, top, px(width), bh, 1);
                 x += px(width) + pad;
             }
-            let right_w = px(36.0) + px(68.0) + px(72.0) + pad * 3;
+            let right_w = px(36.0) + px(68.0) + px(72.0) + px(58.0) + pad * 4;
             let addr_w = (w - x - right_w - pad).max(px(80.0));
             MoveWindow(a.c.address, x, top, addr_w, bh, 1);
             x += addr_w + pad;
-            for (hw, width) in [(a.c.go, 36.0), (a.c.new_tab, 68.0), (a.c.close_tab, 72.0)] {
+            for (hw, width) in [(a.c.go, 36.0), (a.c.new_tab, 68.0), (a.c.close_tab, 72.0), (a.c.privacy, 58.0)] {
                 MoveWindow(hw, x, top, px(width), bh, 1);
                 x += px(width) + pad;
             }
@@ -1090,6 +1104,54 @@ fn close_active() {
     }
 }
 
+fn open_dashboard() {
+    if let Some((scale, cap)) = with_app(|a| (a.scale, a.ram_cap >> 20)) {
+        dashboard::open(main_hwnd(), scale, cap);
+    }
+}
+
+/// Adds the browser's own facts (tabs, sleeping tabs, cap, blocking) to a crisp-guard reading
+/// and shows it in the dashboard.
+fn show_report(report: &crisp_guard::Report) {
+    let extra = with_app(|a| {
+        let tabs = a.tabs.iter().count();
+        let asleep = a.tabs.iter().filter(|t| t.asleep).count();
+        let blocking = if a.block.ready { a.block.note.clone() } else { "Loading filter lists".to_string() };
+        dashboard::Extra { tabs, asleep, cap_mb: a.ram_cap >> 20, blocking }
+    });
+    if let Some(x) = extra {
+        dashboard::show(report, &x);
+    }
+}
+
+/// A new RAM cap from the dashboard: takes effect at once and is saved in the profile.
+fn set_ram_cap(mb: u64) {
+    let Some((hwnd, profile)) = with_app(|a| {
+        a.ram_cap = mb.saturating_mul(1 << 20);
+        (a.hwnd, a.profile.clone())
+    }) else {
+        return;
+    };
+    dashboard::set_cap(mb);
+    // SAFETY: our own live window.
+    unsafe {
+        if mb > 0 {
+            SetTimer(hwnd, TIMER_SLEEP, sleep::CHECK_INTERVAL_MS, std::ptr::null());
+        } else {
+            KillTimer(hwnd, TIMER_SLEEP);
+        }
+    }
+    let mut s = settings::load(&profile);
+    s.ram_cap_mb = Some(mb);
+    if let Err(e) = settings::save(&profile, &s) {
+        message_box(dashboard::hwnd().unwrap_or(hwnd), &format!("The RAM cap is set for now but could not be saved: {e}"), "Crisp", MB_OK | MB_ICONERROR);
+    }
+    if mb > 0 {
+        check_memory();
+    }
+    update_chrome();
+}
+
 /// Browser keyboard shortcuts, checked before normal message dispatch. Returns true when the
 /// key was used.
 fn handle_key(msg: &MSG) -> bool {
@@ -1146,6 +1208,7 @@ fn handle_key(msg: &MSG) -> bool {
         return true;
     }
     match (ctrl, vk) {
+        (true, 0x44) if shift => open_dashboard(), // Ctrl+Shift+D
         (true, 0x54) => new_blank_tab(),            // Ctrl+T
         (true, 0x57) | (true, VK_F4) => close_active(), // Ctrl+W, Ctrl+F4
         (true, 0x4C) | (false, VK_F6) => focus_address(), // Ctrl+L, F6
@@ -1176,6 +1239,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ID_GO => navigate_from_address(),
             ID_NEW_TAB => new_blank_tab(),
             ID_CLOSE_TAB => close_active(),
+            ID_PRIVACY => open_dashboard(),
             _ => {}
         },
         WM_NOTIFY => {
@@ -1203,6 +1267,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             compile_rules(&built.0, built.1);
         }
         WM_RULES_READY => rules_ready(wp, lp as Ref),
+        dashboard::WM_DASH_REPORT => {
+            // SAFETY: the dashboard's worker posted this box and gave up ownership.
+            let report = unsafe { Box::from_raw(lp as *mut crisp_guard::Report) };
+            show_report(&report);
+        }
+        dashboard::WM_SET_RAM_CAP => set_ram_cap(wp as u64),
         WM_DPICHANGED => {
             // SAFETY: lParam points at the suggested window rectangle.
             let r = unsafe { *(lp as *const RECT) };
@@ -1223,6 +1293,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             layout();
         }
         WM_DESTROY => {
+            dashboard::close();
             // SAFETY: ends the message loop.
             unsafe { PostQuitMessage(0) };
         }

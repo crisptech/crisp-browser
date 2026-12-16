@@ -26,7 +26,6 @@ impl<T> Tabs<T> {
         self.items.get_mut(i)
     }
 
-    #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         self.items.iter()
     }

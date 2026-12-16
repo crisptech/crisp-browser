@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-16
+
+- Privacy dashboard: the new Privacy button (or Ctrl+Shift+D) opens a window with the safety
+  score and how each part was measured, every browser process with its memory, sandbox and
+  exploit protections, and the connections open right now with Google-owned servers flagged.
+  Gaps are shown in red. It reads Windows' own records every 2 seconds while open, sends
+  nothing anywhere, and its score matches crisp-guard run from outside (70 and 70 on the same
+  browser). Open on a blank page it costs 500 to 656 ms of CPU per minute and 0.4 MB; closed,
+  nothing (`trial\dashboard-shell.ps1`, 6 of 6 checks).
+- The RAM cap can be set in the dashboard. It takes effect at once and is saved in the
+  profile (`settings.txt`); `--ram-cap` now sets the cap for one run without changing the
+  saved one.
+
 ## 0.6.0 - 2026-12-15
 
 - Tab sleeping: the browser keeps itself under a RAM cap (1000 MB by default, `--ram-cap MB`

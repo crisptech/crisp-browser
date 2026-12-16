@@ -12,7 +12,7 @@ dashboard shows its gaps in red until they are fixed.
 **Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
-2026-12-15 (0.6.0, WebKit commit 7340174b9 with patches 0001 to 0017):
+2026-12-16 (0.7.0, WebKit commit 7340174b9 with patches 0001 to 0017):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -43,9 +43,8 @@ documented behaviour, not measured here.
 | Path | What it is |
 |---|---|
 | `crates/crisp-guard` | The privacy and safety monitor behind the dashboard. Built. |
-| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, and the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`). v0 works; see below. |
+| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) and the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`). v0 works; see below. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
-| `crates/crisp-dashboard` | The dashboard panel inside the browser (planned). |
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. Network blocking works in crisp-shell; element hiding and scriptlets are not wired in yet. |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
 
@@ -153,8 +152,9 @@ Without them the status bar says "Ad blocking off" and pages load unfiltered.
   blocking. Repeat it for more lists. Default: every `*.txt` file in the `filters\` folder next
   to `crisp.exe`.
 - `--no-block`: turn ad and tracker blocking off.
-- `--ram-cap MB`: memory for the whole browser, all its processes together (default 1000).
-  `--ram-cap 0` keeps every tab awake.
+- `--ram-cap MB`: memory for the whole browser, all its processes together, for this run
+  (default: the cap set in the privacy dashboard, or 1000). `--ram-cap 0` keeps every tab
+  awake. It does not change the saved setting.
 - `--compositing`: turn GPU compositing on. It is off by default because it shows a black page
   in the current WebKit build.
 - WebKit2.dll is found through the `CRISP_WEBKIT_BIN` folder, next to `crisp.exe`, or in this
@@ -184,9 +184,29 @@ timer) starts over. Never put to sleep: the shown tab, tabs left less than 10 se
 to load, and a pop-up together with the tab that opened it while both are open (sign-in
 pop-ups need both). The status bar shows "N tabs asleep".
 
+Privacy dashboard (the Privacy button or Ctrl+Shift+D): a separate classic window with what
+crisp-guard measures about this browser right now, read every 2 seconds on a worker thread
+while the window is open and not at all while it is closed.
+
+- The safety score, with each part, its points and what was measured. A part that cannot be
+  measured while browsing (traffic the browser makes by itself, which needs 5 minutes with no
+  page open) is marked "Not measured" and left out of the score instead of guessed.
+- Every browser process: what it does (browser window, pages, network, graphics), its memory,
+  whether it is sandboxed and which exploit protections Windows reports for it.
+- The connections open right now, per server and port, with names from this computer's DNS
+  cache when it has them, and Google-owned servers flagged.
+- Gaps are shown in red: score parts below full points, child processes that are not
+  sandboxed, connections to Google-owned servers.
+- The RAM cap: type a size in MB (0 keeps every tab awake) and press Apply or Enter. It takes
+  effect at once and is saved in the profile (`settings.txt`), so the next start uses it.
+
+The dashboard reads Windows' own records (process tokens, memory counters, the TCP table, the
+DNS cache). It sends nothing anywhere and reads no page content. Enter applies the cap and Esc
+closes the window.
+
 Keys: Ctrl+T new tab, Ctrl+W or Ctrl+F4 close tab, Ctrl+Tab and Ctrl+Shift+Tab switch tabs,
 Ctrl+L, Alt+D or F6 address bar, Enter go, Esc undo typing, F5 or Ctrl+R reload,
-Alt+Left and Alt+Right back and forward.
+Alt+Left and Alt+Right back and forward, Ctrl+Shift+D privacy dashboard.
 
 Video and sound: files Windows' Media Foundation can read (MP4 with H.264 and AAC, for
 example) play inside the page sandbox, decoded on the graphics card when it can. Not yet for
@@ -194,8 +214,8 @@ video: YouTube and other sites that stream through Media Source Extensions, play
 other than 1x with sound (they play silently), and full screen.
 
 Not yet: page text prompts (answered as Cancel), downloads, file pickers, right-click menu, find in page, zoom,
-element hiding and scriptlets (only network blocking is wired in), a RAM cap setting in the
-window (only `--ram-cap` for now) and the dashboard.
+element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
+started from the dashboard (run `crisp-guard idle` for now).
 
 Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\ram-shell.ps1`,
 `trial\sleep-shell.ps1`):
@@ -211,6 +231,15 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
   brings back the page with both history entries and the scroll position in 59 to 295 ms
   (median 122 ms) on a local page. With the sound rule taken out, the sound check fails, so it
   does test the rule. Before WebKit patch 0017 the scroll position was lost in 4 of 21 runs.
+- Privacy dashboard (`trial\dashboard-shell.ps1`, 6 of 6 checks): the Privacy button opens it;
+  its score and process count match crisp-guard run from outside on the same browser (70 and
+  70, 4 and 4 processes); a cap of 500 MB set there shows at once and is saved; Esc closes it
+  and the button opens it again; after a restart the saved cap is used, and `--ram-cap 700`
+  wins for that run without changing the saved one. A reading takes 10 to 31 ms on its own
+  thread. With the dashboard open on a blank page, crisp.exe uses 500 to 656 ms of CPU per
+  minute (62 ms with it never opened) and 0.4 MB more memory (5.9 MB instead of 5.5 MB). Start
+  time and memory with it closed are unchanged (window on screen 60 ms vs 56 ms, crisp.exe
+  5.5 MB vs 5.4 MB, median of 5 starts each); crisp.exe grew from 357 KB to 464 KB.
 - The memory check runs only when some tab could sleep: an idle browser with one tab used
   31 ms of CPU per minute with the cap on (78 to 125 ms with it off; the difference is noise),
   against 266 ms per minute before that rule.
@@ -293,6 +322,10 @@ Security checks (the results feed the "Security status" table above):
   20 seconds).
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
+- `trial\dashboard-shell.ps1`: opens the privacy dashboard on a page, compares it with
+  crisp-guard, sets and saves the RAM cap, restarts twice and measures the CPU cost of the
+  readings (about 2 minutes). Writes `trial\results\dashboard-shell.json` and a screenshot of
+  the dashboard window only.
 - `trial\sleep-shell.ps1`: tab sleeping with `--ram-cap 1`, so every background tab is over the
   cap: a scrolled page with two history entries must sleep, a tab playing an inaudible tone
   must stay awake, and the sleeping tab must come back with its history and scroll position
@@ -393,7 +426,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
 
 1. **Foundation** (done): crisp-guard monitor (done), engine trial (done), WebKit built
    from source with Cairo instead of Google's Skia (done).
-2. **First testable build** (in progress; the window with tabs and address bar works): a window with tabs and an address bar in the Win95-inspired look,
+2. **First testable build** (in progress; the window with tabs and address bar and the privacy dashboard work): a window with tabs and an address bar in the Win95-inspired look,
    the privacy dashboard panel, and a zip you can unpack and run. Pass marks: loads the trial
    site list at least as well as the trial's WebKit, 0 self-initiated connections, 0 Google
    contact.

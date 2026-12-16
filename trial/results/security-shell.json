@@ -1,7 +1,7 @@
 {
-  "tool": "crisp-guard 0.5.1",
-  "unixTime": 1797391324,
-  "rootPid": 35340,
+  "tool": "crisp-guard 0.6.0",
+  "unixTime": 1797409916,
+  "rootPid": 61212,
   "rootName": "crisp.exe",
   "score": 70,
   "categories": [
@@ -43,20 +43,20 @@
       "points": 15,
       "max": 15,
       "measured": true,
-      "detail": "Using 38 MB of a 1000 MB cap."
+      "detail": "Using 39 MB of a 1000 MB cap."
     }
   ],
   "ramCapMB": 1000,
-  "totalPrivateWorkingSetMB": 41.37,
+  "totalPrivateWorkingSetMB": 42.13,
   "processes": [
     {
-      "pid": 35340,
-      "ppid": 65264,
+      "pid": 61212,
+      "ppid": 61908,
       "name": "crisp.exe",
       "ignored": false,
-      "privateWorkingSetMB": 9.91,
-      "workingSetMB": 39.57,
-      "privateCommitMB": 257.92,
+      "privateWorkingSetMB": 10.17,
+      "workingSetMB": 40.12,
+      "privateCommitMB": 255.12,
       "integrity": "Medium",
       "integrityRid": 8192,
       "appContainer": false,
@@ -68,16 +68,16 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 93
+      "cpuMs": 125
     },
     {
-      "pid": 64400,
-      "ppid": 35340,
+      "pid": 25252,
+      "ppid": 61212,
       "name": "WebKitGPUProcess.exe",
       "ignored": false,
-      "privateWorkingSetMB": 5.21,
-      "workingSetMB": 24.7,
-      "privateCommitMB": 263,
+      "privateWorkingSetMB": 5.68,
+      "workingSetMB": 25.14,
+      "privateCommitMB": 263.46,
       "integrity": "Medium",
       "integrityRid": 8192,
       "appContainer": false,
@@ -89,16 +89,16 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 93
+      "cpuMs": 62
     },
     {
-      "pid": 10300,
-      "ppid": 35340,
+      "pid": 60784,
+      "ppid": 61212,
       "name": "WebKitWebProcess.exe",
       "ignored": false,
-      "privateWorkingSetMB": 16.76,
-      "workingSetMB": 55.44,
-      "privateCommitMB": 277.41,
+      "privateWorkingSetMB": 16.77,
+      "workingSetMB": 53.67,
+      "privateCommitMB": 279.96,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": true,
@@ -110,16 +110,16 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 109
+      "cpuMs": 78
     },
     {
-      "pid": 42872,
-      "ppid": 35340,
+      "pid": 60920,
+      "ppid": 61212,
       "name": "WebKitNetworkProcess.exe",
       "ignored": false,
-      "privateWorkingSetMB": 6.04,
-      "workingSetMB": 31.07,
-      "privateCommitMB": 263.03,
+      "privateWorkingSetMB": 6.07,
+      "workingSetMB": 31.09,
+      "privateCommitMB": 263.06,
       "integrity": "Medium",
       "integrityRid": 8192,
       "appContainer": false,
@@ -134,12 +134,12 @@
       "cpuMs": 62
     },
     {
-      "pid": 59544,
-      "ppid": 64400,
+      "pid": 26532,
+      "ppid": 25252,
       "name": "conhost.exe",
       "ignored": true,
       "privateWorkingSetMB": 1.15,
-      "workingSetMB": 10.79,
+      "workingSetMB": 10.8,
       "privateCommitMB": 1.77,
       "integrity": "Medium",
       "integrityRid": 8192,
@@ -152,16 +152,16 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 31
+      "cpuMs": 0
     },
     {
-      "pid": 57900,
-      "ppid": 10300,
+      "pid": 46144,
+      "ppid": 60784,
       "name": "conhost.exe",
       "ignored": true,
-      "privateWorkingSetMB": 1.16,
-      "workingSetMB": 10.97,
-      "privateCommitMB": 1.76,
+      "privateWorkingSetMB": 1.14,
+      "workingSetMB": 10.93,
+      "privateCommitMB": 1.77,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": true,
@@ -173,11 +173,11 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 46
+      "cpuMs": 31
     },
     {
-      "pid": 30212,
-      "ppid": 42872,
+      "pid": 62204,
+      "ppid": 60920,
       "name": "conhost.exe",
       "ignored": true,
       "privateWorkingSetMB": 1.14,
@@ -194,11 +194,11 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 15
+      "cpuMs": 46
     }
   ],
   "connections": [],
   "udpPorts": [],
   "idle": null,
-  "inspectMs": 12
+  "inspectMs": 13
 }

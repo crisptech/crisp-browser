@@ -83,6 +83,59 @@ pub struct TCITEMW {
     pub lParam: LPARAM,
 }
 
+#[repr(C)]
+pub struct LVCOLUMNW {
+    pub mask: u32,
+    pub fmt: i32,
+    pub cx: i32,
+    pub pszText: *const u16,
+    pub cchTextMax: i32,
+    pub iSubItem: i32,
+    pub iImage: i32,
+    pub iOrder: i32,
+    pub cxMin: i32,
+    pub cxDefault: i32,
+    pub cxIdeal: i32,
+}
+
+#[repr(C)]
+pub struct LVITEMW {
+    pub mask: u32,
+    pub iItem: i32,
+    pub iSubItem: i32,
+    pub state: u32,
+    pub stateMask: u32,
+    pub pszText: *const u16,
+    pub cchTextMax: i32,
+    pub iImage: i32,
+    pub lParam: LPARAM,
+    pub iIndent: i32,
+    pub iGroupId: i32,
+    pub cColumns: u32,
+    pub puColumns: *mut u32,
+    pub piColFmt: *mut i32,
+    pub iGroup: i32,
+}
+
+#[repr(C)]
+pub struct NMCUSTOMDRAW {
+    pub hdr: NMHDR,
+    pub dwDrawStage: u32,
+    pub hdc: *mut c_void,
+    pub rc: RECT,
+    pub dwItemSpec: usize,
+    pub uItemState: u32,
+    pub lItemlParam: LPARAM,
+}
+
+/// The start of NMLVCUSTOMDRAW (the fields after the colours are not used).
+#[repr(C)]
+pub struct NMLVCUSTOMDRAW {
+    pub nmcd: NMCUSTOMDRAW,
+    pub clrText: u32,
+    pub clrTextBk: u32,
+}
+
 // Window styles and messages.
 pub const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 pub const WS_CHILD: u32 = 0x4000_0000;
@@ -92,12 +145,15 @@ pub const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
 pub const WS_TABSTOP: u32 = 0x0001_0000;
 pub const WS_EX_CLIENTEDGE: u32 = 0x0000_0200;
 pub const ES_AUTOHSCROLL: u32 = 0x0080;
+pub const ES_NUMBER: u32 = 0x2000;
+pub const SS_LEFT: u32 = 0;
 pub const BS_PUSHBUTTON: u32 = 0;
 pub const SBARS_SIZEGRIP: u32 = 0x0100;
 pub const TCS_FOCUSNEVER: u32 = 0x8000;
 pub const CW_USEDEFAULT: i32 = i32::MIN;
 pub const SW_SHOW: i32 = 5;
 pub const SW_HIDE: i32 = 0;
+pub const SW_RESTORE: i32 = 9;
 pub const IDC_ARROW: usize = 32512;
 pub const COLOR_BTNFACE: i32 = 15;
 
@@ -116,6 +172,33 @@ pub const WM_DPICHANGED: u32 = 0x02E0;
 pub const WM_APP: u32 = 0x8000;
 pub const EM_SETSEL: u32 = 0x00B1;
 pub const BN_CLICKED: u16 = 0;
+pub const IDCANCEL: i32 = 2;
+
+pub const LVM_FIRST: u32 = 0x1000;
+pub const LVM_DELETEITEM: u32 = LVM_FIRST + 8;
+pub const LVM_SETEXTENDEDLISTVIEWSTYLE: u32 = LVM_FIRST + 54;
+pub const LVM_INSERTITEMW: u32 = LVM_FIRST + 77;
+pub const LVM_INSERTCOLUMNW: u32 = LVM_FIRST + 97;
+pub const LVM_SETITEMTEXTW: u32 = LVM_FIRST + 116;
+pub const LVS_REPORT: u32 = 0x0001;
+pub const LVS_SINGLESEL: u32 = 0x0004;
+pub const LVS_SHOWSELALWAYS: u32 = 0x0008;
+pub const LVS_NOSORTHEADER: u32 = 0x8000;
+pub const LVS_EX_FULLROWSELECT: u32 = 0x0020;
+pub const LVS_EX_LABELTIP: u32 = 0x4000;
+pub const LVCF_FMT: u32 = 0x1;
+pub const LVCF_WIDTH: u32 = 0x2;
+pub const LVCF_TEXT: u32 = 0x4;
+pub const LVCF_SUBITEM: u32 = 0x8;
+pub const LVCFMT_LEFT: i32 = 0;
+pub const LVCFMT_RIGHT: i32 = 1;
+pub const LVIF_TEXT: u32 = 0x1;
+pub const NM_CUSTOMDRAW: i32 = -12;
+pub const CDDS_PREPAINT: u32 = 0x1;
+pub const CDDS_ITEMPREPAINT: u32 = 0x1_0001;
+pub const CDRF_DODEFAULT: LRESULT = 0;
+pub const CDRF_NEWFONT: LRESULT = 0x2;
+pub const CDRF_NOTIFYITEMDRAW: LRESULT = 0x20;
 
 pub const TCM_FIRST: u32 = 0x1300;
 pub const TCM_DELETEITEM: u32 = TCM_FIRST + 8;
@@ -128,6 +211,7 @@ pub const TCIF_TEXT: u32 = 0x0001;
 pub const TCN_SELCHANGE: i32 = -551;
 pub const SB_SETTEXTW: u32 = 0x0400 + 11;
 pub const SB_SETPARTS: u32 = 0x0400 + 4;
+pub const ICC_LISTVIEW_CLASSES: u32 = 0x0001;
 pub const ICC_BAR_CLASSES: u32 = 0x0004;
 pub const ICC_TAB_CLASSES: u32 = 0x0008;
 
@@ -197,6 +281,10 @@ unsafe extern "system" {
     pub fn GetKeyState(key: i32) -> i16;
     pub fn DestroyWindow(h: HWND) -> i32;
     pub fn SetTimer(h: HWND, id: usize, ms: u32, f: *const c_void) -> usize;
+    pub fn KillTimer(h: HWND, id: usize) -> i32;
+    pub fn IsDialogMessageW(h: HWND, msg: *const MSG) -> i32;
+    pub fn SetForegroundWindow(h: HWND) -> i32;
+    pub fn InvalidateRect(h: HWND, r: *const RECT, erase: i32) -> i32;
 }
 
 pub const SWP_NOZORDER: u32 = 0x0004;
@@ -268,4 +356,11 @@ pub fn message_box(owner: HWND, text: &str, caption: &str, kind: u32) -> i32 {
     let (t, c) = (wide(text), wide(caption));
     // SAFETY: both strings are NUL-terminated UTF-16.
     unsafe { MessageBoxW(owner, t.as_ptr(), c.as_ptr(), kind) }
+}
+
+/// The classic UI font (Microsoft Sans Serif) at a pixel height, already scaled for DPI.
+pub fn ui_font(px: f64, weight: i32) -> HFONT {
+    let face = wide("Microsoft Sans Serif");
+    // SAFETY: plain GDI font creation with a NUL-terminated face name.
+    unsafe { CreateFontW(-(px.round() as i32), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr()) }
 }

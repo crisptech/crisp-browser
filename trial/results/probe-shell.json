@@ -1,6 +1,6 @@
 {
-  "tool": "crisp-guard 0.5.1",
-  "pid": 37076,
+  "tool": "crisp-guard 0.6.0",
+  "pid": 27984,
   "name": "WebKitWebProcess.exe",
   "integrity": "Low",
   "appContainer": true,
