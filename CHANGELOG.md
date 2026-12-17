@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-17
+
+- YouTube plays. Crisp now has Media Source Extensions, the way YouTube and many other sites
+  stream video: the page hands the browser pieces of MP4 (H.264 video, AAC sound), which Crisp
+  decodes inside the page sandbox, with the sound played by the browser process as for other
+  video. Both YouTube pages on the trial's site list play (picture checked); before, they said
+  "Your browser can't play this video". A 60 s run of a YouTube video played 60.7 s of video in
+  60.6 s at 854x480, 30 frames per second, 0 frames dropped. A local test streams red and blue
+  test clips in 4 KB pieces and checks the frames at 1 s and 3 s and after seeking back from the
+  end, and its 440 Hz tone reaches the speakers' meter at volume 0.001. WebKit patch 0022.
+- Blurred backgrounds under a playing video no longer use several processor cores. YouTube puts
+  its player on a blurred copy of the thumbnail, and without GPU compositing Crisp blurred it
+  again for every video frame: 216.4 s of CPU per minute of playback (198.2 s in the GPU
+  process). Crisp now keeps the blurred result until something in the blurred element changes:
+  20.8 s per minute (GPU process 4.2 s), with the same frames played. A local test page with
+  the same layout: 88.5 s per minute in 0.9.2, 11.1 s now, and blurred elements still show
+  their new colour right after it changes. WebKit patch 0023.
+- Pages that ask which formats Crisp decodes smoothly (`navigator.mediaCapabilities`) get an
+  answer: Crisp said "not supported" for every format, now it answers as `canPlayType` does.
+- Measured on the trial's site list: 28 of 29 sites work in Crisp (26 in 0.9.2; Brave 29 of 29).
+  Still failing: eBay on most visits.
+
 ## 0.9.2 - 2026-12-16
 
 - Sites that use a variable web font now draw text at the right weight. MDN's text font

@@ -5,8 +5,12 @@
 # after it ends and seeks back to 1 s, to prove that decoded frames reach the page. A fourth clip,
 # media/colors.webm (the same colours, VP9 video and Opus sound), is checked the same way, and the page
 # reports what canPlayType says for codecs Windows has (VP9 + Opus), for one it has no decoder for
-# (H.266/VVC in MP4), and for a type without codecs, plus how long the first answer took; and the window is captured (PrintWindow, this window only) to
-# results/video-shell.png. Throwaway profile. About 20 s.
+# (H.266/VVC in MP4), and for a type without codecs, plus how long the first answer took. A fifth
+# video plays the same colours through Media Source Extensions, as YouTube does: fragmented MP4
+# (media/colors-v.mp4, H.264 with B-frames, and media/colors-a.mp4, AAC) fetched and appended in
+# 4 KB pieces to two SourceBuffers, then started with play(); it is checked the same way, and the page reports what
+# MediaSource.isTypeSupported says for H.264, AAC and H.266. The window is captured (PrintWindow,
+# this window only) to results/video-shell.png. Throwaway profile. About 20 s.
 param([int]$PlaySeconds = 8)
 
 $ErrorActionPreference = 'Stop'
@@ -16,7 +20,7 @@ $exe = Join-Path $repo 'target\release\crisp.exe'
 $profile = Join-Path $root "profiles\video-$(Get-Date -Format yyyyMMddHHmmss)"
 $site = Join-Path $profile 'site'
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp", $site | Out-Null
-Copy-Item (Join-Path $root 'media\colors.mp4'), (Join-Path $root 'media\colors.webm') $site
+Copy-Item (Join-Path $root 'media\colors.mp4'), (Join-Path $root 'media\colors.webm'), (Join-Path $root 'media\colors-v.mp4'), (Join-Path $root 'media\colors-a.mp4') $site
 Set-Content -Encoding ascii "$site\index.html" @"
 <!doctype html>
 <html><head><title>Video test</title><script>
@@ -31,7 +35,32 @@ const firstAnswerMs = (performance.now() - t0).toFixed(1);
 <video id="b" src="https://www.w3schools.com/html/mov_bbb.mp4" muted autoplay width="320"></video>
 <video id="c" src="colors.mp4" muted autoplay width="320"></video>
 <video id="d" src="colors.webm" muted autoplay width="320"></video>
+<video id="e" muted width="320"></video>
 <script>
+// Media Source: the page fetches the segments and appends them itself, in small pieces.
+const mseTypes = ['video/mp4; codecs="avc1.4D400D"', 'audio/mp4; codecs="mp4a.40.2"', 'video/mp4; codecs="vvc1.1.L51.CQA.O1+3"'];
+let mse = typeof MediaSource === 'undefined' ? 'none' : mseTypes.map(t => MediaSource.isTypeSupported(t) ? 'yes' : 'no').join(',');
+if (typeof MediaSource !== 'undefined') {
+  const source = new MediaSource();
+  e.src = URL.createObjectURL(source);
+  source.addEventListener('sourceopen', async () => {
+    const feed = async (type, url) => {
+      const buffer = source.addSourceBuffer(type);
+      const data = new Uint8Array(await (await fetch(url)).arrayBuffer());
+      for (let i = 0; i < data.length; i += 4096) {
+        buffer.appendBuffer(data.subarray(i, i + 4096));
+        await new Promise((resolve, reject) => { buffer.addEventListener('updateend', resolve, { once: true }); buffer.addEventListener('error', reject, { once: true }); });
+      }
+    };
+    try {
+      await Promise.all([feed(mseTypes[0], 'colors-v.mp4'), feed(mseTypes[1], 'colors-a.mp4')]);
+      source.endOfStream();
+      // Started from script, as YouTube does: with autoplay, the readyState climb after the seek
+      // back from the end would start it again (the autoplay flag stays set after 'ended').
+      e.play();
+    } catch (error) { mse += ',append-failed'; }
+  }, { once: true });
+}
 const state = v => v.error ? 'error' + v.error.code : v.currentTime.toFixed(1);
 // The colour of the frame on screen: R(ed), B(lue), K (black or nothing drawn) or ?.
 const colour = v => {
@@ -40,7 +69,7 @@ const colour = v => {
   const [r, gr, b] = g.getImageData(16, 12, 1, 1).data;
   return r > 150 && gr < 90 && b < 90 ? 'R' : b > 150 && r < 90 && gr < 90 ? 'B' : r + gr + b < 60 ? 'K' : '?';
 };
-const colours = { c: '', d: '' };
+const colours = { c: '', d: '', e: '' };
 const watch = v => {
   const sample = t => { if (v.currentTime >= t) colours[v.id] += colour(v); else setTimeout(() => sample(t), 50); };
   let started = false;
@@ -48,9 +77,9 @@ const watch = v => {
   // At the end: seek back into the red part and check the frame shown while paused.
   v.addEventListener('ended', () => { v.addEventListener('seeked', () => colours[v.id] += colour(v), { once: true }); v.currentTime = 1; });
 };
-watch(c); watch(d);
+watch(c); watch(d); watch(e);
 setTimeout(() => document.title = 'played ' + state(a) + ' ' + state(b) + ' ' + state(c) + ' ' + (colours.c || '-') + ' ' + state(d) + ' ' + (colours.d || '-')
-  + ' ' + answers.join(' ') + ' ' + firstAnswerMs, $($PlaySeconds * 1000));
+  + ' ' + answers.join(' ') + ' ' + firstAnswerMs + ' ' + state(e) + ' ' + (colours.e || '-') + ' ' + mse, $($PlaySeconds * 1000));
 </script></body></html>
 "@
 $spsi = New-Object System.Diagnostics.ProcessStartInfo 'node', "`"$(Join-Path $root 'serve.js')`" `"$site`""
@@ -101,4 +130,5 @@ $playing = @($times | Where-Object { $_ -match '^[0-9.]+$' -and [double]$_ -ge 1
 "local clip: position $($fields[3]), frames drawn: $($fields[4]) (expected RBR: red at 1 s, blue at 3 s, red after seeking back to 1 s at the end)"
 "local WebM (VP9 + Opus): position $($fields[5]), frames drawn: $($fields[6]) (expected RBR)"
 "canPlayType: WebM VP9 + Opus '$($fields[7])', MP4 H.266 '$($fields[8])', WebM without codecs '$($fields[9])' (3 answers in $($fields[10]) ms)"
+"Media Source (H.264 + AAC, appended in 4 KB pieces): position $($fields[11]), frames drawn: $($fields[12]) (expected RBR); isTypeSupported H.264,AAC,H.266: $($fields[13]) (expected yes,yes,no)"
 "screenshot: results\video-shell.png"

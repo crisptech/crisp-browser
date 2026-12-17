@@ -10,22 +10,22 @@
                    "saved_cap_used_and_override_not_saved":  true
                },
     "facts":  {
-                  "score":  "56 / 100",
-                  "guardScore":  56,
-                  "memoryLine":  "Using 272 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "score":  "70 / 100",
+                  "guardScore":  70,
+                  "memoryLine":  "Using 157 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
                   "rows":  {
                                "parts":  5,
-                               "processes":  13,
-                               "connections":  7
+                               "processes":  4,
+                               "connections":  2
                            },
-                  "guardProcesses":  13,
-                  "afterApply":  "Using 272 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "guardProcesses":  4,
+                  "afterApply":  "Using 156 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
                   "settingsFile":  "# Crisp settings. Changed from the privacy dashboard. ram-cap-mb=500",
                   "blankPageCpuMsPerMinute":  {
-                                                  "dashboardNeverOpened":  437,
-                                                  "dashboardOpen":  531
+                                                  "dashboardNeverOpened":  62,
+                                                  "dashboardOpen":  500
                                               },
-                  "afterRestart":  "Using 10 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
-                  "withOverride":  "Using 127 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
+                  "afterRestart":  "Using 11 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "withOverride":  "Using 131 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
               }
 }

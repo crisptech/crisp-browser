@@ -1,0 +1,3576 @@
+diff --git a/Source/WebCore/Modules/mediasource/MediaSource.cpp b/Source/WebCore/Modules/mediasource/MediaSource.cpp
+index c75620920..1a5399f70 100644
+--- a/Source/WebCore/Modules/mediasource/MediaSource.cpp
++++ b/Source/WebCore/Modules/mediasource/MediaSource.cpp
+@@ -806,7 +806,7 @@ void MediaSource::removeSourceBufferWithOptionalDestruction(SourceBuffer& buffer
+             bool removedEnabledAudioTrack = false;
+ 
+             // 5.3 For each AudioTrack object in the SourceBuffer audioTracks list, run the following steps:
+-            for (ssize_t index = audioTracks->length() - 1; index >= 0; index--) {
++            for (unsigned index = audioTracks->length(); index-- > 0;) {
+                 Ref track = audioTracks->item(index);
+ 
+                 if (withDestruction) {
+@@ -861,7 +861,7 @@ void MediaSource::removeSourceBufferWithOptionalDestruction(SourceBuffer& buffer
+             bool removedSelectedVideoTrack = false;
+ 
+             // 7.3 For each VideoTrack object in the SourceBuffer videoTracks list, run the following steps:
+-            for (ssize_t index = videoTracks->length() - 1; index >= 0; index--) {
++            for (unsigned index = videoTracks->length(); index-- > 0;) {
+                 Ref track = videoTracks->item(index);
+ 
+                 if (withDestruction) {
+@@ -916,7 +916,7 @@ void MediaSource::removeSourceBufferWithOptionalDestruction(SourceBuffer& buffer
+             bool removedEnabledTextTrack = false;
+ 
+             // 9.3 For each TextTrack object in the SourceBuffer textTracks list, run the following steps:
+-            for (ssize_t index = textTracks->length() - 1; index >= 0; index--) {
++            for (unsigned index = textTracks->length(); index-- > 0;) {
+                 Ref track = *textTracks->item(index);
+ 
+                 if (withDestruction) {
+diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
+index 1157bbf1f..3e5ed9caf 100644
+--- a/Source/WebCore/PlatformWin.cmake
++++ b/Source/WebCore/PlatformWin.cmake
+@@ -78,6 +78,7 @@ list(APPEND WebCore_SOURCES
+     platform/graphics/win/DisplayRefreshMonitorWin.cpp
+     platform/graphics/win/FloatPointWin.cpp
+     platform/graphics/win/FloatRectWin.cpp
++    platform/graphics/win/FragmentedMP4Parser.cpp
+     platform/graphics/win/FullScreenController.cpp
+     platform/graphics/win/FullScreenWindow.cpp
+     platform/graphics/win/GraphicsContextWin.cpp
+@@ -87,10 +88,14 @@ list(APPEND WebCore_SOURCES
+     platform/graphics/win/IntSizeWin.cpp
+     platform/graphics/win/MediaFoundationAudioOutput.cpp
+     platform/graphics/win/MediaFoundationLoaderByteStream.cpp
++    platform/graphics/win/MediaFoundationMSEDecoder.cpp
+     platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
++    platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp
+     platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
++    platform/graphics/win/MediaSourcePrivateMediaFoundation.cpp
+     platform/graphics/win/NativeImageWin.cpp
+     platform/graphics/win/PlatformDisplayWin.cpp
++    platform/graphics/win/SourceBufferPrivateMediaFoundation.cpp
+     platform/graphics/win/SystemFontDatabaseWin.cpp
+     platform/graphics/win/TransformationMatrixWin.cpp
+ 
+diff --git a/Source/WebCore/platform/graphics/MediaPlayer.cpp b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+index d0636a80e..1df6922e3 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayer.cpp
++++ b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+@@ -84,6 +84,9 @@
+ 
+ #if USE(MEDIA_FOUNDATION)
+ #include "MediaPlayerPrivateMediaFoundation.h"
++#if ENABLE(MEDIA_SOURCE) && USE(CAIRO)
++#include "MediaPlayerPrivateMediaFoundationMSE.h"
++#endif
+ #endif
+ 
+ #if PLATFORM(COCOA)
+@@ -352,6 +355,9 @@ static void buildMediaEnginesVector() WTF_REQUIRES_LOCK(mediaEngineVectorLock)
+ 
+ #if USE(MEDIA_FOUNDATION)
+     MediaPlayerPrivateMediaFoundation::registerMediaEngine(addMediaEngine);
++#if ENABLE(MEDIA_SOURCE) && USE(CAIRO)
++    MediaPlayerPrivateMediaFoundationMSE::registerMediaEngine(addMediaEngine);
++#endif
+ #endif
+ 
+ #if USE(EXTERNAL_HOLEPUNCH)
+diff --git a/Source/WebCore/platform/graphics/MediaPlayer.h b/Source/WebCore/platform/graphics/MediaPlayer.h
+index eb105aa8d..3de23b63b 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayer.h
++++ b/Source/WebCore/platform/graphics/MediaPlayer.h
+@@ -169,6 +169,7 @@ enum class MediaPlayerType {
+     Mock,
+     MockMSE,
+     MediaFoundation,
++    MediaFoundationMSE,
+     AVFObjC,
+     AVFObjCMSE,
+     AVFObjCMediaStream,
+diff --git a/Source/WebCore/platform/graphics/MediaPlayerEnums.h b/Source/WebCore/platform/graphics/MediaPlayerEnums.h
+index dc73d2c30..0b5f6bce4 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayerEnums.h
++++ b/Source/WebCore/platform/graphics/MediaPlayerEnums.h
+@@ -92,6 +92,7 @@ enum class MediaPlayerMediaEngineIdentifier : uint8_t {
+     GStreamerMSE,
+     HolePunch,
+     MediaFoundation,
++    MediaFoundationMSE,
+     MockMSE,
+     CocoaWebM,
+     WirelessPlayback,
+@@ -192,6 +193,7 @@ enum class MediaPlatformType {
+     Mock,
+     AVFObjC,
+     GStreamer,
++    MediaFoundation,
+     Remote
+ };
+ 
+diff --git a/Source/WebCore/platform/graphics/MediaSourcePrivate.h b/Source/WebCore/platform/graphics/MediaSourcePrivate.h
+index 46d216769..1ffd9320b 100644
+--- a/Source/WebCore/platform/graphics/MediaSourcePrivate.h
++++ b/Source/WebCore/platform/graphics/MediaSourcePrivate.h
+@@ -108,7 +108,7 @@ public:
+     // MediaSource readyState is "ended". Used by both MediaSource (main) on
+     // readyState/dirty triggers and MediaSourcePrivate (dispatcher) when track
+     // ranges change so a single algorithm produces the value.
+-    WEBCORE_EXPORT static PlatformTimeRanges computeBufferedRanges(const Vector<PlatformTimeRanges>& activeRanges, bool ended);
++    static PlatformTimeRanges computeBufferedRanges(const Vector<PlatformTimeRanges>& activeRanges, bool ended);
+ 
+     NODELETE MediaPlayer::ReadyState mediaPlayerReadyState() const;
+     void setMediaPlayerReadyState(MediaPlayer::ReadyState);
+diff --git a/Source/WebCore/platform/graphics/win/FragmentedMP4Parser.cpp b/Source/WebCore/platform/graphics/win/FragmentedMP4Parser.cpp
+new file mode 100644
+index 000000000..4136a6741
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/FragmentedMP4Parser.cpp
+@@ -0,0 +1,567 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "FragmentedMP4Parser.h"
++
++#include <algorithm>
++#include <optional>
++
++namespace WebCore::FragmentedMP4 {
++
++static uint32_t fourCC(const char (&name)[5])
++{
++    return (uint32_t(uint8_t(name[0])) << 24) | (uint32_t(uint8_t(name[1])) << 16) | (uint32_t(uint8_t(name[2])) << 8) | uint8_t(name[3]);
++}
++
++static std::string fourCCString(uint32_t type)
++{
++    std::string result;
++    for (int shift = 24; shift >= 0; shift -= 8)
++        result.push_back(static_cast<char>((type >> shift) & 0xFF));
++    return result;
++}
++
++// Big-endian reads that fail (instead of reading past the end) on short input.
++class Reader {
++public:
++    explicit Reader(std::span<const uint8_t> data)
++        : m_data(data)
++    {
++    }
++
++    bool ok() const { return m_ok; }
++    size_t remaining() const { return m_ok ? m_data.size() - m_position : 0; }
++    size_t position() const { return m_position; }
++
++    uint64_t read(size_t bytes)
++    {
++        if (!m_ok || remaining() < bytes) {
++            m_ok = false;
++            return 0;
++        }
++        uint64_t value = 0;
++        for (size_t i = 0; i < bytes; ++i)
++            value = (value << 8) | m_data[m_position + i];
++        m_position += bytes;
++        return value;
++    }
++    uint8_t u8() { return static_cast<uint8_t>(read(1)); }
++    uint16_t u16() { return static_cast<uint16_t>(read(2)); }
++    uint32_t u32() { return static_cast<uint32_t>(read(4)); }
++    uint64_t u64() { return read(8); }
++
++    void skip(size_t bytes)
++    {
++        if (!m_ok || remaining() < bytes) {
++            m_ok = false;
++            return;
++        }
++        m_position += bytes;
++    }
++
++    std::span<const uint8_t> bytes(size_t count)
++    {
++        if (!m_ok || remaining() < count) {
++            m_ok = false;
++            return { };
++        }
++        auto result = m_data.subspan(m_position, count);
++        m_position += count;
++        return result;
++    }
++
++    std::span<const uint8_t> rest() { return bytes(remaining()); }
++
++private:
++    std::span<const uint8_t> m_data;
++    size_t m_position { 0 };
++    bool m_ok { true };
++};
++
++struct BoxHeader {
++    uint32_t type { 0 };
++    uint64_t size { 0 }; // Header included.
++    size_t headerSize { 0 };
++};
++
++// The header of the box at the start of `data`, if enough of it is there.
++static std::optional<BoxHeader> readBoxHeader(std::span<const uint8_t> data)
++{
++    Reader reader(data);
++    BoxHeader header;
++    header.size = reader.u32();
++    header.type = reader.u32();
++    header.headerSize = 8;
++    if (header.size == 1) {
++        header.size = reader.u64();
++        header.headerSize = 16;
++    }
++    if (!reader.ok())
++        return std::nullopt;
++    return header;
++}
++
++// Calls `function(type, payload)` for each child box; false on a malformed one.
++template<typename Function>
++static bool forEachBox(std::span<const uint8_t> data, Function&& function)
++{
++    while (!data.empty()) {
++        auto header = readBoxHeader(data);
++        if (!header || header->size < header->headerSize || header->size > data.size())
++            return false;
++        auto payload = data.subspan(header->headerSize, static_cast<size_t>(header->size) - header->headerSize);
++        if (!function(header->type, payload))
++            return false;
++        data = data.subspan(static_cast<size_t>(header->size));
++    }
++    return true;
++}
++
++static std::span<const uint8_t> findBox(std::span<const uint8_t> data, uint32_t wanted)
++{
++    std::span<const uint8_t> found;
++    bool seen = false;
++    forEachBox(data, [&](uint32_t type, std::span<const uint8_t> payload) {
++        if (type == wanted && !seen) {
++            found = payload;
++            seen = true;
++        }
++        return true;
++    });
++    return found;
++}
++
++static std::string hex(unsigned value, int digits)
++{
++    std::string result(digits, '0');
++    for (int i = digits - 1; i >= 0 && value; --i, value >>= 4)
++        result[i] = "0123456789ABCDEF"[value & 0xF];
++    return result;
++}
++
++static std::string decimal(unsigned value, int digits)
++{
++    std::string result = std::to_string(value);
++    if (result.size() < static_cast<size_t>(digits))
++        result.insert(0, digits - result.size(), '0');
++    return result;
++}
++
++// MPEG-4 descriptor length: up to four bytes of seven bits.
++static uint32_t descriptorLength(Reader& reader)
++{
++    uint32_t length = 0;
++    for (int i = 0; i < 4; ++i) {
++        uint8_t byte = reader.u8();
++        length = (length << 7) | (byte & 0x7F);
++        if (!(byte & 0x80))
++            break;
++    }
++    return length;
++}
++
++// esds: the AudioSpecificConfig and "mp4a.<object type>[.<audio object type>]".
++static void parseESDS(std::span<const uint8_t> esds, Track& track)
++{
++    Reader reader(esds);
++    reader.skip(4); // version, flags
++    if (reader.u8() != 0x03)
++        return;
++    descriptorLength(reader);
++    reader.skip(2); // ES_ID
++    uint8_t flags = reader.u8();
++    if (flags & 0x80)
++        reader.skip(2);
++    if (flags & 0x40)
++        reader.skip(reader.u8());
++    if (flags & 0x20)
++        reader.skip(2);
++    if (reader.u8() != 0x04)
++        return;
++    descriptorLength(reader);
++    uint8_t objectType = reader.u8();
++    reader.skip(12); // stream type, buffer size, bitrates
++    if (!reader.ok())
++        return;
++    track.codec = "mp4a." + hex(objectType, 2);
++    if (reader.u8() != 0x05)
++        return;
++    uint32_t length = descriptorLength(reader);
++    auto config = reader.bytes(length);
++    if (!reader.ok() || config.empty())
++        return;
++    track.codecConfiguration.assign(config.begin(), config.end());
++    if (objectType == 0x40) {
++        unsigned audioObjectType = config[0] >> 3;
++        if (audioObjectType == 31 && config.size() > 1)
++            audioObjectType = 32 + (((config[0] & 0x07) << 3) | (config[1] >> 5));
++        track.codec = "mp4a.40." + std::to_string(audioObjectType);
++    }
++}
++
++static void parseSampleEntry(std::span<const uint8_t> stsd, Track& track)
++{
++    Reader reader(stsd);
++    reader.skip(4); // version, flags
++    if (!reader.u32())
++        return;
++    auto header = readBoxHeader(stsd.subspan(std::min<size_t>(8, stsd.size())));
++    if (!header || header->size < header->headerSize || header->size > reader.remaining())
++        return;
++    auto entry = stsd.subspan(8 + header->headerSize, static_cast<size_t>(header->size) - header->headerSize);
++    uint32_t type = header->type;
++
++    bool isVideo = track.kind == TrackKind::Video;
++    Reader fields(entry);
++    fields.skip(8); // reserved, data reference index
++    if (isVideo) {
++        fields.skip(16);
++        track.width = fields.u16();
++        track.height = fields.u16();
++        fields.skip(50);
++    } else if (track.kind == TrackKind::Audio) {
++        fields.skip(8);
++        track.channels = fields.u16();
++        fields.skip(6);
++        track.sampleRate = fields.u32() >> 16;
++    } else
++        return;
++    if (!fields.ok())
++        return;
++    auto children = fields.rest();
++
++    // Encrypted entries name the real format in sinf/frma.
++    if (type == fourCC("encv") || type == fourCC("enca")) {
++        track.encrypted = true;
++        auto frma = findBox(findBox(children, fourCC("sinf")), fourCC("frma"));
++        if (frma.size() >= 4)
++            type = Reader(frma).u32();
++    }
++    track.sampleEntry = fourCCString(type);
++    track.codec = track.sampleEntry;
++
++    if (type == fourCC("avc1") || type == fourCC("avc3")) {
++        auto avcC = findBox(children, fourCC("avcC"));
++        if (avcC.size() >= 4) {
++            track.codecConfiguration.assign(avcC.begin(), avcC.end());
++            track.codec = track.sampleEntry + "." + hex(avcC[1], 2) + hex(avcC[2], 2) + hex(avcC[3], 2);
++        }
++    } else if (type == fourCC("hvc1") || type == fourCC("hev1")) {
++        auto hvcC = findBox(children, fourCC("hvcC"));
++        track.codecConfiguration.assign(hvcC.begin(), hvcC.end());
++    } else if (type == fourCC("vp09")) {
++        auto vpcC = findBox(children, fourCC("vpcC"));
++        if (vpcC.size() >= 7) {
++            track.codecConfiguration.assign(vpcC.begin(), vpcC.end());
++            track.codec = "vp09." + decimal(vpcC[4], 2) + "." + decimal(vpcC[5], 2) + "." + decimal(vpcC[6] >> 4, 2);
++        }
++    } else if (type == fourCC("av01")) {
++        auto av1C = findBox(children, fourCC("av1C"));
++        if (av1C.size() >= 3) {
++            track.codecConfiguration.assign(av1C.begin(), av1C.end());
++            unsigned profile = av1C[1] >> 5;
++            unsigned level = av1C[1] & 0x1F;
++            bool tier = av1C[2] & 0x80;
++            unsigned bitDepth = (av1C[2] & 0x40) ? ((profile == 2 && (av1C[2] & 0x20)) ? 12 : 10) : 8;
++            track.codec = "av01." + std::to_string(profile) + "." + decimal(level, 2) + (tier ? "H" : "M") + "." + decimal(bitDepth, 2);
++        }
++    } else if (type == fourCC("mp4a"))
++        parseESDS(findBox(children, fourCC("esds")), track);
++    else if (type == fourCC("Opus")) {
++        auto dOps = findBox(children, fourCC("dOps"));
++        track.codecConfiguration.assign(dOps.begin(), dOps.end());
++        track.codec = "opus";
++    } else if (type == fourCC("fLaC")) {
++        auto dfLa = findBox(children, fourCC("dfLa"));
++        track.codecConfiguration.assign(dfLa.begin(), dfLa.end());
++        track.codec = "flac";
++    }
++}
++
++static bool parseTrack(std::span<const uint8_t> trak, Track& track)
++{
++    Reader tkhd(findBox(trak, fourCC("tkhd")));
++    uint8_t version = tkhd.u8();
++    tkhd.skip(3 + (version == 1 ? 16 : 8));
++    track.id = tkhd.u32();
++    if (!tkhd.ok() || !track.id)
++        return false;
++
++    auto mdia = findBox(trak, fourCC("mdia"));
++    Reader mdhd(findBox(mdia, fourCC("mdhd")));
++    version = mdhd.u8();
++    mdhd.skip(3 + (version == 1 ? 16 : 8));
++    track.timescale = mdhd.u32();
++    if (!mdhd.ok() || !track.timescale)
++        return false;
++
++    Reader hdlr(findBox(mdia, fourCC("hdlr")));
++    hdlr.skip(8);
++    uint32_t handler = hdlr.u32();
++    track.kind = handler == fourCC("vide") ? TrackKind::Video : handler == fourCC("soun") ? TrackKind::Audio : TrackKind::Other;
++
++    parseSampleEntry(findBox(findBox(findBox(mdia, fourCC("minf")), fourCC("stbl")), fourCC("stsd")), track);
++
++    // An edit list whose one used edit starts at media time T shifts the track by -T: how
++    // encoders say that the first frames (B-frame reordering, audio priming) come before 0.
++    Reader elst(findBox(findBox(trak, fourCC("edts")), fourCC("elst")));
++    version = elst.u8();
++    elst.skip(3);
++    uint32_t entries = elst.u32();
++    for (uint32_t i = 0; elst.ok() && i < entries; ++i) {
++        elst.skip(version == 1 ? 8 : 4);
++        int64_t mediaTime = version == 1 ? static_cast<int64_t>(elst.u64()) : static_cast<int32_t>(elst.u32());
++        elst.skip(4);
++        if (!elst.ok() || mediaTime == -1)
++            continue;
++        track.mediaTimeOffset = mediaTime;
++        break;
++    }
++    return true;
++}
++
++Track* Parser::trackWithID(uint32_t id)
++{
++    auto it = std::find_if(m_tracks.begin(), m_tracks.end(), [id](auto& track) { return track.id == id; });
++    return it == m_tracks.end() ? nullptr : &*it;
++}
++
++bool Parser::parseMovie(std::span<const uint8_t> moov, const Client& client)
++{
++    InitializationSegment segment;
++    Reader mvhd(findBox(moov, fourCC("mvhd")));
++    uint8_t version = mvhd.u8();
++    mvhd.skip(3 + (version == 1 ? 16 : 8));
++    segment.movieTimescale = mvhd.u32();
++    segment.duration = version == 1 ? mvhd.u64() : mvhd.u32();
++    if (!mvhd.ok())
++        return false;
++    if (segment.duration == (version == 1 ? UINT64_MAX : UINT32_MAX))
++        segment.duration = 0;
++
++    bool ok = forEachBox(moov, [&](uint32_t type, std::span<const uint8_t> payload) {
++        if (type != fourCC("trak"))
++            return true;
++        Track track;
++        if (!parseTrack(payload, track))
++            return false;
++        segment.tracks.push_back(std::move(track));
++        return true;
++    });
++    if (!ok || segment.tracks.empty())
++        return false;
++
++    auto mvex = findBox(moov, fourCC("mvex"));
++    Reader mehd(findBox(mvex, fourCC("mehd")));
++    version = mehd.u8();
++    mehd.skip(3);
++    uint64_t fragmentDuration = version == 1 ? mehd.u64() : mehd.u32();
++    if (mehd.ok() && fragmentDuration)
++        segment.duration = fragmentDuration;
++    forEachBox(mvex, [&](uint32_t type, std::span<const uint8_t> payload) {
++        if (type != fourCC("trex"))
++            return true;
++        Reader trex(payload);
++        trex.skip(4);
++        uint32_t id = trex.u32();
++        trex.skip(4);
++        uint32_t duration = trex.u32();
++        uint32_t size = trex.u32();
++        uint32_t flags = trex.u32();
++        for (auto& track : segment.tracks) {
++            if (trex.ok() && track.id == id) {
++                track.defaultSampleDuration = duration;
++                track.defaultSampleSize = size;
++                track.defaultSampleFlags = flags;
++            }
++        }
++        return true;
++    });
++
++    m_tracks = segment.tracks;
++    m_nextDecodeTime.clear();
++    m_pendingSamples.clear();
++    if (client.initializationSegment)
++        client.initializationSegment(std::move(segment));
++    return true;
++}
++
++bool Parser::parseFragment(std::span<const uint8_t> moof, uint64_t moofOffset)
++{
++    m_pendingSamples.clear();
++    uint64_t previousDataEnd = moofOffset;
++    return forEachBox(moof, [&](uint32_t type, std::span<const uint8_t> traf) {
++        if (type != fourCC("traf"))
++            return true;
++
++        Reader tfhd(findBox(traf, fourCC("tfhd")));
++        uint32_t flags = tfhd.u32() & 0xFFFFFF;
++        uint32_t trackID = tfhd.u32();
++        Track* track = trackWithID(trackID);
++        if (!tfhd.ok() || !track)
++            return false;
++        // Media Source requires offsets relative to the moof (a base data offset would be one in
++        // the original file); the first track fragment starts at the moof anyway.
++        uint64_t base = (flags & 0x020000) ? moofOffset : previousDataEnd;
++        if (flags & 0x000001)
++            tfhd.skip(8);
++        if (flags & 0x000002)
++            tfhd.skip(4);
++        uint32_t defaultDuration = (flags & 0x000008) ? tfhd.u32() : track->defaultSampleDuration;
++        uint32_t defaultSize = (flags & 0x000010) ? tfhd.u32() : track->defaultSampleSize;
++        uint32_t defaultFlags = (flags & 0x000020) ? tfhd.u32() : track->defaultSampleFlags;
++        if (!tfhd.ok())
++            return false;
++
++        auto nextTime = std::find_if(m_nextDecodeTime.begin(), m_nextDecodeTime.end(), [trackID](auto& entry) { return entry.first == trackID; });
++        if (nextTime == m_nextDecodeTime.end()) {
++            m_nextDecodeTime.push_back({ trackID, 0 });
++            nextTime = m_nextDecodeTime.end() - 1;
++        }
++        int64_t decodeTime = nextTime->second;
++        auto tfdtBox = findBox(traf, fourCC("tfdt"));
++        if (!tfdtBox.empty()) {
++            Reader tfdt(tfdtBox);
++            uint8_t version = tfdt.u8();
++            tfdt.skip(3);
++            decodeTime = static_cast<int64_t>(version == 1 ? tfdt.u64() : tfdt.u32());
++            if (!tfdt.ok())
++                return false;
++        }
++
++        uint64_t dataPosition = base;
++        bool runsOk = forEachBox(traf, [&](uint32_t type, std::span<const uint8_t> payload) {
++            if (type != fourCC("trun"))
++                return true;
++            Reader trun(payload);
++            uint8_t version = trun.u8();
++            uint32_t runFlags = static_cast<uint32_t>(trun.read(3));
++            uint32_t count = trun.u32();
++            if (runFlags & 0x000001)
++                dataPosition = base + static_cast<int64_t>(static_cast<int32_t>(trun.u32()));
++            std::optional<uint32_t> firstFlags;
++            if (runFlags & 0x000004)
++                firstFlags = trun.u32();
++            for (uint32_t i = 0; i < count; ++i) {
++                uint32_t duration = (runFlags & 0x000100) ? trun.u32() : defaultDuration;
++                uint32_t size = (runFlags & 0x000200) ? trun.u32() : defaultSize;
++                uint32_t sampleFlags = (runFlags & 0x000400) ? trun.u32() : (i == 0 && firstFlags ? *firstFlags : defaultFlags);
++                int64_t compositionOffset = 0;
++                if (runFlags & 0x000800) {
++                    uint32_t value = trun.u32();
++                    compositionOffset = version ? static_cast<int64_t>(static_cast<int32_t>(value)) : static_cast<int64_t>(value);
++                }
++                if (!trun.ok())
++                    return false;
++                bool isSync = track->kind != TrackKind::Video || !(sampleFlags & 0x00010000);
++                m_pendingSamples.push_back({ trackID, decodeTime - track->mediaTimeOffset, decodeTime + compositionOffset - track->mediaTimeOffset, duration, isSync, dataPosition, size });
++                decodeTime += duration;
++                dataPosition += size;
++            }
++            return true;
++        });
++        if (!runsOk)
++            return false;
++        nextTime->second = decodeTime;
++        previousDataEnd = dataPosition;
++        return true;
++    });
++}
++
++void Parser::emitSamples(std::span<const uint8_t> mdat, uint64_t mdatOffset, const Client& client)
++{
++    uint64_t mdatEnd = mdatOffset + mdat.size();
++    std::vector<PendingSample> remaining;
++    for (auto& pending : m_pendingSamples) {
++        if (pending.offset < mdatOffset || pending.offset + pending.size > mdatEnd) {
++            remaining.push_back(pending);
++            continue;
++        }
++        Track* track = trackWithID(pending.trackID);
++        if (!track || !client.sample)
++            continue;
++        Sample sample { pending.trackID, pending.decodeTime, pending.presentationTime, pending.duration, pending.isSync, mdat.subspan(static_cast<size_t>(pending.offset - mdatOffset), pending.size) };
++        client.sample(*track, sample);
++    }
++    m_pendingSamples = std::move(remaining);
++}
++
++bool Parser::parseBox(std::span<const uint8_t> box, uint32_t type, uint64_t streamOffset, const Client& client)
++{
++    if (type == fourCC("moov"))
++        return parseMovie(box, client);
++    if (type == fourCC("moof"))
++        return !m_tracks.empty() && parseFragment(box, streamOffset);
++    if (type == fourCC("mdat")) {
++        emitSamples(box, streamOffset, client);
++        return true;
++    }
++    // ftyp, styp, sidx, emsg, prft, free, skip, mfra, ...: nothing to play.
++    return true;
++}
++
++Parser::Status Parser::append(std::span<const uint8_t> data, const Client& client)
++{
++    m_buffer.insert(m_buffer.end(), data.begin(), data.end());
++    size_t consumed = 0;
++    Status status = Status::Ok;
++    while (true) {
++        auto available = std::span<const uint8_t>(m_buffer).subspan(consumed);
++        auto header = readBoxHeader(available);
++        if (!header)
++            break;
++        // A size of 0 ("to the end of the file") has no end in a stream that keeps growing.
++        if (header->size < header->headerSize || header->size > (uint64_t(1) << 32)) {
++            status = Status::Error;
++            break;
++        }
++        if (header->size > available.size())
++            break;
++        uint64_t boxOffset = m_bufferOffset + consumed;
++        auto payload = available.subspan(header->headerSize, static_cast<size_t>(header->size) - header->headerSize);
++        // mdat sample offsets count from the box start: hand the box with its header to emitSamples.
++        bool ok = header->type == fourCC("mdat")
++            ? parseBox(available.subspan(0, static_cast<size_t>(header->size)), header->type, boxOffset, client)
++            : parseBox(payload, header->type, boxOffset, client);
++        consumed += static_cast<size_t>(header->size);
++        if (!ok) {
++            status = Status::Error;
++            break;
++        }
++    }
++    m_buffer.erase(m_buffer.begin(), m_buffer.begin() + consumed);
++    m_bufferOffset += consumed;
++    return status;
++}
++
++void Parser::reset()
++{
++    m_buffer.clear();
++    m_bufferOffset = 0;
++    m_pendingSamples.clear();
++}
++
++} // namespace WebCore::FragmentedMP4
+diff --git a/Source/WebCore/platform/graphics/win/FragmentedMP4Parser.h b/Source/WebCore/platform/graphics/win/FragmentedMP4Parser.h
+new file mode 100644
+index 000000000..fea188d83
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/FragmentedMP4Parser.h
+@@ -0,0 +1,117 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <cstdint>
++#include <functional>
++#include <span>
++#include <string>
++#include <vector>
++
++// Splits the fragmented MP4 that Media Source Extensions receive ("video/mp4", "audio/mp4": an
++// initialization segment, ftyp + moov, then media segments, moof + mdat) into tracks and coded
++// frames. Bytes may arrive in pieces of any size; nothing is decoded here. Written with the
++// standard library only, so that it can be tested outside WebKit.
++namespace WebCore::FragmentedMP4 {
++
++enum class TrackKind : uint8_t { Video, Audio, Other };
++
++struct Track {
++    uint32_t id { 0 };
++    TrackKind kind { TrackKind::Other };
++    uint32_t timescale { 0 };
++    std::string sampleEntry; // "avc1", "mp4a", "vp09", ...
++    std::string codec; // RFC 6381: "avc1.4D401F", "mp4a.40.2", "vp09.00.10.08", "opus"
++    // The decoder configuration: avcC or hvcC record, AudioSpecificConfig, vpcC, av1C or dOps.
++    std::vector<uint8_t> codecConfiguration;
++    uint32_t width { 0 };
++    uint32_t height { 0 };
++    uint32_t sampleRate { 0 };
++    uint32_t channels { 0 };
++    bool encrypted { false };
++    // From the edit list: subtracted from every timestamp (the decoder delay of B-frames).
++    int64_t mediaTimeOffset { 0 };
++    // From mvex/trex.
++    uint32_t defaultSampleDuration { 0 };
++    uint32_t defaultSampleSize { 0 };
++    uint32_t defaultSampleFlags { 0 };
++};
++
++struct InitializationSegment {
++    std::vector<Track> tracks;
++    uint32_t movieTimescale { 0 };
++    uint64_t duration { 0 }; // In movieTimescale units; 0 when unknown (live or fragmented).
++};
++
++struct Sample {
++    uint32_t trackID { 0 };
++    int64_t decodeTime { 0 }; // In the track's timescale.
++    int64_t presentationTime { 0 };
++    uint32_t duration { 0 };
++    bool isSync { false };
++    std::span<const uint8_t> data; // Valid during the callback only.
++};
++
++class Parser {
++public:
++    struct Client {
++        std::function<void(InitializationSegment&&)> initializationSegment;
++        std::function<void(const Track&, const Sample&)> sample;
++    };
++
++    enum class Status : uint8_t { Ok, Error };
++    // Parses every complete box, keeping the rest for the next call. After an error, call reset().
++    Status append(std::span<const uint8_t>, const Client&);
++    // Drops a partly received segment (SourceBuffer.abort()). The tracks are kept.
++    void reset();
++
++    const std::vector<Track>& tracks() const { return m_tracks; }
++
++private:
++    struct PendingSample {
++        uint32_t trackID;
++        int64_t decodeTime;
++        int64_t presentationTime;
++        uint32_t duration;
++        bool isSync;
++        uint64_t offset; // In the stream, counted from the last reset.
++        uint32_t size;
++    };
++
++    bool parseBox(std::span<const uint8_t> box, uint32_t type, uint64_t streamOffset, const Client&);
++    bool parseMovie(std::span<const uint8_t>, const Client&);
++    bool parseFragment(std::span<const uint8_t>, uint64_t moofOffset);
++    void emitSamples(std::span<const uint8_t> mdat, uint64_t mdatOffset, const Client&);
++    Track* trackWithID(uint32_t);
++
++    std::vector<uint8_t> m_buffer;
++    uint64_t m_bufferOffset { 0 }; // Stream offset of m_buffer[0].
++    std::vector<Track> m_tracks;
++    std::vector<std::pair<uint32_t, int64_t>> m_nextDecodeTime; // Per track, for fragments without tfdt.
++    std::vector<PendingSample> m_pendingSamples;
++};
++
++} // namespace WebCore::FragmentedMP4
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp
+new file mode 100644
+index 000000000..ec36e3940
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp
+@@ -0,0 +1,965 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaFoundationMSEDecoder.h"
++
++#if ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "COMPtr.h"
++#include "MediaPlayerPrivateMediaFoundation.h"
++#include <cairo.h>
++#include <mfapi.h>
++#include <mferror.h>
++#include <mftransform.h>
++#include <wtf/MainThread.h>
++
++namespace WebCore {
++
++// Decoded frames kept ahead of the clock (a 1080p frame takes 8 MB); a paused video keeps the one
++// it shows.
++static constexpr size_t maximumQueuedFrames = 6;
++static constexpr size_t maximumQueuedFramesWhilePaused = 1;
++// Coded frames waiting for the decoder before Media Source is told to hold on.
++static constexpr size_t maximumQueuedVideoSamples = 8;
++static constexpr size_t maximumQueuedAudioSamples = 24;
++// The browser process drains the sound without telling the decoder: it looks again this often.
++static constexpr Seconds audioPollInterval = 40_ms;
++static constexpr int64_t mediaFoundationTimescale = 10000000;
++
++static int64_t toMediaFoundationTime(const MediaTime& time)
++{
++    return time.toTimeScale(mediaFoundationTimescale).timeValue();
++}
++
++// NV12 (the H.264 decoder's output) to the BGRX cairo wants, with BT.601 or BT.709 coefficients
++// in limited or full range (all times 256).
++static void convertNV12ToBGRX(std::span<const uint8_t> luma, std::span<const uint8_t> chroma, size_t pitch, unsigned width, unsigned height, std::span<uint8_t> destination, size_t destinationStride, bool bt709, bool fullRange)
++{
++    int yScale = fullRange ? 256 : 298;
++    int yOffset = fullRange ? 0 : 16;
++    int rv, gu, gv, bu;
++    if (bt709) {
++        rv = fullRange ? 403 : 459;
++        gu = fullRange ? 48 : 55;
++        gv = fullRange ? 120 : 136;
++        bu = fullRange ? 475 : 541;
++    } else {
++        rv = fullRange ? 359 : 409;
++        gu = fullRange ? 88 : 100;
++        gv = fullRange ? 183 : 208;
++        bu = fullRange ? 454 : 516;
++    }
++    auto clamp = [](int value) { return static_cast<uint8_t>(value < 0 ? 0 : value > 255 ? 255 : value); };
++    for (unsigned row = 0; row < height; ++row) {
++        auto lumaRow = luma.subspan(row * pitch, width);
++        auto chromaRow = chroma.subspan((row / 2) * pitch, width & ~1u);
++        auto output = destination.subspan(row * destinationStride, width * 4);
++        for (unsigned column = 0; column < width; ++column) {
++            int y = (lumaRow[column] - yOffset) * yScale;
++            unsigned pair = std::min(column & ~1u, static_cast<unsigned>(chromaRow.size()) - 2);
++            int u = chromaRow[pair] - 128;
++            int v = chromaRow[pair + 1] - 128;
++            output[column * 4] = clamp((y + bu * u + 128) >> 8);
++            output[column * 4 + 1] = clamp((y - gu * u - gv * v + 128) >> 8);
++            output[column * 4 + 2] = clamp((y + rv * v + 128) >> 8);
++            output[column * 4 + 3] = 255;
++        }
++    }
++}
++
++// The MFT for one codec, and what it takes to feed it: H.264 frames go in as Annex B with the
++// parameter sets in front of each key frame (MP4 stores length-prefixed NAL units with the
++// parameter sets in avcC), AAC frames as they are, with the AudioSpecificConfig in the type.
++class MediaFoundationMSEDecoder::Transform {
++public:
++    static std::unique_ptr<Transform> create(const MediaFoundationTrackConfiguration& configuration)
++    {
++        auto transform = std::unique_ptr<Transform>(new Transform);
++        if (!transform->open(configuration))
++            return nullptr;
++        return transform;
++    }
++
++    ~Transform()
++    {
++        if (m_transform)
++            m_transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
++    }
++
++    // Whether frames described by `configuration` can go to this transform.
++    bool accepts(const MediaFoundationTrackConfiguration& configuration) const
++    {
++        auto& track = configuration.track();
++        if (track.sampleEntry != m_sampleEntry)
++            return false;
++        if (m_isVideo)
++            return true;
++        return track.codecConfiguration == m_codecConfiguration;
++    }
++
++    void setConfiguration(const MediaFoundationTrackConfiguration& configuration)
++    {
++        if (&configuration == m_configuration)
++            return;
++        m_configuration = &configuration;
++        if (m_isH264)
++            readAVCConfiguration(configuration.track().codecConfiguration);
++        m_needsParameterSets = true;
++    }
++
++    void flush()
++    {
++        m_transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
++        m_needsParameterSets = true;
++    }
++
++    // S_OK, MF_E_NOTACCEPTING (take the output first) or a failure.
++    HRESULT processInput(const MediaSampleMediaFoundation& sample)
++    {
++        auto data = sample.data().span();
++        Vector<uint8_t> converted;
++        if (m_isH264) {
++            if (!convertToAnnexB(data, sample.isSync() || m_needsParameterSets, converted))
++                return E_FAIL;
++            data = converted.span();
++        }
++
++        COMPtr<IMFMediaBuffer> buffer;
++        HRESULT hr = MFCreateMemoryBuffer(static_cast<DWORD>(data.size()), &buffer);
++        if (FAILED(hr))
++            return hr;
++        BYTE* bytes = nullptr;
++        if (FAILED(hr = buffer->Lock(&bytes, nullptr, nullptr)))
++            return hr;
++        memcpySpan(unsafeMakeSpan(bytes, data.size()), data);
++        buffer->Unlock();
++        buffer->SetCurrentLength(static_cast<DWORD>(data.size()));
++
++        COMPtr<IMFSample> input;
++        if (FAILED(hr = MFCreateSample(&input)))
++            return hr;
++        input->AddBuffer(buffer.get());
++        input->SetSampleTime(toMediaFoundationTime(sample.presentationTime()));
++        input->SetSampleDuration(toMediaFoundationTime(sample.duration()));
++        if (sample.isSync())
++            input->SetUINT32(MFSampleExtension_CleanPoint, TRUE);
++        hr = m_transform->ProcessInput(0, input.get(), 0);
++        if (SUCCEEDED(hr) && sample.isSync())
++            m_needsParameterSets = false;
++        return hr;
++    }
++
++    void startDrain() { m_transform->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0); }
++
++    enum class OutputStatus : uint8_t { Output, NeedMoreInput, Failed };
++    struct VideoOutput {
++        MediaTime time;
++        RefPtr<cairo_surface_t> surface;
++    };
++    struct AudioOutput {
++        MediaTime time;
++        Vector<float> samples;
++    };
++
++    // One output, if the transform has one.
++    OutputStatus processOutput(std::optional<VideoOutput>& video, std::optional<AudioOutput>& audio)
++    {
++        while (true) {
++            MFT_OUTPUT_STREAM_INFO info { };
++            if (FAILED(m_transform->GetOutputStreamInfo(0, &info)))
++                return OutputStatus::Failed;
++            bool transformAllocates = info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES);
++            COMPtr<IMFSample> ownSample;
++            if (!transformAllocates) {
++                COMPtr<IMFMediaBuffer> buffer;
++                if (FAILED(MFCreateSample(&ownSample)) || FAILED(MFCreateAlignedMemoryBuffer(std::max<DWORD>(info.cbSize, 1), info.cbAlignment ? info.cbAlignment - 1 : 0, &buffer)))
++                    return OutputStatus::Failed;
++                ownSample->AddBuffer(buffer.get());
++            }
++            MFT_OUTPUT_DATA_BUFFER output { };
++            output.pSample = ownSample.get();
++            DWORD status = 0;
++            HRESULT hr = m_transform->ProcessOutput(0, 1, &output, &status);
++            if (output.pEvents)
++                output.pEvents->Release();
++            COMPtr<IMFSample> result = transformAllocates ? COMPtr<IMFSample>(AdoptCOM, output.pSample) : ownSample;
++            if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT)
++                return OutputStatus::NeedMoreInput;
++            if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
++                if (!chooseOutputType())
++                    return OutputStatus::Failed;
++                continue;
++            }
++            if (FAILED(hr) || !result)
++                return OutputStatus::Failed;
++
++            LONGLONG time = 0;
++            if (FAILED(result->GetSampleTime(&time)))
++                time = m_nextAudioTime;
++            if (m_isVideo) {
++                video = VideoOutput { MediaTime(time, mediaFoundationTimescale), convertFrame(result.get()) };
++                return OutputStatus::Output;
++            }
++            audio = AudioOutput { MediaTime(time, mediaFoundationTimescale), convertSound(result.get()) };
++            if (m_channels)
++                m_nextAudioTime = time + static_cast<LONGLONG>(audio->samples.size() / m_channels) * mediaFoundationTimescale / std::max<uint32_t>(m_sampleRate, 1);
++            return OutputStatus::Output;
++        }
++    }
++
++    FloatSize naturalSize() const
++    {
++        FloatSize size { static_cast<float>(m_aperture.width()), static_cast<float>(m_aperture.height()) };
++        if (m_pixelAspect > 0 && m_pixelAspect != 1)
++            size.setWidth(size.width() * m_pixelAspect);
++        return size;
++    }
++    FloatRect aperture() const { return m_aperture; }
++    uint32_t sampleRate() const { return m_sampleRate; }
++    uint32_t channels() const { return m_channels; }
++
++private:
++    Transform() = default;
++
++    bool open(const MediaFoundationTrackConfiguration& configuration)
++    {
++        auto& track = configuration.track();
++        m_isVideo = configuration.isVideo();
++        m_sampleEntry = track.sampleEntry;
++        m_codecConfiguration = track.codecConfiguration;
++        m_isH264 = track.sampleEntry == "avc1" || track.sampleEntry == "avc3";
++        bool isAAC = track.sampleEntry == "mp4a" && track.codec.starts_with("mp4a.40");
++        if (!m_isH264 && !isAAC)
++            return false;
++
++        GUID subtype = m_isH264 ? MFVideoFormat_H264 : MFAudioFormat_AAC;
++        MediaPlayerPrivateMediaFoundation::registerStoreDecoders();
++        MFT_REGISTER_TYPE_INFO input { m_isVideo ? MFMediaType_Video : MFMediaType_Audio, subtype };
++        IMFActivate** activates = nullptr;
++        UINT32 count = 0;
++        if (FAILED(MFTEnumEx(m_isVideo ? MFT_CATEGORY_VIDEO_DECODER : MFT_CATEGORY_AUDIO_DECODER, MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT | MFT_ENUM_FLAG_SORTANDFILTER, &input, nullptr, &activates, &count)))
++            return false;
++        auto list = unsafeMakeSpan(activates, count);
++        for (auto* activate : list) {
++            if (!m_transform)
++                activate->ActivateObject(IID_PPV_ARGS(&m_transform));
++            activate->Release();
++        }
++        CoTaskMemFree(activates);
++        if (!m_transform)
++            return false;
++
++        COMPtr<IMFMediaType> type;
++        if (FAILED(MFCreateMediaType(&type)))
++            return false;
++        type->SetGUID(MF_MT_MAJOR_TYPE, m_isVideo ? MFMediaType_Video : MFMediaType_Audio);
++        type->SetGUID(MF_MT_SUBTYPE, subtype);
++        if (m_isVideo) {
++            if (track.width && track.height)
++                MFSetAttributeSize(type.get(), MF_MT_FRAME_SIZE, track.width, track.height);
++            type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
++        } else {
++            // The AudioSpecificConfig says more than the sample entry (which may say 2 channels
++            // for mono, or half the rate of HE-AAC).
++            auto [sampleRate, channels] = audioSpecificConfigFormat(track);
++            type->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, sampleRate);
++            type->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, channels);
++            type->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 0);
++            // HEAACWAVEINFO after its WAVEFORMATEX: payload type 0 (raw), profile 0xFE (none
++            // given), then the AudioSpecificConfig.
++            Vector<uint8_t> userData { 0, 0, 0xFE, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
++            userData.append(std::span<const uint8_t>(track.codecConfiguration));
++            type->SetBlob(MF_MT_USER_DATA, userData.span().data(), static_cast<UINT32>(userData.size()));
++        }
++        if (FAILED(m_transform->SetInputType(0, type.get(), 0)))
++            return false;
++        if (!chooseOutputType())
++            return false;
++        m_transform->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
++        m_transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
++        setConfiguration(configuration);
++        return true;
++    }
++
++    static std::pair<uint32_t, uint32_t> audioSpecificConfigFormat(const FragmentedMP4::Track& track)
++    {
++        static constexpr uint32_t rates[] = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350 };
++        uint32_t sampleRate = track.sampleRate;
++        uint32_t channels = track.channels;
++        auto& config = track.codecConfiguration;
++        if (config.size() >= 2) {
++            unsigned index = ((config[0] & 0x07) << 1) | (config[1] >> 7);
++            unsigned channelConfiguration = (config[1] >> 3) & 0x0F;
++            if (index < std::size(rates))
++                sampleRate = rates[index];
++            if (channelConfiguration >= 1 && channelConfiguration <= 6)
++                channels = channelConfiguration;
++            else if (channelConfiguration == 7)
++                channels = 8;
++        }
++        return { sampleRate ? sampleRate : 44100, channels ? channels : 2 };
++    }
++
++    // NV12 for video (converted to BGRX here), 32-bit float or else 16-bit PCM for sound.
++    bool chooseOutputType()
++    {
++        COMPtr<IMFMediaType> chosen;
++        for (DWORD index = 0; ; ++index) {
++            COMPtr<IMFMediaType> type;
++            if (FAILED(m_transform->GetOutputAvailableType(0, index, &type)))
++                break;
++            GUID subtype;
++            if (FAILED(type->GetGUID(MF_MT_SUBTYPE, &subtype)))
++                continue;
++            if (m_isVideo && subtype == MFVideoFormat_NV12) {
++                chosen = type;
++                break;
++            }
++            if (!m_isVideo && subtype == MFAudioFormat_Float) {
++                chosen = type;
++                break;
++            }
++            if (!m_isVideo && subtype == MFAudioFormat_PCM && MFGetAttributeUINT32(type.get(), MF_MT_AUDIO_BITS_PER_SAMPLE, 0) == 16 && !chosen)
++                chosen = type;
++        }
++        if (!chosen || FAILED(m_transform->SetOutputType(0, chosen.get(), 0)))
++            return false;
++
++        COMPtr<IMFMediaType> current;
++        if (FAILED(m_transform->GetOutputCurrentType(0, &current)))
++            return false;
++        if (!m_isVideo) {
++            GUID subtype { };
++            current->GetGUID(MF_MT_SUBTYPE, &subtype);
++            m_floatOutput = subtype == MFAudioFormat_Float;
++            m_sampleRate = MFGetAttributeUINT32(current.get(), MF_MT_AUDIO_SAMPLES_PER_SECOND, 0);
++            m_channels = MFGetAttributeUINT32(current.get(), MF_MT_AUDIO_NUM_CHANNELS, 0);
++            return m_sampleRate && m_channels;
++        }
++
++        UINT32 width = 0, height = 0;
++        MFGetAttributeSize(current.get(), MF_MT_FRAME_SIZE, &width, &height);
++        m_width = width;
++        m_height = height;
++        UINT32 stride = 0;
++        m_stride = SUCCEEDED(current->GetUINT32(MF_MT_DEFAULT_STRIDE, &stride)) && static_cast<LONG>(stride) > 0 ? stride : width;
++        m_aperture = FloatRect(0, 0, width, height);
++        MFVideoArea area;
++        if (SUCCEEDED(current->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, reinterpret_cast<UINT8*>(&area), sizeof(area), nullptr))
++            || SUCCEEDED(current->GetBlob(MF_MT_GEOMETRIC_APERTURE, reinterpret_cast<UINT8*>(&area), sizeof(area), nullptr))) {
++            FloatRect visible(area.OffsetX.value, area.OffsetY.value, area.Area.cx, area.Area.cy);
++            if (!visible.isEmpty() && FloatRect(0, 0, width, height).contains(visible))
++                m_aperture = visible;
++        }
++        UINT32 numerator = 1, denominator = 1;
++        if (SUCCEEDED(MFGetAttributeRatio(current.get(), MF_MT_PIXEL_ASPECT_RATIO, &numerator, &denominator)) && numerator && denominator)
++            m_pixelAspect = static_cast<float>(numerator) / denominator;
++        UINT32 matrix = MFGetAttributeUINT32(current.get(), MF_MT_YUV_MATRIX, MFVideoTransferMatrix_Unknown);
++        m_bt709 = matrix == MFVideoTransferMatrix_BT709 || (matrix != MFVideoTransferMatrix_BT601 && height >= 720);
++        m_fullRange = MFGetAttributeUINT32(current.get(), MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235) == MFNominalRange_0_255;
++        return width && height;
++    }
++
++    void readAVCConfiguration(const std::vector<uint8_t>& avcC)
++    {
++        m_parameterSets.clear();
++        m_nalLengthSize = 4;
++        if (avcC.size() < 7)
++            return;
++        std::span<const uint8_t> data(avcC);
++        m_nalLengthSize = (data[4] & 0x03) + 1;
++        size_t position = 5;
++        for (int list = 0; list < 2; ++list) {
++            if (position >= data.size())
++                return;
++            unsigned count = list ? data[position] : (data[position] & 0x1F);
++            ++position;
++            for (unsigned i = 0; i < count; ++i) {
++                if (position + 2 > data.size())
++                    return;
++                size_t length = (data[position] << 8) | data[position + 1];
++                position += 2;
++                if (position + length > data.size())
++                    return;
++                m_parameterSets.append(std::span<const uint8_t> { startCode });
++                m_parameterSets.append(data.subspan(position, length));
++                position += length;
++            }
++        }
++    }
++
++    bool convertToAnnexB(std::span<const uint8_t> data, bool withParameterSets, Vector<uint8_t>& output)
++    {
++        output.reserveInitialCapacity(data.size() + m_parameterSets.size() + 16);
++        if (withParameterSets)
++            output.append(m_parameterSets.span());
++        while (!data.empty()) {
++            if (data.size() < m_nalLengthSize)
++                return false;
++            size_t length = 0;
++            for (unsigned i = 0; i < m_nalLengthSize; ++i)
++                length = (length << 8) | data[i];
++            data = data.subspan(m_nalLengthSize);
++            if (length > data.size())
++                return false;
++            output.append(std::span<const uint8_t> { startCode });
++            output.append(data.first(length));
++            data = data.subspan(length);
++        }
++        return true;
++    }
++
++    RefPtr<cairo_surface_t> convertFrame(IMFSample* sample)
++    {
++        if (!m_width || !m_height)
++            return nullptr;
++        COMPtr<IMFMediaBuffer> buffer;
++        if (FAILED(sample->ConvertToContiguousBuffer(&buffer)))
++            return nullptr;
++        RefPtr<cairo_surface_t> surface = adoptRef(cairo_image_surface_create(CAIRO_FORMAT_RGB24, m_width, m_height));
++        if (cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS)
++            return nullptr;
++        cairo_surface_flush(surface.get());
++        size_t destinationStride = cairo_image_surface_get_stride(surface.get());
++        auto destination = unsafeMakeSpan(cairo_image_surface_get_data(surface.get()), destinationStride * m_height);
++
++        BYTE* scanline0 = nullptr;
++        LONG pitch = 0;
++        COMPtr<IMF2DBuffer> buffer2D(Query, buffer.get());
++        bool locked2D = buffer2D && SUCCEEDED(buffer2D->Lock2D(&scanline0, &pitch));
++        DWORD length = 0;
++        if (!locked2D) {
++            if (FAILED(buffer->Lock(&scanline0, nullptr, &length)))
++                return nullptr;
++            pitch = static_cast<LONG>(m_stride);
++        }
++        // NV12: a luma plane, then interleaved chroma at half the height, both `pitch` wide.
++        size_t lumaSize = pitch > 0 ? static_cast<size_t>(pitch) * m_height : 0;
++        size_t chromaSize = pitch > 0 ? static_cast<size_t>(pitch) * ((m_height + 1) / 2) : 0;
++        bool ok = pitch >= static_cast<LONG>(m_width) && (locked2D || length >= lumaSize + chromaSize);
++        if (ok) {
++            auto planes = unsafeMakeSpan(static_cast<const uint8_t*>(scanline0), lumaSize + chromaSize);
++            convertNV12ToBGRX(planes.first(lumaSize), planes.subspan(lumaSize), pitch, m_width, m_height, destination, destinationStride, m_bt709, m_fullRange);
++        }
++        if (locked2D)
++            buffer2D->Unlock2D();
++        else
++            buffer->Unlock();
++        if (!ok)
++            return nullptr;
++        cairo_surface_mark_dirty(surface.get());
++        return surface;
++    }
++
++    Vector<float> convertSound(IMFSample* sample)
++    {
++        Vector<float> result;
++        COMPtr<IMFMediaBuffer> buffer;
++        if (FAILED(sample->ConvertToContiguousBuffer(&buffer)))
++            return result;
++        BYTE* data = nullptr;
++        DWORD length = 0;
++        if (FAILED(buffer->Lock(&data, nullptr, &length)))
++            return result;
++        if (m_floatOutput) {
++            auto samples = unsafeMakeSpan(reinterpret_cast<const float*>(data), length / sizeof(float));
++            result.append(samples);
++        } else {
++            auto samples = unsafeMakeSpan(reinterpret_cast<const int16_t*>(data), length / sizeof(int16_t));
++            result.reserveInitialCapacity(samples.size());
++            for (auto value : samples)
++                result.append(value / 32768.0f);
++        }
++        buffer->Unlock();
++        return result;
++    }
++
++    static constexpr uint8_t startCode[] = { 0, 0, 0, 1 };
++
++    COMPtr<IMFTransform> m_transform;
++    const MediaFoundationTrackConfiguration* m_configuration { nullptr }; // Compared, never used.
++    bool m_isVideo { false };
++    bool m_isH264 { false };
++    std::string m_sampleEntry;
++    std::vector<uint8_t> m_codecConfiguration;
++    bool m_needsParameterSets { true };
++    unsigned m_nalLengthSize { 4 };
++    Vector<uint8_t> m_parameterSets;
++
++    unsigned m_width { 0 };
++    unsigned m_height { 0 };
++    unsigned m_stride { 0 };
++    FloatRect m_aperture;
++    float m_pixelAspect { 1 };
++    bool m_bt709 { false };
++    bool m_fullRange { false };
++
++    bool m_floatOutput { true };
++    uint32_t m_sampleRate { 0 };
++    uint32_t m_channels { 0 };
++    LONGLONG m_nextAudioTime { 0 };
++};
++
++Ref<MediaFoundationMSEDecoder> MediaFoundationMSEDecoder::create(bool isVideo, TrackID trackID)
++{
++    Ref decoder = adoptRef(*new MediaFoundationMSEDecoder(isVideo, trackID));
++    decoder->m_thread = Thread::create(isVideo ? "MSE video decoder"_s : "MSE audio decoder"_s, [decoder] {
++        decoder->run();
++    });
++    return decoder;
++}
++
++MediaFoundationMSEDecoder::MediaFoundationMSEDecoder(bool isVideo, TrackID trackID)
++    : m_isVideo(isVideo)
++    , m_trackID(trackID)
++{
++}
++
++MediaFoundationMSEDecoder::~MediaFoundationMSEDecoder()
++{
++    ASSERT(!m_thread);
++}
++
++void MediaFoundationMSEDecoder::setClient(MediaFoundationMSEDecoderClient* client)
++{
++    ASSERT(isMainThread());
++    m_client = client;
++}
++
++template<typename Function>
++void MediaFoundationMSEDecoder::postToClient(Function&& function)
++{
++    callOnMainThread([protectedThis = Ref { *this }, function = std::forward<Function>(function)]() mutable {
++        if (RefPtr client = protectedThis->m_client.get())
++            function(*client);
++    });
++}
++
++void MediaFoundationMSEDecoder::shutdown()
++{
++    ASSERT(isMainThread());
++    RefPtr<MediaFoundationAudioOutput> audio;
++    {
++        Locker locker { m_lock };
++        m_stop = true;
++        m_readyForMoreSamples = nullptr;
++        audio = std::exchange(m_audio, nullptr);
++    }
++    m_condition.notifyAll();
++    if (auto thread = std::exchange(m_thread, nullptr))
++        thread->waitForCompletion();
++    if (audio)
++        audio->stop();
++    m_client = nullptr;
++}
++
++void MediaFoundationMSEDecoder::enqueue(Ref<MediaSampleMediaFoundation>&& sample)
++{
++    {
++        Locker locker { m_lock };
++        // More media after the end of the stream was announced (the page appended again).
++        m_endOfStream = false;
++        m_ended = false;
++        m_input.append(WTF::move(sample));
++    }
++    m_condition.notifyAll();
++}
++
++bool MediaFoundationMSEDecoder::isReadyForMoreSamples()
++{
++    Locker locker { m_lock };
++    return m_input.size() < (m_isVideo ? maximumQueuedVideoSamples : maximumQueuedAudioSamples);
++}
++
++void MediaFoundationMSEDecoder::notifyWhenReadyForMoreSamples(Function<void()>&& function)
++{
++    Locker locker { m_lock };
++    m_readyForMoreSamples = WTF::move(function);
++    m_readyCallbackPosted = false;
++    signalReadyForMoreSamplesIfNeeded();
++}
++
++void MediaFoundationMSEDecoder::signalReadyForMoreSamplesIfNeeded()
++{
++    if (!m_readyForMoreSamples || m_readyCallbackPosted)
++        return;
++    if (m_input.size() >= (m_isVideo ? maximumQueuedVideoSamples : maximumQueuedAudioSamples) / 2)
++        return;
++    m_readyCallbackPosted = true;
++    callOnMainThread([protectedThis = Ref { *this }] {
++        Function<void()> function;
++        {
++            Locker locker { protectedThis->m_lock };
++            protectedThis->m_readyCallbackPosted = false;
++            function = std::exchange(protectedThis->m_readyForMoreSamples, nullptr);
++        }
++        if (function)
++            function();
++    });
++}
++
++void MediaFoundationMSEDecoder::flush(const MediaTime& startTime)
++{
++    RefPtr<MediaFoundationAudioOutput> audio;
++    {
++        Locker locker { m_lock };
++        ++m_generation;
++        m_input.clear();
++        m_frames.clear();
++        m_nonDisplayingTimes.clear();
++        m_flushTransform = true;
++        m_endOfStream = false;
++        m_ended = false;
++        m_audioDropBefore = startTime;
++        m_audioStartTime = std::nullopt;
++        m_pendingAudio.clear();
++        m_pendingAudioOffset = 0;
++        audio = m_audio;
++    }
++    // Drops the sound queued for the old position; nothing is written until that is done.
++    if (audio)
++        audio->flush();
++    m_condition.notifyAll();
++}
++
++void MediaFoundationMSEDecoder::endOfStream()
++{
++    {
++        Locker locker { m_lock };
++        m_endOfStream = true;
++    }
++    m_condition.notifyAll();
++}
++
++void MediaFoundationMSEDecoder::setPlaying(bool playing)
++{
++    {
++        Locker locker { m_lock };
++        m_playing = playing;
++    }
++    m_condition.notifyAll();
++}
++
++RefPtr<cairo_surface_t> MediaFoundationMSEDecoder::takeFrame(const MediaTime& clock, MediaTime& frameTime)
++{
++    RefPtr<cairo_surface_t> frame;
++    {
++        Locker locker { m_lock };
++        while (!m_frames.isEmpty() && m_frames.first().time <= clock) {
++            auto taken = WTF::move(m_frames[0]);
++            m_frames.removeAt(0);
++            if (frame)
++                ++m_droppedFrames;
++            frame = WTF::move(taken.surface);
++            frameTime = taken.time;
++        }
++    }
++    if (frame)
++        m_condition.notifyAll();
++    return frame;
++}
++
++RefPtr<cairo_surface_t> MediaFoundationMSEDecoder::firstFrame(MediaTime& frameTime)
++{
++    Locker locker { m_lock };
++    if (m_frames.isEmpty())
++        return nullptr;
++    frameTime = m_frames.first().time;
++    return m_frames.first().surface;
++}
++
++bool MediaFoundationMSEDecoder::isStarved()
++{
++    Locker locker { m_lock };
++    return m_frames.isEmpty() && !m_ended;
++}
++
++bool MediaFoundationMSEDecoder::isEnded()
++{
++    Locker locker { m_lock };
++    return m_ended && m_frames.isEmpty();
++}
++
++RefPtr<MediaFoundationAudioOutput> MediaFoundationMSEDecoder::audioOutput()
++{
++    Locker locker { m_lock };
++    return m_audio;
++}
++
++uint32_t MediaFoundationMSEDecoder::audioSampleRate()
++{
++    Locker locker { m_lock };
++    return m_audioSampleRate;
++}
++
++std::optional<MediaTime> MediaFoundationMSEDecoder::audioStartTime()
++{
++    Locker locker { m_lock };
++    return m_audioStartTime;
++}
++
++bool MediaFoundationMSEDecoder::audioDone()
++{
++    Locker locker { m_lock };
++    return m_ended && m_pendingAudioOffset >= m_pendingAudio.size();
++}
++
++uint64_t MediaFoundationMSEDecoder::decodedFrames()
++{
++    Locker locker { m_lock };
++    return m_decodedFrames;
++}
++
++uint64_t MediaFoundationMSEDecoder::droppedFrames()
++{
++    Locker locker { m_lock };
++    return m_droppedFrames;
++}
++
++void MediaFoundationMSEDecoder::run()
++{
++    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
++    while (true) {
++        RefPtr<MediaSampleMediaFoundation> sample;
++        bool flushTransform = false;
++        bool drainNow = false;
++        uint64_t generation = 0;
++        {
++            Locker locker { m_lock };
++            while (!m_stop) {
++                writePendingAudio();
++                bool soundWaiting = !m_isVideo && m_pendingAudioOffset < m_pendingAudio.size();
++                bool hasRoom = m_isVideo ? m_frames.size() < (m_playing ? maximumQueuedFrames : maximumQueuedFramesWhilePaused) : !soundWaiting;
++                if (m_flushTransform || (hasRoom && (!m_input.isEmpty() || (m_endOfStream && !m_ended))))
++                    break;
++                if (soundWaiting)
++                    m_condition.waitFor(m_lock, audioPollInterval);
++                else
++                    m_condition.wait(m_lock);
++            }
++            if (m_stop)
++                break;
++            generation = m_generation;
++            flushTransform = std::exchange(m_flushTransform, false);
++            if (!flushTransform) {
++                if (!m_input.isEmpty()) {
++                    sample = m_input.takeFirst();
++                    if (m_isVideo && sample->isNonDisplaying())
++                        m_nonDisplayingTimes.append(toMediaFoundationTime(sample->presentationTime()));
++                    signalReadyForMoreSamplesIfNeeded();
++                } else
++                    drainNow = true;
++            }
++        }
++        if (flushTransform) {
++            if (m_transform)
++                m_transform->flush();
++            continue;
++        }
++        if (sample)
++            decode(*sample, generation);
++        else if (drainNow)
++            drain(generation);
++    }
++    m_transform = nullptr;
++    CoUninitialize();
++}
++
++bool MediaFoundationMSEDecoder::ensureTransform(const MediaFoundationTrackConfiguration& configuration)
++{
++    if (m_transform && m_transform->accepts(configuration)) {
++        m_transform->setConfiguration(configuration);
++        return true;
++    }
++    m_transform = Transform::create(configuration);
++    if (!m_transform) {
++        postToClient([](auto& client) { client.decoderFailed(); });
++        return false;
++    }
++    if (m_isVideo) {
++        postToClient([naturalSize = m_transform->naturalSize(), aperture = m_transform->aperture()](auto& client) {
++            client.decoderVideoFormatChanged(naturalSize, aperture);
++        });
++    }
++    return true;
++}
++
++void MediaFoundationMSEDecoder::decode(MediaSampleMediaFoundation& sample, uint64_t generation)
++{
++    if (!ensureTransform(sample.configuration()))
++        return;
++    HRESULT hr = m_transform->processInput(sample);
++    if (hr == MF_E_NOTACCEPTING) {
++        receiveOutput(generation);
++        hr = m_transform->processInput(sample);
++    }
++    if (FAILED(hr)) {
++        Locker locker { m_lock };
++        ++m_droppedFrames;
++        return;
++    }
++    receiveOutput(generation);
++}
++
++void MediaFoundationMSEDecoder::drain(uint64_t generation)
++{
++    if (m_transform) {
++        m_transform->startDrain();
++        receiveOutput(generation);
++        // A drained transform takes new input after a key frame.
++        m_transform->flush();
++    }
++    Locker locker { m_lock };
++    if (generation == m_generation)
++        m_ended = true;
++}
++
++void MediaFoundationMSEDecoder::receiveOutput(uint64_t generation)
++{
++    while (m_transform) {
++        std::optional<Transform::VideoOutput> video;
++        std::optional<Transform::AudioOutput> audio;
++        auto status = m_transform->processOutput(video, audio);
++        if (status != Transform::OutputStatus::Output)
++            return;
++        if (video) {
++            FloatRect aperture = m_transform->aperture();
++            if (video->surface && (cairo_image_surface_get_width(video->surface.get()) != static_cast<int>(m_lastFrameSize.width()) || cairo_image_surface_get_height(video->surface.get()) != static_cast<int>(m_lastFrameSize.height()))) {
++                m_lastFrameSize = IntSize(cairo_image_surface_get_width(video->surface.get()), cairo_image_surface_get_height(video->surface.get()));
++                postToClient([naturalSize = m_transform->naturalSize(), aperture](auto& client) {
++                    client.decoderVideoFormatChanged(naturalSize, aperture);
++                });
++            }
++            deliverVideo(video->time, WTF::move(video->surface), generation);
++        } else if (audio)
++            deliverAudio(audio->time, audio->samples.span(), m_transform->sampleRate(), m_transform->channels(), generation);
++    }
++}
++
++void MediaFoundationMSEDecoder::deliverVideo(const MediaTime& time, RefPtr<cairo_surface_t>&& surface, uint64_t generation)
++{
++    bool first;
++    {
++        Locker locker { m_lock };
++        if (generation != m_generation)
++            return;
++        int64_t key = toMediaFoundationTime(time);
++        auto index = m_nonDisplayingTimes.find(key);
++        if (index != notFound) {
++            m_nonDisplayingTimes.removeAt(index);
++            return;
++        }
++        if (!surface) {
++            ++m_droppedFrames;
++            return;
++        }
++        ++m_decodedFrames;
++        first = m_frames.isEmpty();
++        // Frames come out in presentation order; keep the queue sorted anyway.
++        size_t position = m_frames.size();
++        while (position && m_frames[position - 1].time > time)
++            --position;
++        m_frames.insert(position, Frame { time, WTF::move(surface) });
++    }
++    if (first)
++        postToClient([](auto& client) { client.decoderDidDecodeVideo(); });
++}
++
++void MediaFoundationMSEDecoder::ensureAudioOutput(uint32_t sampleRate, uint32_t channels)
++{
++    {
++        Locker locker { m_lock };
++        if (m_audioSampleRate == sampleRate && m_audioChannels == channels && (m_audio || m_audioOutputFailed))
++            return;
++    }
++    // Null without an output (no factory, or no device): the video then plays on without sound.
++    auto audio = MediaFoundationAudioOutput::create(sampleRate, channels);
++    RefPtr<MediaFoundationAudioOutput> previous;
++    {
++        Locker locker { m_lock };
++        m_audioOutputFailed = !audio;
++        previous = std::exchange(m_audio, WTF::move(audio));
++        m_audioSampleRate = sampleRate;
++        m_audioChannels = channels;
++        m_audioStartTime = std::nullopt;
++    }
++    postToClient([previous = WTF::move(previous)](auto& client) {
++        if (previous)
++            previous->stop();
++        client.decoderAudioOutputChanged();
++    });
++}
++
++void MediaFoundationMSEDecoder::deliverAudio(const MediaTime& time, std::span<const float> samples, uint32_t sampleRate, uint32_t channels, uint64_t generation)
++{
++    if (!sampleRate || !channels || samples.empty())
++        return;
++    ensureAudioOutput(sampleRate, channels);
++    Locker locker { m_lock };
++    if (generation != m_generation || !m_audio)
++        return;
++    MediaTime start = time;
++    size_t frames = samples.size() / channels;
++    if (m_audioDropBefore.isValid()) {
++        MediaTime end = time + MediaTime(frames, sampleRate);
++        if (end <= m_audioDropBefore)
++            return;
++        if (time < m_audioDropBefore) {
++            size_t skip = std::min<size_t>(frames, static_cast<size_t>((m_audioDropBefore - time).toDouble() * sampleRate));
++            samples = samples.subspan(skip * channels);
++            start = m_audioDropBefore;
++        }
++        m_audioDropBefore = MediaTime::invalidTime();
++    }
++    if (m_pendingAudioOffset >= m_pendingAudio.size()) {
++        m_pendingAudio.clear();
++        m_pendingAudioOffset = 0;
++        m_pendingAudioTime = start;
++    }
++    m_pendingAudio.append(samples);
++    ++m_decodedFrames;
++    writePendingAudio();
++}
++
++void MediaFoundationMSEDecoder::writePendingAudio()
++{
++    if (!m_audio || !m_audio->isReady() || m_pendingAudioOffset >= m_pendingAudio.size() || !m_audioChannels)
++        return;
++    bool startsOutput = !m_audio->writtenFrames();
++    size_t written = m_audio->write(m_pendingAudio.span().subspan(m_pendingAudioOffset));
++    if (written && (startsOutput || !m_audioStartTime))
++        m_audioStartTime = m_pendingAudioTime;
++    m_pendingAudioOffset += written * m_audioChannels;
++    m_pendingAudioTime = m_pendingAudioTime + MediaTime(written, m_audioSampleRate);
++    if (m_pendingAudioOffset >= m_pendingAudio.size()) {
++        m_pendingAudio.clear();
++        m_pendingAudioOffset = 0;
++    }
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.h b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.h
+new file mode 100644
+index 000000000..1b4e1f5d3
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.h
+@@ -0,0 +1,234 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "FloatRect.h"
++#include "IntSize.h"
++#include "FragmentedMP4Parser.h"
++#include "MediaFoundationAudioOutput.h"
++#include "MediaSample.h"
++#include "RefPtrCairo.h"
++#include "SharedBuffer.h"
++#include <wtf/Condition.h>
++#include <wtf/Function.h>
++#include <wtf/Lock.h>
++#include <wtf/Threading.h>
++#include <wtf/WeakPtr.h>
++
++namespace WebCore {
++
++// What the samples of a track need for decoding, from its initialization segment.
++class MediaFoundationTrackConfiguration : public ThreadSafeRefCounted<MediaFoundationTrackConfiguration> {
++public:
++    static Ref<MediaFoundationTrackConfiguration> create(const FragmentedMP4::Track& track) { return adoptRef(*new MediaFoundationTrackConfiguration(track)); }
++    const FragmentedMP4::Track& track() const { return m_track; }
++    bool isVideo() const { return m_track.kind == FragmentedMP4::TrackKind::Video; }
++
++private:
++    explicit MediaFoundationTrackConfiguration(const FragmentedMP4::Track& track)
++        : m_track(track)
++    {
++    }
++    const FragmentedMP4::Track m_track;
++};
++
++// One coded frame, as the parser found it.
++class MediaSampleMediaFoundation final : public MediaSample {
++public:
++    static Ref<MediaSampleMediaFoundation> create(Ref<SharedBuffer>&& data, Ref<MediaFoundationTrackConfiguration>&& configuration, TrackID trackID, const MediaTime& presentationTime, const MediaTime& decodeTime, const MediaTime& duration, SampleFlags flags)
++    {
++        return adoptRef(*new MediaSampleMediaFoundation(WTF::move(data), WTF::move(configuration), trackID, presentationTime, decodeTime, duration, flags));
++    }
++
++    const SharedBuffer& data() const { return m_data.get(); }
++    const MediaFoundationTrackConfiguration& configuration() const { return m_configuration.get(); }
++
++    MediaTime presentationTime() const final { return m_presentationTime; }
++    MediaTime decodeTime() const final { return m_decodeTime; }
++    MediaTime duration() const final { return m_duration; }
++    TrackID trackID() const final { return m_trackID; }
++    size_t sizeInBytes() const final { return m_data->size() + sizeof(*this); }
++    FloatSize presentationSize() const final { return { static_cast<float>(m_configuration->track().width), static_cast<float>(m_configuration->track().height) }; }
++    void offsetTimestampsBy(const MediaTime& offset) final
++    {
++        m_presentationTime += offset;
++        m_decodeTime += offset;
++    }
++    void setTimestamps(const MediaTime& presentationTime, const MediaTime& decodeTime) final
++    {
++        m_presentationTime = presentationTime;
++        m_decodeTime = decodeTime;
++    }
++    Ref<MediaSample> createNonDisplayingCopy() const final
++    {
++        return create(m_data.copyRef(), m_configuration.copyRef(), m_trackID, m_presentationTime, m_decodeTime, m_duration, static_cast<SampleFlags>(m_flags | IsNonDisplaying));
++    }
++    Ref<MediaSample> createCopyWithAdjustedStartTime(const MediaTime& offset) const final
++    {
++        MediaTime clamped = std::max(MediaTime::zeroTime(), std::min(offset, m_duration));
++        return create(m_data.copyRef(), m_configuration.copyRef(), m_trackID, m_presentationTime + clamped, m_decodeTime + clamped, m_duration - clamped, m_flags);
++    }
++    SampleFlags flags() const final { return m_flags; }
++    PlatformSample platformSample() const final { return PlatformSample { static_cast<const MockSampleBox*>(nullptr) }; }
++    Type type() const final { return Type::None; }
++
++private:
++    MediaSampleMediaFoundation(Ref<SharedBuffer>&& data, Ref<MediaFoundationTrackConfiguration>&& configuration, TrackID trackID, const MediaTime& presentationTime, const MediaTime& decodeTime, const MediaTime& duration, SampleFlags flags)
++        : m_data(WTF::move(data))
++        , m_configuration(WTF::move(configuration))
++        , m_trackID(trackID)
++        , m_presentationTime(presentationTime)
++        , m_decodeTime(decodeTime)
++        , m_duration(duration)
++        , m_flags(flags)
++    {
++    }
++
++    const Ref<SharedBuffer> m_data;
++    const Ref<MediaFoundationTrackConfiguration> m_configuration;
++    const TrackID m_trackID;
++    MediaTime m_presentationTime;
++    MediaTime m_decodeTime;
++    const MediaTime m_duration;
++    const SampleFlags m_flags;
++};
++
++class MediaFoundationMSEDecoderClient : public CanMakeWeakPtr<MediaFoundationMSEDecoderClient> {
++public:
++    virtual ~MediaFoundationMSEDecoderClient() = default;
++    virtual void ref() const = 0;
++    virtual void deref() const = 0;
++    // Main thread.
++    virtual void decoderDidDecodeVideo() = 0;
++    virtual void decoderVideoFormatChanged(FloatSize naturalSize, FloatRect aperture) = 0;
++    virtual void decoderAudioOutputChanged() = 0;
++    virtual void decoderFailed() = 0;
++};
++
++// Decodes one track of a SourceBuffer with a Media Foundation transform (MFT) on a thread of its
++// own. SourceBufferPrivateMediaFoundation feeds it the coded frames the Media Source code picks
++// (in decode order, from the last random access point); decoded video frames queue here for the
++// player, decoded sound goes straight to a MediaFoundationAudioOutput (played by the browser
++// process, like MediaPlayerPrivateMediaFoundationReader's).
++class MediaFoundationMSEDecoder final : public ThreadSafeRefCounted<MediaFoundationMSEDecoder> {
++public:
++    static Ref<MediaFoundationMSEDecoder> create(bool isVideo, TrackID);
++    ~MediaFoundationMSEDecoder();
++
++    bool isVideo() const { return m_isVideo; }
++    TrackID trackID() const { return m_trackID; }
++    void setTrackID(TrackID trackID) { m_trackID = trackID; }
++
++    // Main thread.
++    void setClient(MediaFoundationMSEDecoderClient*);
++    void enqueue(Ref<MediaSampleMediaFoundation>&&);
++    bool isReadyForMoreSamples();
++    void notifyWhenReadyForMoreSamples(Function<void()>&&);
++    // Drops everything queued or decoding. Sound before `startTime` is cut once decoded.
++    void flush(const MediaTime& startTime);
++    // No more samples until a flush: the decoder gives up the frames it holds back.
++    void endOfStream();
++    void setPlaying(bool);
++    void shutdown();
++
++    // Video, main thread: the latest frame due at `clock`, dropping the ones before it.
++    RefPtr<cairo_surface_t> takeFrame(const MediaTime& clock, MediaTime& frameTime);
++    RefPtr<cairo_surface_t> firstFrame(MediaTime& frameTime);
++    bool isStarved();
++    bool isEnded();
++
++    // Sound, main thread.
++    RefPtr<MediaFoundationAudioOutput> audioOutput();
++    uint32_t audioSampleRate();
++    // Media time of the first sound frame written since the last flush.
++    std::optional<MediaTime> audioStartTime();
++    bool audioDone();
++
++    uint64_t decodedFrames();
++    uint64_t droppedFrames();
++
++private:
++    class Transform;
++    struct Frame {
++        MediaTime time;
++        RefPtr<cairo_surface_t> surface;
++    };
++
++    MediaFoundationMSEDecoder(bool isVideo, TrackID);
++
++    void run();
++    void decode(MediaSampleMediaFoundation&, uint64_t generation);
++    void drain(uint64_t generation);
++    bool ensureTransform(const MediaFoundationTrackConfiguration&);
++    void receiveOutput(uint64_t generation);
++    void deliverVideo(const MediaTime&, RefPtr<cairo_surface_t>&&, uint64_t generation);
++    void deliverAudio(const MediaTime&, std::span<const float>, uint32_t sampleRate, uint32_t channels, uint64_t generation);
++    void writePendingAudio() WTF_REQUIRES_LOCK(m_lock);
++    void ensureAudioOutput(uint32_t sampleRate, uint32_t channels);
++    void signalReadyForMoreSamplesIfNeeded() WTF_REQUIRES_LOCK(m_lock);
++    template<typename Function> void postToClient(Function&&);
++
++    const bool m_isVideo;
++    std::atomic<TrackID> m_trackID;
++    RefPtr<Thread> m_thread;
++    WeakPtr<MediaFoundationMSEDecoderClient> m_client; // Main thread.
++
++    Lock m_lock;
++    Condition m_condition;
++    bool m_stop WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_playing WTF_GUARDED_BY_LOCK(m_lock) { false };
++    uint64_t m_generation WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    bool m_flushTransform WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_endOfStream WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_ended WTF_GUARDED_BY_LOCK(m_lock) { false };
++    Deque<Ref<MediaSampleMediaFoundation>> m_input WTF_GUARDED_BY_LOCK(m_lock);
++    Function<void()> m_readyForMoreSamples WTF_GUARDED_BY_LOCK(m_lock);
++    bool m_readyCallbackPosted WTF_GUARDED_BY_LOCK(m_lock) { false };
++    Vector<Frame> m_frames WTF_GUARDED_BY_LOCK(m_lock); // In presentation order.
++    Vector<int64_t> m_nonDisplayingTimes WTF_GUARDED_BY_LOCK(m_lock); // Of video frames to decode, not show.
++    MediaTime m_audioDropBefore WTF_GUARDED_BY_LOCK(m_lock) { MediaTime::invalidTime() };
++    std::optional<MediaTime> m_audioStartTime WTF_GUARDED_BY_LOCK(m_lock);
++    RefPtr<MediaFoundationAudioOutput> m_audio WTF_GUARDED_BY_LOCK(m_lock);
++    uint32_t m_audioSampleRate WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    uint32_t m_audioChannels WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    Vector<float> m_pendingAudio WTF_GUARDED_BY_LOCK(m_lock);
++    size_t m_pendingAudioOffset WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    MediaTime m_pendingAudioTime WTF_GUARDED_BY_LOCK(m_lock);
++    uint64_t m_decodedFrames WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    uint64_t m_droppedFrames WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++
++    bool m_audioOutputFailed WTF_GUARDED_BY_LOCK(m_lock) { false };
++
++    // Decoder thread only.
++    std::unique_ptr<Transform> m_transform;
++    IntSize m_lastFrameSize;
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
+index de14727a6..839052d81 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
+@@ -577,10 +577,18 @@ static bool canDecode(StringView codec)
+     return decodable;
+ }
+ 
++bool MediaPlayerPrivateMediaFoundation::canDecodeCodec(StringView codec)
++{
++    return canDecode(codec);
++}
++
+ MediaPlayer::SupportsType MediaPlayerPrivateMediaFoundation::supportsType(const MediaEngineSupportParameters& parameters)
+ {
+     if (!parameters.type)
+         return MediaPlayer::SupportsType::IsNotSupported;
++    // Media Source goes to MediaPlayerPrivateMediaFoundationMSE.
++    if (parameters.platformType != PlatformMediaDecodingType::FileOrHLS)
++        return MediaPlayer::SupportsType::IsNotSupported;
+ 
+     if (!mimeTypeCache().contains(parameters.type->essence()))
+         return MediaPlayer::SupportsType::IsNotSupported;
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.h b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.h
+index edb160a14..a65f1fb8e 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.h
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.h
+@@ -72,8 +72,14 @@ public:
+     // Makes the Store's decoders (VP9, AV1, ...) usable in a sandboxed page process. Call before
+     // creating a Source Reader; does the work once.
+     static void registerStoreDecoders();
++    // Whether a decoder on this machine takes the RFC 6381 codec ("avc1.64001F", "vp09...", "opus").
++    static bool canDecodeCodec(StringView);
+ 
+     void load(const String& url) final;
++#if ENABLE(MEDIA_SOURCE)
++    // Media Source is MediaPlayerPrivateMediaFoundationMSE's: failing lets MediaPlayer move on to it.
++    void load(const URL&, const LoadOptions&, MediaSourcePrivateClient&) final { onNetworkStateChanged(MediaPlayer::NetworkState::FormatError); }
++#endif
+     void cancelLoad() final;
+ 
+     void play() final;
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp
+new file mode 100644
+index 000000000..a24c0add2
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp
+@@ -0,0 +1,566 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaPlayerPrivateMediaFoundationMSE.h"
++
++#if ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "GraphicsContext.h"
++#include "MediaPlayer.h"
++#include "MediaPlayerPrivateMediaFoundation.h"
++#include "MediaSourcePrivateClient.h"
++#include "MediaSourcePrivateMediaFoundation.h"
++#include "NativeImage.h"
++#include <cairo.h>
++#include <mfapi.h>
++#include <wtf/MainThread.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/TZoneMallocInlines.h>
++
++namespace WebCore {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaPlayerPrivateMediaFoundationMSE);
++
++static constexpr Seconds tickInterval = 8_ms;
++// While no frame has come for this long past the one on screen (and no sound keeps time), the
++// clock waits for data.
++static constexpr double maximumFrameLateness = 0.1;
++
++class MediaPlayerFactoryMediaFoundationMSE final : public MediaPlayerFactory {
++    WTF_MAKE_TZONE_ALLOCATED_INLINE(MediaPlayerFactoryMediaFoundationMSE);
++    WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(MediaPlayerFactoryMediaFoundationMSE);
++private:
++    MediaPlayerEnums::MediaEngineIdentifier identifier() const final { return MediaPlayerEnums::MediaEngineIdentifier::MediaFoundationMSE; }
++    Ref<MediaPlayerPrivateInterface> createMediaEnginePlayer(MediaPlayer& player) const final { return adoptRef(*new MediaPlayerPrivateMediaFoundationMSE(player)); }
++    void getSupportedTypes(HashSet<String>& types) const final { MediaPlayerPrivateMediaFoundationMSE::getSupportedTypes(types); }
++    MediaPlayer::SupportsType supportsTypeAndCodecs(const MediaEngineSupportParameters& parameters) const final { return MediaPlayerPrivateMediaFoundationMSE::supportsType(parameters); }
++};
++
++void MediaPlayerPrivateMediaFoundationMSE::registerMediaEngine(MediaEngineRegistrar registrar)
++{
++    registrar(makeUnique<MediaPlayerFactoryMediaFoundationMSE>());
++}
++
++static const HashSet<String>& mimeTypes()
++{
++    static NeverDestroyed types = HashSet<String> { "video/mp4"_s, "audio/mp4"_s };
++    return types;
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::getSupportedTypes(HashSet<String>& types)
++{
++    types = mimeTypes();
++}
++
++// The codecs FragmentedMP4Parser and MediaFoundationMSEDecoder handle, when this machine has a
++// decoder for them.
++static bool canPlayCodec(StringView codec)
++{
++    bool handled = codec.startsWithIgnoringASCIICase("avc1."_s) || codec.startsWithIgnoringASCIICase("avc3."_s)
++        || equalLettersIgnoringASCIICase(codec, "avc1"_s) || equalLettersIgnoringASCIICase(codec, "mp4a.40"_s) || codec.startsWithIgnoringASCIICase("mp4a.40."_s);
++    return handled && MediaPlayerPrivateMediaFoundation::canDecodeCodec(codec);
++}
++
++MediaPlayer::SupportsType MediaPlayerPrivateMediaFoundationMSE::supportsType(const MediaEngineSupportParameters& parameters)
++{
++    if (parameters.platformType != PlatformMediaDecodingType::MediaSource || !parameters.type)
++        return MediaPlayer::SupportsType::IsNotSupported;
++    if (!mimeTypes().contains(parameters.type->essence()))
++        return MediaPlayer::SupportsType::IsNotSupported;
++    auto codecs = parameters.type->codecs();
++    if (codecs.isEmpty())
++        return MediaPlayer::SupportsType::MayBeSupported;
++    for (auto& codec : codecs) {
++        if (!canPlayCodec(codec))
++            return MediaPlayer::SupportsType::IsNotSupported;
++    }
++    return MediaPlayer::SupportsType::IsSupported;
++}
++
++MediaPlayerPrivateMediaFoundationMSE::MediaPlayerPrivateMediaFoundationMSE(MediaPlayer& player)
++    : m_player(player)
++    , m_timer(RunLoop::mainSingleton(), "MediaPlayerPrivateMediaFoundationMSE::Timer"_s, this, &MediaPlayerPrivateMediaFoundationMSE::tick)
++#if !RELEASE_LOG_DISABLED
++    , m_logger(player.mediaPlayerLogger())
++    , m_logIdentifier(player.mediaPlayerLogIdentifier())
++#endif
++{
++    MFStartup(MF_VERSION, MFSTARTUP_FULL);
++}
++
++MediaPlayerPrivateMediaFoundationMSE::~MediaPlayerPrivateMediaFoundationMSE()
++{
++    shutdown();
++    MFShutdown();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::shutdown()
++{
++    m_timer.stop();
++    if (m_audio)
++        m_audio->stop();
++    m_audio = nullptr;
++    if (auto decoder = std::exchange(m_videoDecoder, nullptr))
++        decoder->setClient(nullptr);
++    if (auto decoder = std::exchange(m_audioDecoder, nullptr))
++        decoder->setClient(nullptr);
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::load(const String&)
++{
++    // Plain URLs are MediaPlayerPrivateMediaFoundation's.
++    setNetworkState(MediaPlayer::NetworkState::FormatError);
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::load(const URL&, const LoadOptions&, MediaSourcePrivateClient& client)
++{
++    if (RefPtr existing = dynamicDowncast<MediaSourcePrivateMediaFoundation>(client.mediaSourcePrivate())) {
++        existing->setPlayer(this);
++        m_mediaSourcePrivate = WTF::move(existing);
++        client.reOpen();
++    } else
++        m_mediaSourcePrivate = MediaSourcePrivateMediaFoundation::create(*this, client);
++    setNetworkState(MediaPlayer::NetworkState::Loading);
++    for (auto& decoder : m_mediaSourcePrivate->decoders())
++        decoderAdded(decoder);
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::cancelLoad()
++{
++    shutdown();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::decoderAdded(MediaFoundationMSEDecoder& decoder)
++{
++    auto& slot = decoder.isVideo() ? m_videoDecoder : m_audioDecoder;
++    if (slot)
++        return; // One track of each kind plays.
++    slot = &decoder;
++    decoder.setClient(this);
++    decoder.setPlaying(!m_paused);
++    if (!decoder.isVideo())
++        decoderAudioOutputChanged();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::decoderRemoved(MediaFoundationMSEDecoder& decoder)
++{
++    if (m_videoDecoder == &decoder) {
++        m_videoDecoder = nullptr;
++        decoder.setClient(nullptr);
++    } else if (m_audioDecoder == &decoder) {
++        if (m_audio)
++            m_audio->stop();
++        m_audio = nullptr;
++        m_audioClockDone = true;
++        m_audioDecoder = nullptr;
++        decoder.setClient(nullptr);
++    }
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::startTimerIfNeeded()
++{
++    if (!m_paused && !m_ended && !m_timer.isActive())
++        m_timer.startRepeating(tickInterval);
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::play()
++{
++    if (!m_paused)
++        return;
++    m_paused = false;
++    m_clockStart = MonotonicTime::now();
++    if (m_videoDecoder)
++        m_videoDecoder->setPlaying(true);
++    if (m_audioDecoder)
++        m_audioDecoder->setPlaying(true);
++    if (m_audio && !m_ended && m_rate == 1)
++        m_audio->start();
++    startTimerIfNeeded();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::pause()
++{
++    if (m_paused)
++        return;
++    m_clockBase = clockTime();
++    m_paused = true;
++    if (m_videoDecoder)
++        m_videoDecoder->setPlaying(false);
++    if (m_audioDecoder)
++        m_audioDecoder->setPlaying(false);
++    if (m_audio)
++        m_audio->stop();
++    m_timer.stop();
++}
++
++bool MediaPlayerPrivateMediaFoundationMSE::timeIsProgressing() const
++{
++    return !m_paused && !m_ended && !m_seekTarget && m_rate;
++}
++
++bool MediaPlayerPrivateMediaFoundationMSE::hasVideo() const
++{
++    return m_mediaSourcePrivate && m_mediaSourcePrivate->hasVideo();
++}
++
++bool MediaPlayerPrivateMediaFoundationMSE::hasAudio() const
++{
++    return m_mediaSourcePrivate && m_mediaSourcePrivate->hasAudio();
++}
++
++MediaTime MediaPlayerPrivateMediaFoundationMSE::duration() const
++{
++    return m_mediaSourcePrivate ? m_mediaSourcePrivate->duration() : MediaTime::zeroTime();
++}
++
++std::optional<MediaTime> MediaPlayerPrivateMediaFoundationMSE::audioClockTime() const
++{
++    // Sound plays at its own speed only: other rates play without it, on the system clock.
++    if (!m_audio || !m_audioDecoder || m_audioClockDone || m_rate != 1)
++        return std::nullopt;
++    auto start = m_audioDecoder->audioStartTime();
++    // No sound written since the start or the last seek: wait for it.
++    if (!start)
++        return m_clockBase;
++    auto played = m_audio->playedFrames();
++    uint32_t sampleRate = m_audioDecoder->audioSampleRate();
++    if (!played || !sampleRate)
++        return std::nullopt;
++    return std::max(m_clockBase, *start + MediaTime(*played, sampleRate));
++}
++
++MediaTime MediaPlayerPrivateMediaFoundationMSE::clockTime() const
++{
++    if (m_paused || m_seekTarget)
++        return m_clockBase;
++    if (auto time = audioClockTime())
++        return *time;
++    return m_clockBase + MediaTime::createWithDouble((MonotonicTime::now() - m_clockStart).seconds() * m_rate);
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::setClock(const MediaTime& time)
++{
++    m_clockBase = time;
++    m_clockStart = MonotonicTime::now();
++}
++
++MediaTime MediaPlayerPrivateMediaFoundationMSE::currentTime() const
++{
++    if (m_seekTarget)
++        return m_seekTarget->time;
++    MediaTime time = clockTime();
++    MediaTime end = duration();
++    if (m_ended || (end.isFinite() && time > end))
++        return end.isFinite() ? end : time;
++    return std::max(time, MediaTime::zeroTime());
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::showFrame(RefPtr<cairo_surface_t>&& frame, const MediaTime& time)
++{
++    m_currentFrame = WTF::move(frame);
++    m_currentFrameTime = time;
++    if (RefPtr player = m_player.get())
++        player->repaint();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::tick()
++{
++    if (m_paused || m_ended || m_seekTarget)
++        return;
++
++    // The sound is over (or its device is gone): keep time with the system clock from here.
++    if (m_audio && m_audioDecoder && !m_audioClockDone) {
++        auto played = m_audio->playedFrames();
++        bool drained = played && m_audioDecoder->audioDone() && *played >= m_audio->writtenFrames();
++        if (!played || drained) {
++            MediaTime time = m_lastAudioClockTime;
++            if (auto audioTime = audioClockTime())
++                time = *audioTime;
++            m_audioClockDone = true;
++            setClock(time);
++        }
++    }
++
++    MediaTime now = clockTime();
++    bool audioKeepsTime = m_audio && m_audioDecoder && !m_audioClockDone && m_rate == 1;
++    if (audioKeepsTime)
++        m_lastAudioClockTime = now;
++
++    if (m_videoDecoder) {
++        MediaTime frameTime;
++        if (auto frame = m_videoDecoder->takeFrame(now, frameTime))
++            showFrame(WTF::move(frame), frameTime);
++        else if (m_videoDecoder->isStarved() && !audioKeepsTime) {
++            // Waiting for data: hold the clock just past the frame on screen.
++            MediaTime limit = m_currentFrameTime.isValid() ? m_currentFrameTime + MediaTime::createWithDouble(maximumFrameLateness) : m_clockBase;
++            if (now > limit)
++                setClock(limit);
++        }
++    }
++
++    MediaTime end = duration();
++    bool sourceEnded = m_mediaSourcePrivate && m_mediaSourcePrivate->isEnded();
++    bool atEnd = sourceEnded && end.isFinite() && now >= end;
++    if (sourceEnded) {
++        bool videoDone = !m_videoDecoder || m_videoDecoder->isEnded();
++        bool audioDone = !m_audioDecoder || !m_audio || m_audioClockDone;
++        if (videoDone && audioDone && (m_videoDecoder || m_audioDecoder) && now >= end - MediaTime::createWithDouble(maximumFrameLateness))
++            atEnd = true;
++    }
++    if (atEnd) {
++        m_ended = true;
++        setClock(end.isFinite() ? end : now);
++        m_timer.stop();
++        if (m_audio)
++            m_audio->stop();
++        if (RefPtr player = m_player.get())
++            player->timeChanged();
++    }
++}
++
++Ref<MediaTimePromise> MediaPlayerPrivateMediaFoundationMSE::seekToTarget(const SeekTarget& target)
++{
++    if (auto previous = std::exchange(m_seekPromise, std::nullopt))
++        previous->reject(PlatformMediaError::Cancelled);
++    m_seekTarget = target;
++    m_ended = false;
++    m_seekPromise.emplace(PlatformMediaError::Cancelled);
++    Ref<MediaTimePromise> promise = *m_seekPromise;
++    RefPtr mediaSource = m_mediaSourcePrivate;
++    if (!mediaSource) {
++        m_seekPromise->reject(PlatformMediaError::NotSupportedError);
++        m_seekPromise = std::nullopt;
++        m_seekTarget = std::nullopt;
++        return promise;
++    }
++
++    mediaSource->waitForTarget(target)->whenSettled(RunLoop::currentSingleton(), [weakThis = WeakPtr { *this }, target](auto&& result) {
++        RefPtr protectedThis = weakThis.get();
++        if (!protectedThis || !protectedThis->m_seekTarget || protectedThis->m_seekTarget->time != target.time)
++            return;
++        if (!result) {
++            protectedThis->m_seekTarget = std::nullopt;
++            if (auto seekPromise = std::exchange(protectedThis->m_seekPromise, std::nullopt))
++                seekPromise->reject(result.error());
++            return;
++        }
++        MediaTime seekTime = *result;
++        // The decoders are flushed and fed again from the key frame before `seekTime`.
++        protect(protectedThis->m_mediaSourcePrivate)->reenqueueMediaForTime(seekTime)->whenSettled(RunLoop::currentSingleton(), [weakThis, target, seekTime](auto&&) {
++            RefPtr protectedThis = weakThis.get();
++            if (!protectedThis || !protectedThis->m_seekTarget || protectedThis->m_seekTarget->time != target.time)
++                return;
++            protectedThis->m_seekTarget = std::nullopt;
++            protectedThis->setClock(seekTime);
++            protectedThis->m_currentFrameTime = MediaTime::invalidTime();
++            protectedThis->m_audioClockDone = false;
++            protectedThis->m_lastAudioClockTime = seekTime;
++            if (protectedThis->m_audio && !protectedThis->m_paused && protectedThis->m_rate == 1)
++                protectedThis->m_audio->start();
++            if (auto seekPromise = std::exchange(protectedThis->m_seekPromise, std::nullopt))
++                seekPromise->resolve(seekTime);
++            if (RefPtr player = protectedThis->m_player.get())
++                player->timeChanged();
++            protectedThis->startTimerIfNeeded();
++        });
++    });
++    return promise;
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::setRate(float rate)
++{
++    if (rate == m_rate)
++        return;
++    MediaTime now = clockTime();
++    bool hadSound = m_rate == 1;
++    m_rate = rate;
++    setClock(now);
++    if (!m_audio)
++        return;
++    if (hadSound && rate != 1)
++        m_audio->stop();
++    else if (!hadSound && rate == 1 && !m_ended) {
++        // Back to normal speed: the sound restarts where the picture is.
++        m_audioClockDone = false;
++        m_lastAudioClockTime = now;
++        if (m_mediaSourcePrivate)
++            m_mediaSourcePrivate->reenqueueMediaForTime(now);
++        if (!m_paused)
++            m_audio->start();
++    }
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::setVolume(float volume)
++{
++    m_volume = volume;
++    if (m_audio)
++        m_audio->setVolume(m_muted ? 0 : m_volume);
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::setMuted(bool muted)
++{
++    m_muted = muted;
++    if (m_audio)
++        m_audio->setVolume(m_muted ? 0 : m_volume);
++}
++
++MediaPlayer::ReadyState MediaPlayerPrivateMediaFoundationMSE::readyState() const
++{
++    return m_mediaSourcePrivate ? m_mediaSourcePrivate->mediaPlayerReadyState() : MediaPlayer::ReadyState::HaveNothing;
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::readyStateFromMediaSourceChanged()
++{
++    if (RefPtr player = m_player.get())
++        player->readyStateChanged();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::characteristicsFromMediaSourceChanged()
++{
++    if (RefPtr player = m_player.get())
++        player->characteristicChanged();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::seekableRangesFromMediaSourceChanged()
++{
++    if (RefPtr player = m_player.get())
++        player->seekableTimeRangesChanged();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::mediaSourceHasRetrievedAllData()
++{
++    setNetworkState(MediaPlayer::NetworkState::Loaded);
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::mediaSourceDurationChanged()
++{
++    if (RefPtr player = m_player.get())
++        player->durationChanged();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::mediaSourceEnded()
++{
++    startTimerIfNeeded();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::notifyActiveSourceBuffersChanged()
++{
++    if (RefPtr player = m_player.get())
++        player->activeSourceBuffersChanged();
++}
++
++const PlatformTimeRanges& MediaPlayerPrivateMediaFoundationMSE::buffered() const
++{
++    m_buffered = m_mediaSourcePrivate ? m_mediaSourcePrivate->buffered() : PlatformTimeRanges();
++    return m_buffered;
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::paint(GraphicsContext& context, const FloatRect& rect)
++{
++    if (context.paintingDisabled() || !m_currentFrame)
++        return;
++    auto image = NativeImage::create(RefPtr { m_currentFrame });
++    if (!image)
++        return;
++    FloatRect source = m_videoAperture.isEmpty() ? FloatRect(0, 0, cairo_image_surface_get_width(m_currentFrame.get()), cairo_image_surface_get_height(m_currentFrame.get())) : m_videoAperture;
++    context.drawNativeImage(*image, rect, source);
++}
++
++ColorSpace MediaPlayerPrivateMediaFoundationMSE::colorSpace()
++{
++    return ColorSpace::SRGB();
++}
++
++std::optional<VideoPlaybackQualityMetrics> MediaPlayerPrivateMediaFoundationMSE::videoPlaybackQualityMetrics()
++{
++    if (!m_videoDecoder)
++        return std::nullopt;
++    VideoPlaybackQualityMetrics metrics;
++    metrics.totalVideoFrames = static_cast<uint32_t>(m_videoDecoder->decodedFrames());
++    metrics.droppedVideoFrames = static_cast<uint32_t>(m_videoDecoder->droppedFrames());
++    return metrics;
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::decoderDidDecodeVideo()
++{
++    // A paused or just-seeked video shows its first frame without waiting for the clock.
++    if (!m_videoDecoder || (m_currentFrame && m_currentFrameTime.isValid() && !m_paused))
++        return;
++    MediaTime frameTime;
++    if (auto frame = m_videoDecoder->firstFrame(frameTime)) {
++        if (!m_currentFrameTime.isValid() || m_paused)
++            showFrame(WTF::move(frame), frameTime);
++    }
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::decoderVideoFormatChanged(FloatSize naturalSize, FloatRect aperture)
++{
++    m_videoAperture = aperture;
++    if (naturalSize == m_naturalSize)
++        return;
++    m_naturalSize = naturalSize;
++    if (RefPtr player = m_player.get())
++        player->sizeChanged();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::decoderAudioOutputChanged()
++{
++    if (!m_audioDecoder)
++        return;
++    auto audio = m_audioDecoder->audioOutput();
++    if (audio == m_audio)
++        return;
++    if (m_audio)
++        m_audio->stop();
++    m_audio = WTF::move(audio);
++    m_audioClockDone = !m_audio;
++    if (!m_audio)
++        return;
++    m_audio->setVolume(m_muted ? 0 : m_volume);
++    if (!m_paused && !m_ended && m_rate == 1 && !m_seekTarget)
++        m_audio->start();
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::decoderFailed()
++{
++    m_timer.stop();
++    if (m_audio)
++        m_audio->stop();
++    setNetworkState(MediaPlayer::NetworkState::DecodeError);
++}
++
++void MediaPlayerPrivateMediaFoundationMSE::setNetworkState(MediaPlayer::NetworkState state)
++{
++    if (m_networkState == state)
++        return;
++    m_networkState = state;
++    if (RefPtr player = m_player.get())
++        player->networkStateChanged();
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h
+new file mode 100644
+index 000000000..9ef85c76e
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h
+@@ -0,0 +1,174 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "MediaFoundationMSEDecoder.h"
++#include "MediaPlayerPrivate.h"
++#include "PlatformTimeRanges.h"
++#include "RefPtrCairo.h"
++#include <wtf/RunLoop.h>
++#include <wtf/TZoneMalloc.h>
++
++namespace WebCore {
++
++class MediaSourcePrivateMediaFoundation;
++
++// Plays Media Source Extensions (what YouTube and most streaming sites use) on Windows. Media
++// Source code shared with the other ports keeps the coded frames; MediaFoundationMSEDecoder
++// decodes the ones it hands over, and this player shows the frames when their time comes, with
++// the sound's played-frame count as the clock (as MediaPlayerPrivateMediaFoundationReader does).
++class MediaPlayerPrivateMediaFoundationMSE final
++    : public MediaPlayerPrivateInterface
++    , public MediaFoundationMSEDecoderClient
++    , public RefCounted<MediaPlayerPrivateMediaFoundationMSE> {
++    WTF_MAKE_TZONE_ALLOCATED(MediaPlayerPrivateMediaFoundationMSE);
++public:
++    void ref() const final { RefCounted::ref(); }
++    void deref() const final { RefCounted::deref(); }
++
++    explicit MediaPlayerPrivateMediaFoundationMSE(MediaPlayer&);
++    ~MediaPlayerPrivateMediaFoundationMSE();
++
++    static void registerMediaEngine(MediaEngineRegistrar);
++    static MediaPlayer::SupportsType supportsType(const MediaEngineSupportParameters&);
++    static void getSupportedTypes(HashSet<String>&);
++
++    constexpr MediaPlayerType mediaPlayerType() const final { return MediaPlayerType::MediaFoundationMSE; }
++
++#if !RELEASE_LOG_DISABLED
++    uint64_t mediaPlayerLogIdentifier() { return m_logIdentifier; }
++    const Logger& mediaPlayerLogger() { return m_logger.get(); }
++#endif
++
++    // From MediaSourcePrivateMediaFoundation, on the main thread.
++    void mediaSourceDurationChanged();
++    void mediaSourceEnded();
++    void notifyActiveSourceBuffersChanged();
++    void decoderAdded(MediaFoundationMSEDecoder&);
++    void decoderRemoved(MediaFoundationMSEDecoder&);
++
++private:
++    void load(const String&) final;
++    void load(const URL&, const LoadOptions&, MediaSourcePrivateClient&) final;
++#if ENABLE(MEDIA_STREAM)
++    void load(MediaStreamPrivate&) final { setNetworkState(MediaPlayer::NetworkState::FormatError); }
++#endif
++    void cancelLoad() final;
++
++    void play() final;
++    void pause() final;
++    bool paused() const final { return m_paused; }
++    bool timeIsProgressing() const final;
++
++    bool supportsFullscreen() const final { return false; }
++    FloatSize naturalSize() const final { return m_naturalSize; }
++    bool hasVideo() const final;
++    bool hasAudio() const final;
++    void setPageIsVisible(bool) final { }
++
++    Ref<MediaTimePromise> seekToTarget(const SeekTarget&) final;
++    void setRate(float) final;
++    double rate() const final { return m_rate; }
++    MediaTime duration() const final;
++    MediaTime currentTime() const final;
++
++    void setVolume(float) final;
++    void setMuted(bool) final;
++
++    MediaPlayer::NetworkState networkState() const final { return m_networkState; }
++    MediaPlayer::ReadyState readyState() const final;
++    void readyStateFromMediaSourceChanged() final;
++    void characteristicsFromMediaSourceChanged() final;
++    void seekableRangesFromMediaSourceChanged() final;
++    void mediaSourceHasRetrievedAllData() final;
++
++    MediaTime maxTimeSeekable() const final { return duration(); }
++    const PlatformTimeRanges& buffered() const final;
++    bool didLoadingProgress() const final { return false; }
++
++    void paint(GraphicsContext&, const FloatRect&) final;
++    ColorSpace colorSpace() final;
++    std::optional<VideoPlaybackQualityMetrics> videoPlaybackQualityMetrics() final;
++
++    // MediaFoundationMSEDecoderClient
++    void decoderDidDecodeVideo() final;
++    void decoderVideoFormatChanged(FloatSize naturalSize, FloatRect aperture) final;
++    void decoderAudioOutputChanged() final;
++    void decoderFailed() final;
++
++    void tick();
++    MediaTime clockTime() const;
++    std::optional<MediaTime> audioClockTime() const;
++    void setClock(const MediaTime&);
++    void setNetworkState(MediaPlayer::NetworkState);
++    void showFrame(RefPtr<cairo_surface_t>&&, const MediaTime&);
++    void startTimerIfNeeded();
++    void shutdown();
++
++    ThreadSafeWeakPtr<MediaPlayer> m_player;
++    RefPtr<MediaSourcePrivateMediaFoundation> m_mediaSourcePrivate;
++    RefPtr<MediaFoundationMSEDecoder> m_videoDecoder;
++    RefPtr<MediaFoundationMSEDecoder> m_audioDecoder;
++    RefPtr<MediaFoundationAudioOutput> m_audio;
++    RunLoop::Timer m_timer;
++
++    MediaPlayer::NetworkState m_networkState { MediaPlayer::NetworkState::Empty };
++    FloatSize m_naturalSize;
++    FloatRect m_videoAperture;
++    bool m_paused { true };
++    bool m_ended { false };
++    float m_rate { 1 };
++    float m_volume { 1 };
++    bool m_muted { false };
++    std::optional<SeekTarget> m_seekTarget;
++    std::optional<MediaTimePromise::AutoRejectProducer> m_seekPromise;
++    mutable PlatformTimeRanges m_buffered;
++
++    // The playback clock: m_clockBase at m_clockStart, advancing at m_rate while playing. While the
++    // sound plays at normal speed, its played frames are the clock instead.
++    MediaTime m_clockBase { MediaTime::zeroTime() };
++    MonotonicTime m_clockStart;
++    bool m_audioClockDone { false };
++    MediaTime m_lastAudioClockTime { MediaTime::zeroTime() };
++
++    RefPtr<cairo_surface_t> m_currentFrame;
++    MediaTime m_currentFrameTime { MediaTime::invalidTime() };
++
++#if !RELEASE_LOG_DISABLED
++    const Ref<const Logger> m_logger;
++    const uint64_t m_logIdentifier;
++#endif
++};
++
++} // namespace WebCore
++
++SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::MediaPlayerPrivateMediaFoundationMSE)
++static bool isType(const WebCore::MediaPlayerPrivateInterface& player) { return player.mediaPlayerType() == WebCore::MediaPlayerType::MediaFoundationMSE; }
++SPECIALIZE_TYPE_TRAITS_END()
++
++#endif // ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h
+index 742dd5781..dfcbd1acc 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h
+@@ -67,6 +67,10 @@ public:
+     constexpr MediaPlayerType mediaPlayerType() const final { return MediaPlayerType::MediaFoundation; }
+ 
+     void load(const String& url) final;
++#if ENABLE(MEDIA_SOURCE)
++    // Media Source is MediaPlayerPrivateMediaFoundationMSE's: failing lets MediaPlayer move on to it.
++    void load(const URL&, const LoadOptions&, MediaSourcePrivateClient&) final { setNetworkState(MediaPlayer::NetworkState::FormatError); }
++#endif
+     void cancelLoad() final;
+ 
+     void play() final;
+diff --git a/Source/WebCore/platform/graphics/win/MediaSourcePrivateMediaFoundation.cpp b/Source/WebCore/platform/graphics/win/MediaSourcePrivateMediaFoundation.cpp
+new file mode 100644
+index 000000000..041dd3705
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaSourcePrivateMediaFoundation.cpp
+@@ -0,0 +1,152 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaSourcePrivateMediaFoundation.h"
++
++#if ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "Logging.h"
++#include "MIMEType.h"
++#include "MediaFoundationMSEDecoder.h"
++#include "MediaPlayerPrivateMediaFoundationMSE.h"
++#include "MediaSourcePrivateClient.h"
++#include "SourceBufferPrivateMediaFoundation.h"
++#include <wtf/MainThread.h>
++
++namespace WebCore {
++
++Ref<MediaSourcePrivateMediaFoundation> MediaSourcePrivateMediaFoundation::create(MediaPlayerPrivateMediaFoundationMSE& player, MediaSourcePrivateClient& client)
++{
++    Ref source = adoptRef(*new MediaSourcePrivateMediaFoundation(player, client));
++    client.setPrivateAndOpen(source.copyRef());
++    return source;
++}
++
++MediaSourcePrivateMediaFoundation::MediaSourcePrivateMediaFoundation(MediaPlayerPrivateMediaFoundationMSE& player, MediaSourcePrivateClient& client)
++    : MediaSourcePrivate(client)
++    , m_player(player)
++#if !RELEASE_LOG_DISABLED
++    , m_logger(player.mediaPlayerLogger())
++    , m_logIdentifier(player.mediaPlayerLogIdentifier())
++#endif
++{
++#if !RELEASE_LOG_DISABLED
++    client.setLogIdentifier(m_logIdentifier);
++#endif
++}
++
++MediaSourcePrivateMediaFoundation::~MediaSourcePrivateMediaFoundation() = default;
++
++MediaSourcePrivate::AddStatus MediaSourcePrivateMediaFoundation::addSourceBuffer(const MIMEType& mimeType, const MediaSourceConfiguration&, RefPtr<SourceBufferPrivate>& sourceBuffer)
++{
++    MediaEngineSupportParameters parameters {
++        .platformType = PlatformMediaDecodingType::MediaSource,
++        .type = mimeType
++    };
++    if (MediaPlayerPrivateMediaFoundationMSE::supportsType(parameters) == MediaPlayer::SupportsType::IsNotSupported)
++        return AddStatus::NotSupported;
++
++    {
++        Locker locker { m_lock };
++        m_sourceBuffers.append(SourceBufferPrivateMediaFoundation::create(*this));
++        sourceBuffer = m_sourceBuffers.last();
++    }
++    sourceBuffer->setMediaSourceDuration(duration());
++    return AddStatus::Ok;
++}
++
++RefPtr<MediaPlayerPrivateInterface> MediaSourcePrivateMediaFoundation::player() const
++{
++    return m_player.get();
++}
++
++void MediaSourcePrivateMediaFoundation::setPlayer(MediaPlayerPrivateInterface* player)
++{
++    m_player = downcast<MediaPlayerPrivateMediaFoundationMSE>(player);
++}
++
++void MediaSourcePrivateMediaFoundation::durationChanged(const MediaTime& duration)
++{
++    MediaSourcePrivate::durationChanged(duration);
++    ensureOnMainThread([weakThis = ThreadSafeWeakPtr { *this }] {
++        RefPtr protectedThis = weakThis.get();
++        if (!protectedThis)
++            return;
++        if (RefPtr player = protectedThis->m_player.get())
++            player->mediaSourceDurationChanged();
++    });
++}
++
++void MediaSourcePrivateMediaFoundation::markEndOfStream(EndOfStreamStatus status)
++{
++    MediaSourcePrivate::markEndOfStream(status);
++    ensureOnMainThread([weakThis = ThreadSafeWeakPtr { *this }] {
++        RefPtr protectedThis = weakThis.get();
++        if (!protectedThis)
++            return;
++        if (RefPtr player = protectedThis->m_player.get())
++            player->mediaSourceEnded();
++    });
++}
++
++void MediaSourcePrivateMediaFoundation::notifyActiveSourceBuffersChanged()
++{
++    if (RefPtr player = m_player.get())
++        player->notifyActiveSourceBuffersChanged();
++}
++
++void MediaSourcePrivateMediaFoundation::decoderAdded(MediaFoundationMSEDecoder& decoder)
++{
++    if (RefPtr player = m_player.get())
++        player->decoderAdded(decoder);
++}
++
++void MediaSourcePrivateMediaFoundation::decoderRemoved(MediaFoundationMSEDecoder& decoder)
++{
++    if (RefPtr player = m_player.get())
++        player->decoderRemoved(decoder);
++}
++
++Vector<Ref<MediaFoundationMSEDecoder>> MediaSourcePrivateMediaFoundation::decoders() const
++{
++    Vector<Ref<MediaFoundationMSEDecoder>> result;
++    for (auto& sourceBuffer : sourceBuffers()) {
++        if (auto* ours = dynamicDowncast<SourceBufferPrivateMediaFoundation>(sourceBuffer.get()))
++            result.appendVector(ours->decoders());
++    }
++    return result;
++}
++
++#if !RELEASE_LOG_DISABLED
++WTFLogChannel& MediaSourcePrivateMediaFoundation::logChannel() const
++{
++    return LogMediaSource;
++}
++#endif
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/graphics/win/MediaSourcePrivateMediaFoundation.h b/Source/WebCore/platform/graphics/win/MediaSourcePrivateMediaFoundation.h
+new file mode 100644
+index 000000000..57c2b5292
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaSourcePrivateMediaFoundation.h
+@@ -0,0 +1,90 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "MediaSourcePrivate.h"
++#include <wtf/LoggerHelper.h>
++#include <wtf/WeakPtr.h>
++
++namespace WebCore {
++
++class MediaFoundationMSEDecoder;
++class MediaPlayerPrivateMediaFoundationMSE;
++
++class MediaSourcePrivateMediaFoundation final
++    : public MediaSourcePrivate
++#if !RELEASE_LOG_DISABLED
++    , private LoggerHelper
++#endif
++{
++public:
++    static Ref<MediaSourcePrivateMediaFoundation> create(MediaPlayerPrivateMediaFoundationMSE&, MediaSourcePrivateClient&);
++    virtual ~MediaSourcePrivateMediaFoundation();
++
++    constexpr MediaPlatformType platformType() const final { return MediaPlatformType::MediaFoundation; }
++
++    RefPtr<MediaPlayerPrivateInterface> player() const final;
++    void setPlayer(MediaPlayerPrivateInterface*) final;
++
++    // From the source buffers, on the main thread.
++    void decoderAdded(MediaFoundationMSEDecoder&);
++    void decoderRemoved(MediaFoundationMSEDecoder&);
++    Vector<Ref<MediaFoundationMSEDecoder>> decoders() const;
++
++#if !RELEASE_LOG_DISABLED
++    const Logger& logger() const final { return m_logger.get(); }
++    ASCIILiteral logClassName() const final { return "MediaSourcePrivateMediaFoundation"_s; }
++    uint64_t logIdentifier() const final { return m_logIdentifier; }
++    WTFLogChannel& logChannel() const final;
++
++    uint64_t nextSourceBufferLogIdentifier() { return childLogIdentifier(m_logIdentifier, ++m_nextSourceBufferID); }
++#endif
++
++private:
++    MediaSourcePrivateMediaFoundation(MediaPlayerPrivateMediaFoundationMSE&, MediaSourcePrivateClient&);
++
++    AddStatus addSourceBuffer(const MIMEType&, const MediaSourceConfiguration&, RefPtr<SourceBufferPrivate>&) final;
++    void durationChanged(const MediaTime&) final;
++    void markEndOfStream(EndOfStreamStatus) final;
++    void notifyActiveSourceBuffersChanged() final;
++
++    WeakPtr<MediaPlayerPrivateMediaFoundationMSE> m_player;
++#if !RELEASE_LOG_DISABLED
++    const Ref<const Logger> m_logger;
++    const uint64_t m_logIdentifier;
++    uint64_t m_nextSourceBufferID { 0 };
++#endif
++};
++
++} // namespace WebCore
++
++SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::MediaSourcePrivateMediaFoundation)
++static bool isType(const WebCore::MediaSourcePrivate& mediaSource) { return mediaSource.platformType() == WebCore::MediaPlatformType::MediaFoundation; }
++SPECIALIZE_TYPE_TRAITS_END()
++
++#endif // ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/graphics/win/SourceBufferPrivateMediaFoundation.cpp b/Source/WebCore/platform/graphics/win/SourceBufferPrivateMediaFoundation.cpp
+new file mode 100644
+index 000000000..17d395bb2
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/SourceBufferPrivateMediaFoundation.cpp
+@@ -0,0 +1,276 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "SourceBufferPrivateMediaFoundation.h"
++
++#if ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "AudioTrackPrivate.h"
++#include "Logging.h"
++#include "MIMEType.h"
++#include "MediaDescription.h"
++#include "MediaPlayerPrivateMediaFoundation.h"
++#include "MediaPlayerPrivateMediaFoundationMSE.h"
++#include "MediaSourcePrivateMediaFoundation.h"
++#include "SharedBuffer.h"
++#include "VideoTrackPrivate.h"
++#include <wtf/NativePromise.h>
++#include <wtf/TZoneMallocInlines.h>
++
++namespace WebCore {
++
++class MediaDescriptionMediaFoundation final : public MediaDescription {
++public:
++    static Ref<MediaDescriptionMediaFoundation> create(const FragmentedMP4::Track& track) { return adoptRef(*new MediaDescriptionMediaFoundation(track)); }
++
++    bool isVideo() const final { return m_kind == FragmentedMP4::TrackKind::Video; }
++    bool isAudio() const final { return m_kind == FragmentedMP4::TrackKind::Audio; }
++    bool isText() const final { return false; }
++
++private:
++    explicit MediaDescriptionMediaFoundation(const FragmentedMP4::Track& track)
++        : MediaDescription(String::fromLatin1(track.codec.c_str()))
++        , m_kind(track.kind)
++    {
++    }
++    const FragmentedMP4::TrackKind m_kind;
++};
++
++class VideoTrackPrivateMediaFoundation final : public VideoTrackPrivate {
++    WTF_MAKE_TZONE_ALLOCATED_INLINE(VideoTrackPrivateMediaFoundation);
++public:
++    static Ref<VideoTrackPrivateMediaFoundation> create(TrackID trackID) { return adoptRef(*new VideoTrackPrivateMediaFoundation(trackID)); }
++    TrackID id() const final { return m_trackID; }
++
++private:
++    explicit VideoTrackPrivateMediaFoundation(TrackID trackID)
++        : m_trackID(trackID)
++    {
++    }
++    const TrackID m_trackID;
++};
++
++class AudioTrackPrivateMediaFoundation final : public AudioTrackPrivate {
++    WTF_MAKE_TZONE_ALLOCATED_INLINE(AudioTrackPrivateMediaFoundation);
++public:
++    static Ref<AudioTrackPrivateMediaFoundation> create(TrackID trackID) { return adoptRef(*new AudioTrackPrivateMediaFoundation(trackID)); }
++    TrackID id() const final { return m_trackID; }
++
++private:
++    explicit AudioTrackPrivateMediaFoundation(TrackID trackID)
++        : m_trackID(trackID)
++    {
++    }
++    const TrackID m_trackID;
++};
++
++Ref<SourceBufferPrivateMediaFoundation> SourceBufferPrivateMediaFoundation::create(MediaSourcePrivateMediaFoundation& parent)
++{
++    return adoptRef(*new SourceBufferPrivateMediaFoundation(parent));
++}
++
++SourceBufferPrivateMediaFoundation::SourceBufferPrivateMediaFoundation(MediaSourcePrivateMediaFoundation& parent)
++    : SourceBufferPrivate(parent)
++#if !RELEASE_LOG_DISABLED
++    , m_logger(parent.logger())
++    , m_logIdentifier(parent.nextSourceBufferLogIdentifier())
++#endif
++{
++}
++
++SourceBufferPrivateMediaFoundation::~SourceBufferPrivateMediaFoundation()
++{
++    shutdownDecoders();
++}
++
++RefPtr<MediaSourcePrivateMediaFoundation> SourceBufferPrivateMediaFoundation::mediaSourcePrivate() const
++{
++    return dynamicDowncast<MediaSourcePrivateMediaFoundation>(m_mediaSource.get());
++}
++
++Vector<Ref<MediaFoundationMSEDecoder>> SourceBufferPrivateMediaFoundation::decoders() const
++{
++    Vector<Ref<MediaFoundationMSEDecoder>> result;
++    for (auto& entry : m_decoders)
++        result.append(entry.second);
++    return result;
++}
++
++// Codecs the decoder handles: H.264 and AAC so far.
++static bool isPlayableTrack(const FragmentedMP4::Track& track)
++{
++    if (track.encrypted)
++        return false;
++    String codec = String::fromLatin1(track.codec.c_str());
++    if (track.kind == FragmentedMP4::TrackKind::Video)
++        return (track.sampleEntry == "avc1" || track.sampleEntry == "avc3") && MediaPlayerPrivateMediaFoundation::canDecodeCodec(codec);
++    if (track.kind == FragmentedMP4::TrackKind::Audio)
++        return track.sampleEntry == "mp4a" && track.codec.starts_with("mp4a.40") && MediaPlayerPrivateMediaFoundation::canDecodeCodec(codec);
++    return true; // Other tracks are left out.
++}
++
++Ref<MediaPromise> SourceBufferPrivateMediaFoundation::appendInternal(Ref<SharedBuffer>&& data)
++{
++    bool unplayable = false;
++    FragmentedMP4::Parser::Client client;
++    client.initializationSegment = [&](FragmentedMP4::InitializationSegment&& parsed) {
++        InitializationSegment segment;
++        segment.duration = parsed.duration && parsed.movieTimescale ? MediaTime(parsed.duration, parsed.movieTimescale) : MediaTime::invalidTime();
++        m_configurations.clear();
++        for (auto& track : parsed.tracks) {
++            if (!isPlayableTrack(track)) {
++                unplayable = true;
++                return;
++            }
++            if (track.kind == FragmentedMP4::TrackKind::Video) {
++                segment.videoTracks.append({ MediaDescriptionMediaFoundation::create(track), VideoTrackPrivateMediaFoundation::create(track.id) });
++                m_configurations.emplace(track.id, MediaFoundationTrackConfiguration::create(track));
++            } else if (track.kind == FragmentedMP4::TrackKind::Audio) {
++                segment.audioTracks.append({ MediaDescriptionMediaFoundation::create(track), AudioTrackPrivateMediaFoundation::create(track.id) });
++                m_configurations.emplace(track.id, MediaFoundationTrackConfiguration::create(track));
++            }
++        }
++        didReceiveInitializationSegment(WTF::move(segment));
++    };
++    client.sample = [&](const FragmentedMP4::Track& track, const FragmentedMP4::Sample& parsed) {
++        auto configuration = m_configurations.find(track.id);
++        if (configuration == m_configurations.end() || unplayable)
++            return;
++        unsigned flags = parsed.isSync ? MediaSample::IsSync : MediaSample::None;
++        didReceiveSample(MediaSampleMediaFoundation::create(SharedBuffer::create(parsed.data), configuration->second.copyRef(), track.id,
++            MediaTime(parsed.presentationTime, track.timescale), MediaTime(parsed.decodeTime, track.timescale), MediaTime(parsed.duration, track.timescale),
++            static_cast<MediaSample::SampleFlags>(flags)));
++    };
++
++    auto status = m_parser.append(data->span(), client);
++    if (status != FragmentedMP4::Parser::Status::Ok || unplayable) {
++        m_parser.reset();
++        return MediaPromise::createAndReject(PlatformMediaError::ParsingError);
++    }
++    return MediaPromise::createAndResolve();
++}
++
++void SourceBufferPrivateMediaFoundation::resetParserStateInternal()
++{
++    m_parser.reset();
++}
++
++void SourceBufferPrivateMediaFoundation::removedFromMediaSource()
++{
++    shutdownDecoders();
++    SourceBufferPrivate::removedFromMediaSource();
++}
++
++void SourceBufferPrivateMediaFoundation::shutdownDecoders()
++{
++    auto decoders = std::exchange(m_decoders, { });
++    RefPtr mediaSource = mediaSourcePrivate();
++    for (auto& entry : decoders) {
++        if (mediaSource)
++            mediaSource->decoderRemoved(entry.second);
++        entry.second->shutdown();
++    }
++}
++
++bool SourceBufferPrivateMediaFoundation::canSwitchToType(const MIMEType& mimeType)
++{
++    MediaEngineSupportParameters parameters {
++        .platformType = PlatformMediaDecodingType::MediaSource,
++        .type = mimeType
++    };
++    return MediaPlayerPrivateMediaFoundationMSE::supportsType(parameters) != MediaPlayer::SupportsType::IsNotSupported;
++}
++
++void SourceBufferPrivateMediaFoundation::flush(TrackID trackID)
++{
++    auto decoder = m_decoders.find(trackID);
++    if (decoder != m_decoders.end())
++        decoder->second->flush(currentTime());
++}
++
++void SourceBufferPrivateMediaFoundation::enqueueSample(Ref<MediaSample>&& sample, TrackID trackID)
++{
++    auto& ourSample = static_cast<MediaSampleMediaFoundation&>(sample.get());
++    auto decoder = m_decoders.find(trackID);
++    if (decoder == m_decoders.end()) {
++        auto created = MediaFoundationMSEDecoder::create(ourSample.configuration().isVideo(), trackID);
++        decoder = m_decoders.emplace(trackID, created.copyRef()).first;
++        if (RefPtr mediaSource = mediaSourcePrivate())
++            mediaSource->decoderAdded(created);
++    }
++    decoder->second->enqueue(Ref { ourSample });
++}
++
++void SourceBufferPrivateMediaFoundation::allSamplesInTrackEnqueued(TrackID trackID)
++{
++    auto decoder = m_decoders.find(trackID);
++    if (decoder != m_decoders.end())
++        decoder->second->endOfStream();
++}
++
++bool SourceBufferPrivateMediaFoundation::isReadyForMoreSamples(TrackID trackID)
++{
++    auto decoder = m_decoders.find(trackID);
++    return decoder == m_decoders.end() || decoder->second->isReadyForMoreSamples();
++}
++
++void SourceBufferPrivateMediaFoundation::notifyClientWhenReadyForMoreSamples(TrackID trackID)
++{
++    auto decoder = m_decoders.find(trackID);
++    if (decoder == m_decoders.end())
++        return;
++    decoder->second->notifyWhenReadyForMoreSamples([weakThis = ThreadSafeWeakPtr { *this }, trackID] {
++        if (RefPtr protectedThis = weakThis.get())
++            protectedThis->provideMediaData(trackID);
++    });
++}
++
++void SourceBufferPrivateMediaFoundation::updateTrackIds(Vector<std::pair<TrackID, TrackID>>&& trackIdPairs)
++{
++    auto decoders = std::exchange(m_decoders, { });
++    for (auto& [oldID, newID] : trackIdPairs) {
++        auto decoder = decoders.find(oldID);
++        if (decoder == decoders.end())
++            continue;
++        decoder->second->setTrackID(newID);
++        m_decoders.emplace(newID, decoder->second.copyRef());
++        decoders.erase(decoder);
++    }
++    for (auto& entry : decoders)
++        m_decoders.emplace(entry.first, entry.second.copyRef());
++    SourceBufferPrivate::updateTrackIds(WTF::move(trackIdPairs));
++}
++
++#if !RELEASE_LOG_DISABLED
++WTFLogChannel& SourceBufferPrivateMediaFoundation::logChannel() const
++{
++    return LogMediaSource;
++}
++#endif
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/graphics/win/SourceBufferPrivateMediaFoundation.h b/Source/WebCore/platform/graphics/win/SourceBufferPrivateMediaFoundation.h
+new file mode 100644
+index 000000000..2746dcf81
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/SourceBufferPrivateMediaFoundation.h
+@@ -0,0 +1,95 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
++
++#include "FragmentedMP4Parser.h"
++#include "MediaFoundationMSEDecoder.h"
++#include "SourceBufferPrivate.h"
++#include <wtf/StdUnorderedMap.h>
++
++namespace WebCore {
++
++class MediaSourcePrivateMediaFoundation;
++
++// A SourceBuffer of fragmented MP4: FragmentedMP4::Parser splits what the page appends into coded
++// frames, which Media Source keeps; the ones it picks for playback go to one
++// MediaFoundationMSEDecoder per track.
++class SourceBufferPrivateMediaFoundation final : public SourceBufferPrivate {
++public:
++    static Ref<SourceBufferPrivateMediaFoundation> create(MediaSourcePrivateMediaFoundation&);
++    virtual ~SourceBufferPrivateMediaFoundation();
++
++    constexpr MediaPlatformType platformType() const final { return MediaPlatformType::MediaFoundation; }
++
++    Vector<Ref<MediaFoundationMSEDecoder>> decoders() const;
++
++private:
++    explicit SourceBufferPrivateMediaFoundation(MediaSourcePrivateMediaFoundation&);
++    RefPtr<MediaSourcePrivateMediaFoundation> mediaSourcePrivate() const;
++
++    Ref<MediaPromise> appendInternal(Ref<SharedBuffer>&&) final;
++    void resetParserStateInternal() final;
++    void removedFromMediaSource() final;
++    bool canSwitchToType(const MIMEType&) final;
++
++    void flush(TrackID) final;
++    void enqueueSample(Ref<MediaSample>&&, TrackID) final;
++    void allSamplesInTrackEnqueued(TrackID) final;
++    bool isReadyForMoreSamples(TrackID) final;
++    void notifyClientWhenReadyForMoreSamples(TrackID) final;
++    void updateTrackIds(Vector<std::pair<TrackID, TrackID>>&&) final;
++
++    void shutdownDecoders();
++
++#if !RELEASE_LOG_DISABLED
++    const Logger& logger() const final { return m_logger.get(); }
++    ASCIILiteral logClassName() const final { return "SourceBufferPrivateMediaFoundation"_s; }
++    uint64_t logIdentifier() const final { return m_logIdentifier; }
++    WTFLogChannel& logChannel() const final;
++
++    const Logger& sourceBufferLogger() const final { return m_logger.get(); }
++    uint64_t sourceBufferLogIdentifier() final { return logIdentifier(); }
++#endif
++
++    FragmentedMP4::Parser m_parser;
++    StdUnorderedMap<uint32_t, Ref<MediaFoundationTrackConfiguration>> m_configurations;
++    StdUnorderedMap<TrackID, Ref<MediaFoundationMSEDecoder>> m_decoders;
++
++#if !RELEASE_LOG_DISABLED
++    const Ref<const Logger> m_logger;
++    const uint64_t m_logIdentifier;
++#endif
++};
++
++} // namespace WebCore
++
++SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::SourceBufferPrivateMediaFoundation)
++static bool isType(const WebCore::SourceBufferPrivate& sourceBuffer) { return sourceBuffer.platformType() == WebCore::MediaPlatformType::MediaFoundation; }
++SPECIALIZE_TYPE_TRAITS_END()
++
++#endif // ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/mediacapabilities/PlatformMediaEngineConfigurationFactory.cpp b/Source/WebCore/platform/mediacapabilities/PlatformMediaEngineConfigurationFactory.cpp
+index e0903afff..0673d98ed 100644
+--- a/Source/WebCore/platform/mediacapabilities/PlatformMediaEngineConfigurationFactory.cpp
++++ b/Source/WebCore/platform/mediacapabilities/PlatformMediaEngineConfigurationFactory.cpp
+@@ -46,6 +46,10 @@
+ #include "PlatformMediaEngineConfigurationFactoryGStreamer.h"
+ #endif
+ 
++#if USE(MEDIA_FOUNDATION)
++#include "MediaPlayer.h"
++#endif
++
+ namespace WebCore {
+ 
+ NODELETE static bool& mockEnabled()
+@@ -54,6 +58,33 @@ NODELETE static bool& mockEnabled()
+     return enabled;
+ }
+ 
++#if USE(MEDIA_FOUNDATION)
++// Windows: a configuration is supported when a media engine says it plays each content type
++// (Media Foundation decodes in software, so nothing is reported as power efficient).
++static void createMediaPlayerDecodingConfigurationMediaFoundation(PlatformMediaDecodingConfiguration&& configuration, Function<void(PlatformMediaCapabilitiesDecodingInfo&&)>&& callback)
++{
++    auto supports = [&](const String& contentType) {
++        MediaEngineSupportParameters parameters {
++            .platformType = configuration.type,
++            .type = MIMEType::parse(contentType),
++            .allowedMediaContainerTypes = configuration.allowedMediaContainerTypes,
++            .allowedMediaCodecTypes = configuration.allowedMediaCodecTypes,
++        };
++        return parameters.type && MediaPlayer::supportsType(parameters) == MediaPlayer::SupportsType::IsSupported;
++    };
++    bool supported = configuration.type != PlatformMediaDecodingType::MediaStream && (configuration.video || configuration.audio);
++    if (supported && configuration.video)
++        supported = supports(configuration.video->contentType);
++    if (supported && configuration.audio)
++        supported = supports(configuration.audio->contentType) && !configuration.audio->spatialRendering.value_or(false);
++    PlatformMediaCapabilitiesDecodingInfo info;
++    info.supported = supported;
++    info.smooth = supported;
++    info.configuration = WTF::move(configuration);
++    callback(WTF::move(info));
++}
++#endif
++
+ using MediaEngineFactoryVector = Vector<PlatformMediaEngineConfigurationFactory::MediaEngineFactory>;
+ static MediaEngineFactoryVector defaultFactories()
+ {
+@@ -63,6 +94,9 @@ static MediaEngineFactoryVector defaultFactories()
+ #endif
+ #if USE(GSTREAMER)
+     factories.append({ &createMediaPlayerDecodingConfigurationGStreamer, &createMediaPlayerEncodingConfigurationGStreamer });
++#endif
++#if USE(MEDIA_FOUNDATION)
++    factories.append({ &createMediaPlayerDecodingConfigurationMediaFoundation, nullptr });
+ #endif
+     return factories;
+ }
+diff --git a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
+index ca3eb1157..6b3677059 100644
+--- a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
++++ b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
+@@ -3317,6 +3317,7 @@ enum class WebCore::MediaPlayerMediaEngineIdentifier : uint8_t {
+     GStreamerMSE,
+     HolePunch,
+     MediaFoundation,
++    MediaFoundationMSE,
+     MockMSE,
+     CocoaWebM,
+     WirelessPlayback
+diff --git a/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp b/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp
+index 33973b6a2..6d26f51cd 100644
+--- a/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp
++++ b/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp
+@@ -1733,6 +1733,7 @@ bool MediaPlayerPrivateRemote::supportsLinearMediaPlayer() const
+     case MediaPlayerMediaEngineIdentifier::GStreamerMSE:
+     case MediaPlayerMediaEngineIdentifier::HolePunch:
+     case MediaPlayerMediaEngineIdentifier::MediaFoundation:
++    case MediaPlayerMediaEngineIdentifier::MediaFoundationMSE:
+     case MediaPlayerMediaEngineIdentifier::MockMSE:
+     case MediaPlayerMediaEngineIdentifier::WirelessPlayback:
+         return false;
+diff --git a/Source/cmake/OptionsWin.cmake b/Source/cmake/OptionsWin.cmake
+index fd0cbe140..3d3a682ec 100644
+--- a/Source/cmake/OptionsWin.cmake
++++ b/Source/cmake/OptionsWin.cmake
+@@ -76,7 +76,7 @@ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_GAMEPAD PUBLIC OFF)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_GEOLOCATION PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_LAYOUT_TESTS PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MATHML PUBLIC ON)
+-WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MEDIA_SOURCE PUBLIC OFF)
++WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MEDIA_SOURCE PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MEDIA_STATISTICS PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MINIBROWSER PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MOUSE_CURSOR_SCALE PUBLIC ON)

@@ -53,14 +53,14 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.9.2: 115 files, 65.3 MB zipped, 177.5 MB unpacked): `crisp.exe`,
+- Contents (0.10.0: 115 files, 65.6 MB zipped, 178.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,440 places in 0.9.2), so the zip does not carry the builder's
+  path of the same length (3,443 places in 0.10.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (7 of 7): the zip unpacks to a temporary folder outside
@@ -305,9 +305,11 @@ Alt+Left and Alt+Right back and forward, Ctrl+Shift+D privacy dashboard.
 Video and sound: files Windows' Media Foundation can read (MP4 with H.264 and AAC, WebM with
 VP9 or VP8 and Opus, for example) play inside the page sandbox, decoded on the graphics card
 when it can. VP9, AV1 and HEVC use the free or paid decoders Windows installs from the
-Microsoft Store when they are present (most Windows 10 and 11 PCs have VP9). Not yet for
-video: YouTube and other sites that stream through Media Source Extensions, playback speeds
-other than 1x with sound (they play silently), and full screen.
+Microsoft Store when they are present (most Windows 10 and 11 PCs have VP9). YouTube and
+other sites that stream through Media Source Extensions play H.264 video with AAC sound
+(fragmented MP4, decoded by the processor inside the page sandbox). Not yet for video: VP9,
+AV1 and Opus through Media Source (YouTube offers H.264 instead), playback speeds other than
+1x with sound (they play silently), and full screen.
 
 Not yet: page text prompts (answered as Cancel), downloads, file pickers, right-click menu, find in page, zoom,
 element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
@@ -341,11 +343,18 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
   process, and a Wikipedia article 8.6 s across all processes (crisp.exe 1.4 s, page process
   5.6 s, GPU process 1.6 s), against 35.8 s in 0.9.0. Most of what is left is drawing the
   article's pulsing dot; with the window minimized it costs close to nothing.
+- YouTube (a 60 s run of Big Buck Bunny at 854x480, 30 frames per second, volume 0.001): 60.7 s
+  of video played in 60.6 s, 0 frames dropped, 20.8 s of CPU per minute across all processes
+  (page process 14.3 s, GPU process 4.2 s, crisp.exe 2.1 s), 1,747 MB private memory across all
+  processes (page process 976 MB). Before patch 0023 the same run cost 216.4 s per minute. No
+  Brave number: on 2026-12-17 YouTube answered "Something went wrong" to Brave driven by the
+  trial's Playwright, so the comparison would need a hand-run Brave.
 - The trial's site list (`node run-compat.js crisp` in `trial`, 30 sites, screenshots graded by
-  eye as in the engine trial): 26 of 29, one more than the trial's WebKit (25; Brave 29 of 29;
+  eye as in the engine trial): 28 of 29, three more than the trial's WebKit (25; Brave 29 of 29;
   PayPal left out because it blocks every automated browser). Reading 10 of 11, sign-in pages 6
-  of 6, video 3 of 5, web apps 7 of 7. The VP9 WebM file failed until WebKit patch 0021 and now
-  plays. What fails: both YouTube pages (no Media Source Extensions) and eBay, which served its
+  of 6, video 5 of 5, web apps 7 of 7. The VP9 WebM file failed until WebKit patch 0021 and the
+  two YouTube pages until 0022 (no Media Source Extensions); all three now play. What fails:
+  eBay, which served its
   error page on 7 of 9 visits even with
   the Windows 10 user agent below (it also refused Brave's own user agent twice that day; the
   likeliest remaining cause is that WebKit's network code connects like curl, not like a
@@ -435,11 +444,16 @@ Security checks (the results feed the "Security status" table above):
   draws two local test clips (`trial\media\colors.mp4` and `colors.webm`, H.264 and VP9: red
   for 2 seconds, then blue) to a canvas at 1 and 3 seconds and after seeking back from the end,
   reports `canPlayType` for VP9 + Opus, H.266 and WebM without codecs, and saves a screenshot to
-  `trial\results\video-shell.png` (about 20 seconds).
+  `trial\results\video-shell.png` (about 20 seconds). A fifth video plays the same colours
+  through Media Source: the page fetches fragmented MP4 (`colors-v.mp4`, H.264 with B-frames,
+  and `colors-a.mp4`, AAC), appends it in 4 KB pieces and starts it with `play()`; the same
+  frames are checked, and `MediaSource.isTypeSupported` must say yes for H.264 and AAC and no
+  for H.266.
 - `trial\audio-shell.ps1`: plays the test clip's 440 Hz tone at volume 0.001 (about -78 dB, not
   audible) and reads Windows' per-application audio meter: the sound must reach the browser
   process at the volume the page set, and the page process must have no audio session (about
-  20 seconds). `-Clip colors.webm` plays the same tone in Opus.
+  20 seconds). `-Clip colors.webm` plays the same tone in Opus; `-Clip mse` plays it through
+  Media Source, from `trial\media\colors-v.mp4` and `colors-a.mp4` appended by the page.
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
 - `trial\cpu-shell.ps1`: CPU use per minute with a blank page, a static local page and a
@@ -449,6 +463,11 @@ Security checks (the results feed the "Security status" table above):
   checks the window matches, pixel for pixel, a page where nothing moved, so repaints leave no
   stale pieces behind (about 1 minute; a 1 px self-check must be seen). Writes
   `trial\results\repaint-shell.json`.
+- `trial\blur-shell.ps1`: a video loops over a blurred backdrop (as on YouTube's watch page)
+  next to a second blurred box; both turn from yellow to cyan after 3 seconds and the window is
+  captured before and after, so a blurred result kept too long shows up as yellow pixels. Then
+  it measures CPU per process while the video plays (about 30 seconds; `-Exe` runs another
+  build, such as the 0.9.2 zip, for a before number). Screenshot in `trial\results\blur-shell.png`.
 - `node run-compat.js crisp` (in `trial`, about 5 minutes): the trial's 30 sites in Crisp, with a
   throwaway profile and the filter lists the zip ships. It drives a test build with a control
   port: `cargo build --release -p crisp-shell --features automation --target-dir target\automation`.
@@ -542,6 +561,21 @@ process only, so the decoding still happens inside the sandbox. The same patch m
 `canPlayType` answer from the decoders the machine has: it said "probably" for any codec in a
 known container, H.266 included, which made sites pick formats Crisp could not play. Without
 codecs it now says "maybe", as the standard asks.
+0022 adds Media Source Extensions, which WebKit's Windows port did not have, so YouTube said
+"Your browser can't play this video". Crisp reads the fragmented MP4 the page appends (its own
+parser, checked against ffprobe on every sample of the test clips), decodes H.264 and AAC with
+Media Foundation's decoders on one thread per track inside the page sandbox, converts frames
+to the window's format itself, and plays the sound through the browser process as 0015 does;
+the sound's played frames are the clock. It also builds WebKit's own Media Source code on
+Windows for the first time (three loops used a type Windows compilers do not have) and makes
+`navigator.mediaCapabilities` answer from the same decoder checks as `canPlayType` (it said
+"not supported" for everything).
+0023 keeps the result of a blur (or another filter that moves pixels) between paints. Without
+GPU compositing, anything that repaints over a blurred element made WebKit paint and blur that
+element again, even when nothing in it had changed: YouTube's player sits on a blurred copy of
+the thumbnail, which was blurred 30 times a second while a video played (216.4 s of CPU per
+minute, now 20.8 s). The saved result is used only when no repaint reached the blurred element
+and its size, position and filter are the same; anything else paints and blurs it again.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
@@ -622,8 +656,9 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
 4. **Public alpha:** public repository, contribution guide, automated builds, and a Crisp Tech
    home page.
 5. **Closing engine gaps:** a sandbox for page processes (done: an AppContainer), video
-   playback inside that sandbox (done), sandboxes for the GPU and network processes, YouTube playback (Media Source
-   Extensions), video calls (WebRTC), speed.
+   playback inside that sandbox (done), YouTube playback (done: Media Source Extensions with
+   H.264; VP9 and AV1 next), sandboxes for the GPU and network processes, video calls (WebRTC),
+   speed.
 6. **De-Google over time:** zero Google contact from day one. Google-written libraries still
    inside (ANGLE for GPU graphics; libwebp, brotli, woff2, highway and libjxl for image, font
    and compression formats) get replaced by Crisp Tech libraries one at a time, with the count

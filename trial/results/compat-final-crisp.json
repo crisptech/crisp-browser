@@ -1,6 +1,6 @@
 {
   "engine": "crisp",
-  "passed": 28,
+  "passed": 30,
   "total": 30,
   "byCategory": {
     "reading": {
@@ -12,7 +12,7 @@
       "total": 7
     },
     "video": {
-      "pass": 3,
+      "pass": 5,
       "total": 5
     },
     "webapps": {
@@ -441,38 +441,38 @@
         "value": "video",
         "clickFirst": ".ytp-large-play-button"
       },
-      "loadMs": 1855,
+      "loadMs": 1700,
       "clicked": true,
-      "pass": false,
+      "pass": true,
       "detail": {
         "before": {
           "found": true,
-          "t": 0,
-          "duration": 0,
+          "t": 17.020748299,
+          "duration": 19.06358276643991,
           "paused": false,
-          "readyState": 0,
+          "readyState": 4,
           "err": null,
-          "src": ""
+          "src": "blob:https://www.youtube.com/5a8ffe16-4328-4265-bb73-632b9406d7f7"
         },
         "after": {
           "found": true,
-          "t": 0,
-          "duration": 0,
+          "t": 8.2,
+          "duration": 19.06358276643991,
           "paused": false,
-          "readyState": 0,
+          "readyState": 4,
           "err": null,
-          "src": ""
+          "src": "blob:https://www.youtube.com/5a8ffe16-4328-4265-bb73-632b9406d7f7"
         },
-        "playedSec": 0
+        "playedSec": 10.24
       },
       "page": {
         "title": "Me at the zoo - YouTube",
-        "textLen": 1849,
+        "textLen": 1961,
         "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw"
       },
       "screenshot": true,
-      "totalMs": 29895,
-      "source": "full run"
+      "totalMs": 29881,
+      "source": "rerun"
     },
     {
       "id": "youtube-watch-2",
@@ -483,38 +483,38 @@
         "value": "video",
         "clickFirst": ".ytp-large-play-button"
       },
-      "loadMs": 1407,
+      "loadMs": 1386,
       "clicked": true,
-      "pass": false,
+      "pass": true,
       "detail": {
         "before": {
           "found": true,
-          "t": 0,
-          "duration": 0,
+          "t": 17.030748299,
+          "duration": 634.6245804988662,
           "paused": false,
-          "readyState": 0,
+          "readyState": 4,
           "err": null,
-          "src": ""
+          "src": "blob:https://www.youtube.com/7f044015-64f0-4acc-b2f5-318d18fd5420"
         },
         "after": {
           "found": true,
-          "t": 0,
-          "duration": 0,
+          "t": 27.290748299,
+          "duration": 634.6245804988662,
           "paused": false,
-          "readyState": 0,
+          "readyState": 4,
           "err": null,
-          "src": ""
+          "src": "blob:https://www.youtube.com/7f044015-64f0-4acc-b2f5-318d18fd5420"
         },
-        "playedSec": 0
+        "playedSec": 10.26
       },
       "page": {
         "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film - YouTube",
-        "textLen": 2369,
+        "textLen": 2632,
         "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
       },
       "screenshot": true,
-      "totalMs": 29394,
-      "source": "full run"
+      "totalMs": 29369,
+      "source": "rerun"
     },
     {
       "id": "commons-webm",

@@ -40,8 +40,8 @@
     "notes": {
       "discourse-forum": "a 'Checking your browser' screen in the full run; the page loaded in the rerun with the same user agent",
       "codepen": "editor rendered; the embed preview pane showed CodePen's own 404",
-      "youtube-watch": "page renders, player shows 'Your browser can't play this video' (no Media Source Extensions)",
-      "youtube-watch-2": "same as youtube-watch",
+      "youtube-watch": "plays through Media Source (H.264 + AAC, WebKit patch 0022): picture and captions on screen; before 0022 the player said 'Your browser can't play this video'",
+      "youtube-watch-2": "plays through Media Source (picture checked); before 0022 it failed like youtube-watch",
       "commons-webm": "plays (picture checked at 0:11); before WebKit patch 0021 it failed with MediaError 4 because the page sandbox could not see the Store's VP9 decoder"
     }
   }

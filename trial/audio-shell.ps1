@@ -4,9 +4,10 @@
 # and Windows' per-application audio meter and volume are read while it plays. Passes when
 # crisp.exe has an audio session with a peak above zero and the volume the page set, no page
 # process has one, and the clip plays to its end. -Clip colors.webm plays the same tone in Opus
-# (WebM, VP9 video) instead of AAC.
+# (WebM, VP9 video) instead of AAC; -Clip mse plays the AAC tone through Media Source
+# (media/colors-v.mp4 and colors-a.mp4 appended by the page, as YouTube does).
 # Throwaway profile. About 20 s.
-param([int]$PlaySeconds = 6, [ValidateSet('colors.mp4', 'colors.webm')][string]$Clip = 'colors.mp4')
+param([int]$PlaySeconds = 6, [ValidateSet('colors.mp4', 'colors.webm', 'mse')][string]$Clip = 'colors.mp4')
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -15,14 +16,36 @@ $exe = Join-Path $repo 'target\release\crisp.exe'
 $profile = Join-Path $root "profiles\audio-$(Get-Date -Format yyyyMMddHHmmss)"
 $site = Join-Path $profile 'site'
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp", $site | Out-Null
-Copy-Item (Join-Path $root "media\$Clip") $site
+if ($Clip -eq 'mse') {
+  Copy-Item (Join-Path $root 'media\colors-v.mp4'), (Join-Path $root 'media\colors-a.mp4') $site
+  $video = '<video id="c" width="320"></video>'
+  # Media Source, as YouTube plays: the page appends fragmented MP4 (H.264 and AAC) itself.
+  $start = @'
+const source = new MediaSource();
+c.src = URL.createObjectURL(source);
+source.addEventListener('sourceopen', async () => {
+  const feed = async (type, url) => {
+    const buffer = source.addSourceBuffer(type);
+    buffer.appendBuffer(await (await fetch(url)).arrayBuffer());
+    await new Promise(resolve => buffer.addEventListener('updateend', resolve, { once: true }));
+  };
+  await Promise.all([feed('video/mp4; codecs="avc1.4D400D"', 'colors-v.mp4'), feed('audio/mp4; codecs="mp4a.40.2"', 'colors-a.mp4')]);
+  source.endOfStream();
+  c.play().catch(e => document.title = 'play refused ' + e.name);
+}, { once: true });
+'@
+} else {
+  Copy-Item (Join-Path $root "media\$Clip") $site
+  $video = "<video id=`"c`" src=`"$Clip`" width=`"320`"></video>"
+  $start = "c.play().catch(e => document.title = 'play refused ' + e.name);"
+}
 Set-Content -Encoding ascii "$site\index.html" @"
 <!doctype html>
 <html><head><title>Audio test</title></head><body>
-<video id="c" src="$Clip" width="320"></video>
+$video
 <script>
 c.volume = 0.001;
-c.play().catch(e => document.title = 'play refused ' + e.name);
+$start
 c.addEventListener('ended', () => document.title = 'ended ' + c.currentTime.toFixed(1));
 c.addEventListener('error', () => document.title = 'error' + c.error.code);
 </script></body></html>

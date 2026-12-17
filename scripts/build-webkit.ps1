@@ -63,9 +63,10 @@ $env:CC = 'clang-cl'
 $env:CXX = 'clang-cl'
 
 # -k 0 keeps compiling past failures so one run reports every broken file.
-# Content extensions (WebKit's content rule lists, used by crisp-block) are set explicitly
-# because an older build cache may still hold OFF; patch 0006 makes ON the Windows default.
-$buildArgs = "--release --no-skia --skip-library-update --makeargs=`"-k 0`" --cmakeargs=`"-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON -DENABLE_CONTENT_EXTENSIONS=ON -DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$cache\buildtrees`""
+# Content extensions (WebKit's content rule lists, used by crisp-block) and Media Source
+# Extensions (YouTube) are set explicitly because an older build cache may still hold OFF;
+# patches 0006 and 0022 make ON the Windows default.
+$buildArgs = "--release --no-skia --skip-library-update --makeargs=`"-k 0`" --cmakeargs=`"-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON -DENABLE_CONTENT_EXTENSIONS=ON -DENABLE_MEDIA_SOURCE=ON -DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$cache\buildtrees`""
 if ($Clean) { $buildArgs = "--clean $buildArgs" }
 $cmd = "call `"$vcvars`" >nul && cd /d `"$src`" && perl Tools\Scripts\build-webkit $buildArgs > `"$log`" 2>&1"
 

@@ -1,0 +1,119 @@
+diff --git a/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h b/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h
+index f36b5d500..5b4af6c18 100644
+--- a/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h
++++ b/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h
+@@ -47,6 +47,12 @@ public:
+ 
+     virtual bool hasSourceImage() const { return false; }
+ 
++    // Keeps the filter's output between paints, so a paint whose source did not change can draw it
++    // again instead of filtering again (setUseCachedResult before endClipAndDrawSourceImage).
++    virtual void enableResultCache() { }
++    virtual bool hasCachedResult() const { return false; }
++    virtual void setUseCachedResult(bool) { }
++
+     virtual void beginClipAndDrawSourceImage(GraphicsContext& destinationContext, const FloatRect& repaintRect, const FloatRect& clipRect, NOESCAPE const Function<void(GraphicsContext&)>& applyAdditionalDestinationClip = { }) = 0;
+     virtual void endClipAndDrawSourceImage(GraphicsContext& destinationContext, const ColorSpace&) = 0;
+ 
+diff --git a/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.cpp b/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.cpp
+index f9b15f4f5..505a11aae 100644
+--- a/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.cpp
++++ b/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.cpp
+@@ -121,7 +121,30 @@ void ImageBufferContextSwitcher::endDrawSourceImage(GraphicsContext& destination
+ #else
+     UNUSED_PARAM(colorSpace);
+ #endif
+-    destinationContext.drawFilteredImageBuffer(m_sourceImage.get(), m_sourceImageRect, Ref { *m_filter }, m_results ? *m_results : results);
++    if (!m_cachesResult) {
++        destinationContext.drawFilteredImageBuffer(m_sourceImage.get(), m_sourceImageRect, Ref { *m_filter }, m_results ? *m_results : results);
++        return;
++    }
++
++    // The output is drawn into its own buffer covering the filter region, then that buffer into the
++    // destination; a later paint with an unchanged source draws the buffer again.
++    auto resultRect = m_filter->filterRegion();
++    if (m_useCachedResult && m_resultImage && m_resultRect == resultRect) {
++        destinationContext.drawImageBuffer(*m_resultImage, m_resultRect);
++        return;
++    }
++    if (!m_resultImage || m_resultRect != resultRect) {
++        m_resultImage = destinationContext.createScaledImageBuffer(resultRect, m_filter->filterScale(), ColorSpace::SRGB(), m_filter->renderingMode());
++        m_resultRect = resultRect;
++    }
++    if (!m_resultImage) {
++        destinationContext.drawFilteredImageBuffer(m_sourceImage.get(), m_sourceImageRect, Ref { *m_filter }, m_results ? *m_results : results);
++        return;
++    }
++    auto& resultContext = m_resultImage->context();
++    resultContext.clearRect(m_resultRect);
++    resultContext.drawFilteredImageBuffer(m_sourceImage.get(), m_sourceImageRect, Ref { *m_filter }, m_results ? *m_results : results);
++    destinationContext.drawImageBuffer(*m_resultImage, m_resultRect);
+ }
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.h b/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.h
+index fe777ccc1..5164ed63c 100644
+--- a/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.h
++++ b/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.h
+@@ -43,6 +43,10 @@ private:
+ 
+     bool hasSourceImage() const override { return m_sourceImage; }
+ 
++    void enableResultCache() override { m_cachesResult = true; }
++    bool hasCachedResult() const override { return m_resultImage; }
++    void setUseCachedResult(bool use) override { m_useCachedResult = use; }
++
+     void beginClipAndDrawSourceImage(GraphicsContext& destinationContext, const FloatRect& repaintRect, const FloatRect& clipRect, NOESCAPE const Function<void(GraphicsContext&)>& applyAdditionalDestinationClip) override;
+     void endClipAndDrawSourceImage(GraphicsContext& destinationContext, const ColorSpace&) override;
+ 
+@@ -55,6 +59,11 @@ private:
+     FloatRect m_sourceImageRect;
+ 
+     FilterResults* m_results { nullptr };
++
++    bool m_cachesResult { false };
++    bool m_useCachedResult { false };
++    RefPtr<ImageBuffer> m_resultImage;
++    FloatRect m_resultRect;
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/rendering/RenderLayerFilters.cpp b/Source/WebCore/rendering/RenderLayerFilters.cpp
+index 76a92dc75..38d2842ff 100644
+--- a/Source/WebCore/rendering/RenderLayerFilters.cpp
++++ b/Source/WebCore/rendering/RenderLayerFilters.cpp
+@@ -223,8 +223,17 @@ GraphicsContext* RenderLayerFilters::beginFilterEffect(RenderElement& renderer,
+         return nullptr;
+ 
+     Ref filter = *m_filter;
++    // Nothing in this layer changed since the last paint (no repaint reached dirtySourceRect, the
++    // geometry and the filter are the same), so the source image and the filter's output from then
++    // are still right: draw that output again instead of repainting the source and filtering it.
++    // Without compositing this is what keeps a blurred backdrop under a playing video from being
++    // blurred again for every frame.
++    bool reuseResult = !usesSVGUserSpace && !hasUpdatedBackingStore && layerRepaintRect.isEmpty() && filter->hasFilterThatMovesPixels()
++        && m_targetSwitcher && m_targetSwitcher->hasSourceImage() && m_targetSwitcher->hasCachedResult();
++    if (reuseResult)
++        m_repaintRect = { };
+     // Like the legacy engine, paint the whole SVG source graphic, so the result does not depend on the dirty rect.
+-    if (usesSVGUserSpace)
++    else if (usesSVGUserSpace)
+         m_repaintRect = filterRegion;
+     else if (!filter->hasFilterThatMovesPixels())
+         m_repaintRect = dirtyRect;
+@@ -257,11 +266,15 @@ GraphicsContext* RenderLayerFilters::beginFilterEffect(RenderElement& renderer,
+ #endif
+ 
+         m_targetSwitcher = GraphicsContextSwitcher::create(context, sourceImageRect, colorSpace, { WTF::move(filter) });
++        if (m_targetSwitcher && !usesSVGUserSpace && m_filter->hasFilterThatMovesPixels())
++            m_targetSwitcher->enableResultCache();
+     }
+ 
+     if (!m_targetSwitcher)
+         return nullptr;
+ 
++    m_targetSwitcher->setUseCachedResult(reuseResult);
++
+     m_targetSwitcher->beginClipAndDrawSourceImage(context, m_repaintRect, clipRect, applyAdditionalDestinationClip);
+ 
+     return m_targetSwitcher->drawingContext(context);

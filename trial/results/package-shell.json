@@ -1,5 +1,5 @@
 ﻿{
-    "zip":  "crisp-0.9.2-win64.zip",
+    "zip":  "crisp-0.10.0-win64.zip",
     "passed":  7,
     "of":  7,
     "checks":  {
@@ -12,11 +12,11 @@
                    "profile_in_localappdata":  true
                },
     "facts":  {
-                  "zipMB":  65.3,
+                  "zipMB":  65.6,
                   "unzipMs":  1060,
                   "files":  115,
-                  "unpackedMB":  177.5,
-                  "windowMs":  579,
+                  "unpackedMB":  178.2,
+                  "windowMs":  105,
                   "title":  "Web browser - Wikipedia - Crisp",
                   "connection":  "Secure (HTTPS)",
                   "blocking":  "Blocking 112,715 rules",
