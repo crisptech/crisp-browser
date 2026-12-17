@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-16
+
+- Pages with a small animation no longer keep your processor busy. With a Wikipedia article
+  open (its pulsing dot under the star), Crisp used 35.8 s of CPU per minute across its
+  processes; now 8.6 s, 76% less (crisp.exe 6.0 s to 1.4 s, page process 11.9 s to 5.6 s, GPU
+  process 18.0 s to 1.6 s; `trial\cpu-shell.ps1`, 60 s per page). The cause was in WebKit
+  (patch 0019): when a box's overflow was updated without a full layout, its new repaint area
+  was computed with the box's own offset added twice, so it never matched the old one and the
+  whole box was repainted, twice. A 20 px spinning square repainted the whole page body on
+  every frame (934,920 pixels); now it repaints 784. Drawing is unchanged: animations stopped
+  part way leave 0 stale pixels in 4 test layouts (`trial\repaint-shell.ps1`, 5 of 5 checks),
+  and a test page matches 0.9.0 pixel for pixel. Page speed is unchanged (JavaScript 72 ms,
+  page building 184 ms, against 75 and 187 ms).
+- The window copies only the changed rows to the screen instead of going through cairo (patch
+  0018). When the whole window repaints on every frame, crisp.exe uses 10% (1280x860) to 19%
+  (1900x1040) fewer processor cycles (median of 5 interleaved runs).
+
 ## 0.9.0 - 2026-12-16
 
 - Updates, only when you ask: the privacy dashboard shows the version and build date and a

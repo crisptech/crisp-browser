@@ -1,5 +1,5 @@
 ﻿{
-    "zip":  "crisp-0.9.0-win64.zip",
+    "zip":  "crisp-0.9.1-win64.zip",
     "passed":  7,
     "of":  7,
     "checks":  {
@@ -13,10 +13,10 @@
                },
     "facts":  {
                   "zipMB":  65.3,
-                  "unzipMs":  1102,
+                  "unzipMs":  1086,
                   "files":  115,
                   "unpackedMB":  177.4,
-                  "windowMs":  84,
+                  "windowMs":  109,
                   "title":  "Web browser - Wikipedia - Crisp",
                   "connection":  "Secure (HTTPS)",
                   "blocking":  "Blocking 112,715 rules",
@@ -25,7 +25,7 @@
                   "pageProcess":  "appContainer=True integrity=Low",
                   "modules":  {
                                   "fromZip":  156,
-                                  "fromWindows":  229,
+                                  "fromWindows":  221,
                                   "fromBuildOrWrongPlace":  0,
                                   "otherSoftware":  [
 

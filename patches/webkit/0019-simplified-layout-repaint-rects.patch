@@ -1,0 +1,26 @@
+diff --git a/Source/WebCore/rendering/RenderBlock.cpp b/Source/WebCore/rendering/RenderBlock.cpp
+index bb743780d..8020a1355 100644
+--- a/Source/WebCore/rendering/RenderBlock.cpp
++++ b/Source/WebCore/rendering/RenderBlock.cpp
+@@ -750,7 +750,12 @@ bool RenderBlock::simplifiedLayout()
+     auto checkForRepaint = !needsSimplifiedNormalFlowLayout() ? std::optional { LayoutRepainter::CheckForRepaint::No } : std::nullopt;
+     auto repainter = LayoutRepainter { *this, checkForRepaint };
+ 
+-    LayoutStateMaintainer statePusher(*this, locationOffset(), isTransformed() || hasReflection() || writingMode().isBlockFlipped());
++    // Crisp: popped before repaintAfterLayout() below, as layoutBlock() does. While it is pushed, layout
++    // state adds this block's own offset to the new repaint rects a second time, so the old and new rects
++    // never matched and every simplified layout repainted the whole block twice (an animated 20 px
++    // transform repainted the full page body every frame).
++    std::optional<LayoutStateMaintainer> statePusher;
++    statePusher.emplace(*this, locationOffset(), isTransformed() || hasReflection() || writingMode().isBlockFlipped());
+     bool didOutOfFlowMovement = false;
+     if (needsOutOfFlowMovementLayout()) {
+         if (!tryLayoutDoingOutOfFlowMovementOnly())
+@@ -788,6 +793,7 @@ bool RenderBlock::simplifiedLayout()
+         RelayoutScopeForScrollbarChange relayoutScope { *this, InOverflowRelayout::No };
+     }
+     clearNeedsLayout();
++    statePusher.reset();
+     repainter.repaintAfterLayout();
+     return true;
+ }

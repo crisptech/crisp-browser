@@ -1,0 +1,32 @@
+﻿{
+    "date":  "2026-12-16T20:07:16",
+    "checks":  {
+                   "rotate-body":  {
+                                       "differingPixels":  0,
+                                       "pagesReady":  true,
+                                       "pass":  true
+                                   },
+                   "scale-nested":  {
+                                        "differingPixels":  0,
+                                        "pagesReady":  true,
+                                        "pass":  true
+                                    },
+                   "translate-nested":  {
+                                            "differingPixels":  0,
+                                            "pagesReady":  true,
+                                            "pass":  true
+                                        },
+                   "skew-deep":  {
+                                     "differingPixels":  0,
+                                     "pagesReady":  true,
+                                     "pass":  true
+                                 },
+                   "self-check":  {
+                                      "differingPixels":  156,
+                                      "pagesReady":  true,
+                                      "pass":  true
+                                  }
+               },
+    "passed":  5,
+    "total":  5
+}

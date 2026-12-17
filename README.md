@@ -25,7 +25,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". It does not yet flag HTTPS pages that pull in plain HTTP parts. | Yes |
 | Phishing and malware warnings | **None** (Safe Browsing is a Google service; no replacement yet). | Yes |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
-| Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 9 of 9 on this PC). 0.9.0 is the first version with the signing key built in and the first published release; 0.8.0 and older cannot update themselves. The first update a copy can actually receive will be the release after 0.9.0. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
+| Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 9 of 9 on this PC). 0.9.0 is the first version with the signing key built in and the first published release; 0.8.0 and older cannot update themselves. 0.9.1 is the first update a copy can receive. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
@@ -53,14 +53,14 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.9.0: 115 files, 65.3 MB zipped, 177.4 MB unpacked): `crisp.exe`,
+- Contents (0.9.1: 115 files, 65.3 MB zipped, 177.4 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,440 places in 0.9.0), so the zip does not carry the builder's
+  path of the same length (3,440 places in 0.9.1), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (7 of 7): the zip unpacks to a temporary folder outside
@@ -334,6 +334,11 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
   minute (62 ms with it never opened) and 0.4 MB more memory (5.9 MB instead of 5.5 MB). Start
   time and memory with it closed are unchanged (window on screen 60 ms vs 56 ms, crisp.exe
   5.5 MB vs 5.4 MB, median of 5 starts each); crisp.exe grew from 357 KB to 464 KB.
+- CPU with one page open (`trial\cpu-shell.ps1`, 60 s per page after 15 s to settle): a blank
+  page 62 ms per minute (all in crisp.exe), a static local page 140 ms plus 31 ms in the page
+  process, and a Wikipedia article 8.6 s across all processes (crisp.exe 1.4 s, page process
+  5.6 s, GPU process 1.6 s), against 35.8 s in 0.9.0. Most of what is left is drawing the
+  article's pulsing dot; with the window minimized it costs close to nothing.
 - The memory check runs only when some tab could sleep: an idle browser with one tab used
   31 ms of CPU per minute with the cap on (78 to 125 ms with it off; the difference is noise),
   against 266 ms per minute before that rule.
@@ -416,6 +421,13 @@ Security checks (the results feed the "Security status" table above):
   20 seconds).
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
+- `trial\cpu-shell.ps1`: CPU use per minute with a blank page, a static local page and a
+  Wikipedia article open, for crisp.exe (and its busiest thread) and each WebKit process
+  (about 4 minutes). `-Label` names the run in `trial\results\cpu-shell.json`.
+- `trial\repaint-shell.ps1`: animates boxes with transforms for 2 seconds, stops them and
+  checks the window matches, pixel for pixel, a page where nothing moved, so repaints leave no
+  stale pieces behind (about 1 minute; a 1 px self-check must be seen). Writes
+  `trial\results\repaint-shell.json`.
 - `trial\package-shell.ps1`: unpacks the newest zip in `dist\` to a temporary folder and runs
   it from there (about 1.5 minutes); see "Running Crisp from the zip". Writes
   `trial\results\package-shell.json`.
@@ -470,6 +482,15 @@ and keeps none after a local page in the same tab, because a website gets a new 
 saved it only about a second after the page was scrolled, and only for scrolls that repainted
 the page, so a page that scrolled itself while loading (or jumped to an `#anchor`) kept 0 in
 its history and woke from tab sleeping at the top (4 of 21 test runs before, 0 of 20 after).
+0018 copies only the changed rows of the page to the window with one GDI call instead of
+going through cairo: 10% to 19% fewer processor cycles in crisp.exe when the whole window
+repaints on every frame.
+0019 fixes a WebKit bug that made small animations repaint the whole page. When a box's
+overflow is updated without a full layout (a transform animating inside it, for example),
+WebKit computed the box's new repaint area while the box's own offset was still applied, so
+the offset counted twice, the old and new areas never matched, and the whole box was repainted
+twice. A 20 px spinning square repainted the page body on every frame (934,920 pixels, now 784)
+and Wikipedia's pulsing dot cost 35.8 s of CPU per minute (now 8.6 s).
 0015 makes video and sound work in that sandbox. WebKit's Windows media player let Media
 Foundation download files itself and play through Direct3D 9 and the audio device, none of
 which an AppContainer allows. A new player reads files through WebKit's loader (so the network
