@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-17
+
+- WebKit's network process, which fetches every page and keeps your cookies, now runs in a
+  sandbox: Low integrity, in a job that allows it no other processes. Of 7 things an exploited
+  process might try, it is now blocked from 5 (0 before): writing your files, writing your
+  registry, changing the browser's memory, taking its handles and starting programs. It can
+  still read your files and connect to the network. Pages, HTTPS checks (11 of 12 as before),
+  cookies, video and sound work as before, and HTTPS pages load as fast as in 0.10.0 (median
+  450, 546 and 418 ms against 455, 565 and 436 ms on three sites). crisp-guard's score rises
+  from 76 to 86 of 100 (sandbox 20 of 30, as for Brave). WebKit patch 0024.
+
 ## 0.10.0 - 2026-12-17
 
 - YouTube plays. Crisp now has Media Source Extensions, the way YouTube and many other sites

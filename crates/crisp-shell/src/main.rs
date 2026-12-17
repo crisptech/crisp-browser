@@ -24,6 +24,7 @@ mod address;
 #[cfg(feature = "automation")]
 mod automation;
 mod blocking;
+mod lowlabel;
 mod browser;
 mod dashboard;
 mod security;

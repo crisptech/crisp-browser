@@ -12,13 +12,15 @@ dashboard shows its gaps in red until they are fixed.
 **Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
-2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017):
+2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network process row
+and the crisp-guard score on 2026-12-17 (patches 0001 to 0024):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
-| Page processes sandboxed | **Yes, with gaps.** The page process runs in an AppContainer (Windows' app sandbox) with no capabilities, in a job that allows it no other processes. Of 7 things an exploited page might try, it is blocked from all 7 (5 in 0.3.0, 0 in 0.2.0): reading or writing your files, writing your registry, changing the browser's memory, taking its handles, starting programs and connecting to the network (`trial\probe-shell.ps1`). A page from the web cannot get local files through WebKit's network process either: that process serves `file:` addresses only to a page process the browser opened a local file in, and only from that file's drive or network share (a test build that makes a web page skip its own checks read a local file before this fix and is refused after). **Gaps:** a local HTML file you open yourself can still read other files on its drive, as in other browsers. The GPU and network processes are not sandboxed (1 of 3 WebKit processes, crisp-guard). If the AppContainer cannot be used, the page process falls back to 0.3.0's Low integrity sandbox (5 of 7). | 4 of 6 (renderers at Untrusted integrity with a restricted token, which also blocks most file reads) |
+| Page processes sandboxed | **Yes, with gaps.** The page process runs in an AppContainer (Windows' app sandbox) with no capabilities, in a job that allows it no other processes. Of 7 things an exploited page might try, it is blocked from all 7 (5 in 0.3.0, 0 in 0.2.0): reading or writing your files, writing your registry, changing the browser's memory, taking its handles, starting programs and connecting to the network (`trial\probe-shell.ps1`). A page from the web cannot get local files through WebKit's network process either: that process serves `file:` addresses only to a page process the browser opened a local file in, and only from that file's drive or network share (a test build that makes a web page skip its own checks read a local file before this fix and is refused after). **Gaps:** a local HTML file you open yourself can still read other files on its drive, as in other browsers. The GPU process is not sandboxed (2 of 3 WebKit processes are, crisp-guard). If the AppContainer cannot be used, the page process falls back to 0.3.0's Low integrity sandbox (5 of 7). | 4 of 6 (renderers at Untrusted integrity with a restricted token, which also blocks most file reads) |
+| Network process sandboxed | **Yes, with gaps.** WebKit's network process, which fetches every page and keeps the cookie database, runs at Low integrity in a job that allows it no other processes. Of the same 7 checks it is blocked from 5 (0 before): writing your files, writing your registry, changing the browser's memory, taking its handles and starting programs (`trial\probe-shell.ps1 -Process network`). It can still read your files and open network connections, which it needs. **Gaps:** reading your files. An app sandbox, as for the page process, would stop that, but on this PC (Windows 11, build 26200) an unregistered app sandbox got no DNS, no connections and no DPAPI even with the internet permission, and a restricted token, which also stops file reads, is refused by the Windows DNS service (access denied). Other programs of yours that run at Low integrity can open the network process. | Sandboxed |
 | Exploit protections | 13 of 16 (8 in 0.1.0): DEP, ASLR and Control Flow Guard on in all 4 processes, Arbitrary Code Guard on in the network process. The WebKit processes also block legacy DLL injection points and DLLs from network shares or low-integrity files, and inherit only their IPC handle (`trial\security-shell.ps1`, `trial\mitigations-shell.ps1`). Arbitrary Code Guard cannot go on in the page process while it runs a JavaScript JIT. WebKit's third-party libraries (curl, LibreSSL, SQLite and others from vcpkg) are not built with Control Flow Guard yet. | 22 of 28 |
-| crisp-guard score | 76 of 100 with a 5-minute idle test (sandbox 10/30, protections 16.25/20, idle traffic 20/20, Google contact 15/15, memory 15/15; `trial\results\guard-idle-crisp-blankpage.json`). Without the idle test: 70, against 58 in 0.2.0 and 50 in 0.1.0. | 66 of 100 (idle traffic 0/20) |
+| crisp-guard score | 86 of 100 with a 5-minute idle test (sandbox 20/30, protections 16.25/20, idle traffic 20/20, Google contact 15/15, memory 15/15; `trial\results\guard-idle-crisp-blankpage.json`), against 76 in 0.9.0, when the network process was not sandboxed. Without the idle test: 83, against 70 in 0.9.0, 58 in 0.2.0 and 50 in 0.1.0. | 66 of 100 (idle traffic 0/20) |
 | Broken HTTPS refused | 7 of 7 refused (expired, wrong host, self-signed, untrusted root, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
 | Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 8 of 8 refused pages explained (the 7 above plus an unknown site), against 0 in 0.1.0. | Warning page |
 | Revoked certificates | **Not checked.** revoked.badssl.com loads and is labelled "Secure (HTTPS)". | Partly checked |
@@ -31,12 +33,12 @@ public pages and test accounts only. This is a developer preview, measured on 20
 
 What would change this verdict: above all security updates actually shipping through the new
 update path (the signing key and the first release exist since 0.9.0; WebKit is not yet kept
-current), then sandboxes for the
-GPU and network processes, and revocation checks.
-Crisp's 76 beats Brave's 66 on idle traffic (0 servers against 10), not on the sandbox, where
-Brave gets 20 of 30 to Crisp's 10. The sandbox points count sandboxed processes, not what they
-can still do: Crisp's page process now passes all 7 probe checks, but Brave also sandboxes its
-GPU and network processes.
+current), then a sandbox for the GPU process, one for the network process that also stops it
+reading your files, and revocation checks.
+Crisp's 86 beats Brave's 66 on idle traffic (0 servers against 10); on the sandbox both get 20
+of 30. The sandbox points count sandboxed processes, not what they can still do: Crisp's page
+process passes all 7 probe checks and its network process 5, and Brave also sandboxes its GPU
+process.
 These are on the roadmap below (stages 3 and 5). Brave cells without a number are its
 documented behaviour, not measured here.
 
@@ -53,14 +55,14 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.10.0: 115 files, 65.6 MB zipped, 178.2 MB unpacked): `crisp.exe`,
+- Contents (0.11.0: 115 files, 65.6 MB zipped, 178.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,443 places in 0.10.0), so the zip does not carry the builder's
+  path of the same length (3,443 places in 0.11.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (7 of 7): the zip unpacks to a temporary folder outside
@@ -436,7 +438,8 @@ Security checks (the results feed the "Security status" table above):
 - `trial\security-shell.ps1` (crisp-guard score) and `trial\mitigations-shell.ps1` (the
   exploit mitigations Windows reports for each process).
 - `trial\probe-shell.ps1`: runs `crisp-guard probe` on the page process of a local page
-  (about 15 seconds) and writes `trial\results\probe-shell.json`.
+  (about 15 seconds) and writes `trial\results\probe-shell.json`. `-Process network` probes
+  WebKit's network process instead and writes `trial\results\probe-shell-network.json`.
 - `trial\clipboard-shell.ps1`: copies from one text box with Ctrl+C and pastes into another
   with Ctrl+V (about 15 seconds). It uses the Windows clipboard: your clipboard text is saved
   first and put back at the end, and it does not run if the clipboard holds anything else.
@@ -577,6 +580,18 @@ the thumbnail, which was blurred 30 times a second while a video played (216.4 s
 minute, now 20.8 s). The saved result is used only when no repaint reached the blurred element
 and its size, position and filter are the same; anything else paints and blurs it again.
 
+0024 sandboxes WebKit's network process: it starts at Low integrity in a job that allows no
+further processes, so it cannot write your files or registry, open the browser process or
+start programs (probe: 5 of 7 blocked, 0 before). Crisp labels its profile folder Low so the
+network process can still keep cookies, cache and site storage there. Three things a Low
+integrity process may not do needed a way around: Windows lets it open the user's trusted root
+certificates only read-only, while curl opened them for writing (every HTTPS site failed), so
+WebKit now reads them itself, picking the same certificates curl did, and hands them to curl;
+it cannot open the page process, which runs in an app sandbox, so the browser process opens
+each page process and gives the network process that handle when it connects the two; and the
+network process now takes handles only out of page processes given to it that way, and
+accepts handles placed in it only from the browser process.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 20 GB of disk.
@@ -624,7 +639,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
 
 1. **Foundation** (done): crisp-guard monitor (done), engine trial (done), WebKit built
    from source with Cairo instead of Google's Skia (done).
-2. **First testable build** (in progress; the window with tabs and address bar, the privacy dashboard and the zip work; the site list scores 26 of 29, one more than the trial's WebKit): a window with tabs and an address bar in the Win95-inspired look,
+2. **First testable build** (in progress; the window with tabs and address bar, the privacy dashboard and the zip work; the site list scores 28 of 29, three more than the trial's WebKit): a window with tabs and an address bar in the Win95-inspired look,
    the privacy dashboard panel, and a zip you can unpack and run. Pass marks: loads the trial
    site list at least as well as the trial's WebKit, 0 self-initiated connections, 0 Google
    contact.
@@ -657,8 +672,9 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    home page.
 5. **Closing engine gaps:** a sandbox for page processes (done: an AppContainer), video
    playback inside that sandbox (done), YouTube playback (done: Media Source Extensions with
-   H.264; VP9 and AV1 next), sandboxes for the GPU and network processes, video calls (WebRTC),
-   speed.
+   H.264; VP9 and AV1 next), a sandbox for the network process (first step done: Low
+   integrity, 5 of 7 probe checks blocked; next, blocking its file reads) and the GPU process,
+   video calls (WebRTC), speed.
 6. **De-Google over time:** zero Google contact from day one. Google-written libraries still
    inside (ANGLE for GPU graphics; libwebp, brotli, woff2, highway and libjxl for image, font
    and compression formats) get replaced by Crisp Tech libraries one at a time, with the count

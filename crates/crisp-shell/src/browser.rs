@@ -327,6 +327,9 @@ fn set_font(c: &Controls, font: HFONT) {
 fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
     let wk = wk();
     let _ = std::fs::create_dir_all(&opts.profile);
+    // WebKit's network process runs at Low integrity and writes cookies, cache and site storage
+    // here. If the label cannot be set, pages still load but nothing it stores is kept.
+    let _ = crate::lowlabel::ensure_low(&opts.profile);
     let dir = |name: &str| wk.string(&opts.profile.join(name).to_string_lossy());
     // SAFETY: WebKit C API calls on objects created here; strings are released after use.
     unsafe {

@@ -1,0 +1,450 @@
+diff --git a/Source/WebCore/platform/network/curl/CurlContext.cpp b/Source/WebCore/platform/network/curl/CurlContext.cpp
+index 0cd3a54c6..c928d17a8 100644
+--- a/Source/WebCore/platform/network/curl/CurlContext.cpp
++++ b/Source/WebCore/platform/network/curl/CurlContext.cpp
+@@ -47,6 +47,7 @@
+ #include "WebCoreBundleWin.h"
+ #include <shlobj.h>
+ #include <shlwapi.h>
++#include <wincrypt.h>
+ #endif
+ 
+ namespace WebCore {
+@@ -291,6 +292,55 @@ CURLMsg* CurlMultiHandle::readInfo(int& messagesInQueue)
+ 
+ // CurlHandle -------------------------------------------------
+ 
++#if OS(WINDOWS)
++// The user's trusted root certificates as PEM, chosen as curl's CURLSSLOPT_NATIVE_CA chooses
++// them (in date, and allowed for server authentication when the certificate says what it may
++// be used for), but read from the store opened read-only. Empty if the store cannot be read.
++static const Vector<uint8_t>& windowsRootCertificates()
++{
++    static NeverDestroyed<Vector<uint8_t>> pem;
++    static std::once_flag once;
++    std::call_once(once, [] {
++        HCERTSTORE store = ::CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_READONLY_FLAG | CERT_STORE_OPEN_EXISTING_FLAG, L"ROOT");
++        if (!store)
++            return;
++        FILETIME now;
++        ::GetSystemTimeAsFileTime(&now);
++        PCCERT_CONTEXT certificate = nullptr;
++        while ((certificate = ::CertEnumCertificatesInStore(store, certificate))) {
++            if (certificate->dwCertEncodingType != X509_ASN_ENCODING)
++                continue;
++            if (::CompareFileTime(&now, &certificate->pCertInfo->NotBefore) < 0 || ::CompareFileTime(&now, &certificate->pCertInfo->NotAfter) > 0)
++                continue;
++            DWORD usageSize = 0;
++            if (::CertGetEnhancedKeyUsage(certificate, 0, nullptr, &usageSize)) {
++                Vector<uint64_t> usageBuffer((usageSize + 7) / 8);
++                auto* usage = reinterpret_cast<CERT_ENHKEY_USAGE*>(usageBuffer.mutableSpan().data());
++                if (!::CertGetEnhancedKeyUsage(certificate, 0, usage, &usageSize) || !usage->cUsageIdentifier)
++                    continue;
++                bool serverAuthentication = false;
++                for (DWORD i = 0; i < usage->cUsageIdentifier; ++i) {
++                    if (!strcmp(usage->rgpszUsageIdentifier[i], szOID_PKIX_KP_SERVER_AUTH))
++                        serverAuthentication = true;
++                }
++                if (!serverAuthentication)
++                    continue;
++            } else if (::GetLastError() != static_cast<DWORD>(CRYPT_E_NOT_FOUND))
++                continue;
++            DWORD textSize = 0;
++            if (!::CryptBinaryToStringA(certificate->pbCertEncoded, certificate->cbCertEncoded, CRYPT_STRING_BASE64HEADER, nullptr, &textSize))
++                continue;
++            Vector<char> text(textSize);
++            if (!::CryptBinaryToStringA(certificate->pbCertEncoded, certificate->cbCertEncoded, CRYPT_STRING_BASE64HEADER, text.mutableSpan().data(), &textSize))
++                continue;
++            pem->append(std::span { reinterpret_cast<const uint8_t*>(text.span().data()), textSize });
++        }
++        ::CertCloseStore(store, 0);
++    });
++    return pem;
++}
++#endif
++
+ CurlHandle::CurlHandle()
+ {
+     m_handle = curl_easy_init();
+@@ -344,7 +394,13 @@ void CurlHandle::enableSSL()
+     setSslCtxCallbackFunction(willSetupSslCtxCallback, this);
+ 
+ #if OS(WINDOWS)
+-    curl_easy_setopt(m_handle, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
++    // The trusted roots of Windows, read once. curl's CURLSSLOPT_NATIVE_CA opens the user's root
++    // store for writing, which Windows refuses to the network process at Low integrity.
++    const auto& roots = windowsRootCertificates();
++    if (!roots.isEmpty())
++        setCACertBlob(const_cast<uint8_t*>(roots.span().data()), roots.size());
++    else
++        curl_easy_setopt(m_handle, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+ #else
+     if (auto* path = std::get_if<String>(&sslHandle.getCACertInfo()))
+         setCACertPath(makeUTF8CString(*path));
+diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+index db4fff0fc..35e57b586 100644
+--- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+@@ -156,6 +156,10 @@
+ #include "SecurityOverridesObserver.h"
+ #endif
+ 
++#if OS(WINDOWS)
++#include "BrokeredPeerProcesses.h"
++#endif
++
+ namespace WebKit {
+ using namespace WebCore;
+ 
+@@ -572,6 +576,10 @@ void NetworkProcess::createNetworkConnectionToWebProcess(ProcessIdentifier ident
+         allowedFirstParties.sites.add(site);
+     }
+ 
++#if OS(WINDOWS)
++    if (parameters.webProcessHandle)
++        IPC::addBrokeredPeerProcess(WTF::move(*parameters.webProcessHandle));
++#endif
+     auto newConnection = NetworkConnectionToWebProcess::create(identifier, sessionID, WTF::move(parameters), WTF::move(connectionIdentifiers->server));
+     Ref connection = newConnection;
+ 
+diff --git a/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h b/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
+new file mode 100644
+index 000000000..8ce0cc4a6
+--- /dev/null
++++ b/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
+@@ -0,0 +1,39 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <wtf/win/Win32Handle.h>
++
++namespace IPC {
++
++// The network process runs at Low integrity and the page process in an AppContainer, and
++// Windows lets neither open the other. The browser process opens each page process and gives
++// the network process that handle (PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION |
++// SYNCHRONIZE) when it connects the two. Connections use it to move handles to and from that
++// page process. In the network process, handles are taken only out of processes given here.
++void addBrokeredPeerProcess(Win32Handle&&);
++
++} // namespace IPC
+diff --git a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+index 16ece6c75..15d325b9a 100644
+--- a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
++++ b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+@@ -26,12 +26,16 @@
+ #include "config.h"
+ #include "Connection.h"
+ 
++#include "BrokeredPeerProcesses.h"
+ #include "Decoder.h"
+ #include "Encoder.h"
+ #include "IPCUtilities.h"
+ #include <wtf/ArgumentCoder.h>
+ #include <wtf/CryptographicallyRandomNumber.h>
++#include <wtf/HashMap.h>
+ #include <wtf/HexNumber.h>
++#include <wtf/Lock.h>
++#include <wtf/NeverDestroyed.h>
+ #include <wtf/text/MakeString.h>
+ 
+ namespace IPC {
+@@ -45,9 +49,12 @@ static const size_t inlineMessageMaxSize = 4096;
+ //   handle into it; the values are valid in the receiver.
+ // - Pull: the sender could not (it is sandboxed), so the values are valid in the sender and the
+ //   receiver takes them out of it.
+-// An unsandboxed process only accepts handles from a peer it trusts or from a sandboxed sender,
+-// so a compromised page process cannot make it adopt its own handles or take them out of an
+-// unrelated process.
++// Pushed handles are accepted only from a peer this process trusts (its parent, or for the
++// browser process the GPU process), except in the page process, which accepts them from any
++// peer. Pulled handles are taken only from a trusted peer or a sandboxed sender, and in the
++// network process only from a page process the browser process gave it (BrokeredPeerProcesses.h).
++// So a compromised page process cannot make the browser or network process adopt its own
++// handles or take them out of an unsandboxed process.
+ enum class HandleTransfer : uint32_t { None, Pushed, Pull };
+ 
+ struct HandleTrailer {
+@@ -86,10 +93,65 @@ static bool processIsSandboxed(HANDLE process)
+     return *::GetSidSubAuthority(sid, subAuthorityCount - 1) < SECURITY_MANDATORY_MEDIUM_RID;
+ }
+ 
+-static bool currentProcessIsSandboxed()
++template<size_t N>
++static bool currentProgramIs(const WCHAR (&name)[N])
+ {
+-    static bool sandboxed = processIsSandboxed(::GetCurrentProcess());
+-    return sandboxed;
++    WCHAR path[MAX_PATH];
++    DWORD length = ::GetModuleFileNameW(nullptr, path, std::size(path));
++    if (!length || length >= std::size(path))
++        return false;
++    constexpr DWORD suffixLength = N - 1;
++    return length >= suffixLength && !_wcsicmp(path + length - suffixLength, name);
++}
++
++// The page process is the least trusted WebKit process, and every process it talks to could
++// already open it with PROCESS_DUP_HANDLE, so it takes pushed handles from any peer. The
++// network process is sandboxed too but holds cookies for every site: it takes pushed handles
++// only from its parent, the browser process, never from a page process.
++static bool currentProcessTrustsAllPeers()
++{
++    static bool trustsAll = currentProgramIs(L"\\WebKitWebProcess.exe");
++    return trustsAll;
++}
++
++static bool currentProcessIsNetworkProcess()
++{
++    static bool isNetwork = currentProgramIs(L"\\WebKitNetworkProcess.exe");
++    return isNetwork;
++}
++
++static Lock brokeredPeersLock;
++
++static HashMap<uint32_t, Win32Handle>& brokeredPeers() WTF_REQUIRES_LOCK(brokeredPeersLock)
++{
++    static NeverDestroyed<HashMap<uint32_t, Win32Handle>> peers;
++    return peers;
++}
++
++void addBrokeredPeerProcess(Win32Handle&& process)
++{
++    DWORD pid = ::GetProcessId(process.get());
++    if (!pid)
++        return;
++    Locker locker { brokeredPeersLock };
++    // Forget page processes that have ended; their IDs can be reused.
++    brokeredPeers().removeIf([](auto& entry) {
++        return ::WaitForSingleObject(entry.value.get(), 0) == WAIT_OBJECT_0;
++    });
++    brokeredPeers().set(pid, WTF::move(process));
++}
++
++// A handle to page process `pid` that the browser process gave this process, or none.
++static Win32Handle brokeredPeerProcess(uint32_t pid)
++{
++    Locker locker { brokeredPeersLock };
++    auto it = brokeredPeers().find(pid);
++    if (it == brokeredPeers().end())
++        return { };
++    HANDLE copy = nullptr;
++    if (!::DuplicateHandle(::GetCurrentProcess(), it->value.get(), ::GetCurrentProcess(), &copy, 0, FALSE, DUPLICATE_SAME_ACCESS))
++        return { };
++    return Win32Handle::adopt(copy);
+ }
+ 
+ // An unnamed pipe, made the way Windows' own CreatePipe makes one: created on the named pipe
+@@ -248,8 +310,12 @@ bool Connection::receiveHello(std::span<const uint8_t> message)
+     m_peerProcessID = hello[2];
+     // Moving handles into the peer needs PROCESS_DUP_HANDLE on it, which a sandboxed process does
+     // not get on an unsandboxed one. Without it, this side leaves its handles for the peer to take.
++    // The network process cannot open page processes either; it uses the handle the browser
++    // process gave it.
+     if (HANDLE process = ::OpenProcess(PROCESS_DUP_HANDLE, FALSE, m_peerProcessID))
+         m_peerProcess = Win32Handle::adopt(process);
++    else
++        m_peerProcess = brokeredPeerProcess(m_peerProcessID);
+     m_peerHelloReceived = true;
+     return true;
+ }
+@@ -275,9 +341,9 @@ std::optional<Vector<Attachment>> Connection::receiveAttachments(std::span<const
+     Win32Handle sourceProcess;
+     switch (static_cast<HandleTransfer>(trailer.transfer)) {
+     case HandleTransfer::Pushed:
+-        // The values name handles in this process. Only a trusted peer may say so; a sandboxed
+-        // process trusts all its peers, which are the unsandboxed WebKit processes.
+-        if (!m_trustedPeer && !currentProcessIsSandboxed())
++        // The values name handles in this process. Only a trusted peer may say so; the page
++        // process trusts all its peers (see currentProcessTrustsAllPeers).
++        if (!m_trustedPeer && !currentProcessTrustsAllPeers())
+             return std::nullopt;
+         break;
+     case HandleTransfer::Pull: {
+@@ -285,11 +351,16 @@ std::optional<Vector<Attachment>> Connection::receiveAttachments(std::span<const
+         // process: a compromised page process could otherwise name any other process here.
+         if (trailer.senderProcessID == ::GetCurrentProcessId())
+             return std::nullopt;
+-        HANDLE process = ::OpenProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, trailer.senderProcessID);
+-        if (!process)
++        // The network process takes them on an untrusted connection only out of a page process
++        // the browser process gave it, which is sandboxed by construction.
++        bool brokered = !m_trustedPeer && currentProcessIsNetworkProcess();
++        if (brokered)
++            sourceProcess = brokeredPeerProcess(trailer.senderProcessID);
++        else if (HANDLE process = ::OpenProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, trailer.senderProcessID))
++            sourceProcess = Win32Handle::adopt(process);
++        if (!sourceProcess)
+             return std::nullopt;
+-        sourceProcess = Win32Handle::adopt(process);
+-        if (!m_trustedPeer && !processIsSandboxed(sourceProcess.get()))
++        if (!m_trustedPeer && !brokered && !processIsSandboxed(sourceProcess.get()))
+             return std::nullopt;
+         break;
+     }
+diff --git a/Source/WebKit/Shared/NetworkProcessConnectionParameters.h b/Source/WebKit/Shared/NetworkProcessConnectionParameters.h
+index 31517a472..54c3d12a6 100644
+--- a/Source/WebKit/Shared/NetworkProcessConnectionParameters.h
++++ b/Source/WebKit/Shared/NetworkProcessConnectionParameters.h
+@@ -36,6 +36,9 @@
+ #include <WebCore/RegistrableDomain.h>
+ #include <WebCore/Site.h>
+ #include <wtf/HashMap.h>
++#if OS(WINDOWS)
++#include <wtf/win/Win32Handle.h>
++#endif
+ 
+ namespace WebKit {
+ 
+@@ -54,6 +57,11 @@ struct NetworkProcessConnectionParameters {
+ #if PLATFORM(COCOA)
+     std::optional<CoreIPCAuditToken> webProcessAuditToken;
+ #endif
++#if OS(WINDOWS)
++    // The page process, opened by the browser process for the network process, which cannot
++    // open it itself (see BrokeredPeerProcesses.h).
++    std::optional<Win32Handle> webProcessHandle;
++#endif
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in b/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in
+index 1f07fe42c..17194788e 100644
+--- a/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in
++++ b/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in
+@@ -35,6 +35,9 @@ struct WebKit::NetworkProcessConnectionParameters {
+ #if PLATFORM(COCOA)
+     std::optional<WebKit::CoreIPCAuditToken> webProcessAuditToken;
+ #endif
++#if OS(WINDOWS)
++    std::optional<Win32Handle> webProcessHandle;
++#endif
+ };
+ 
+ header: "ProcessCrossOriginIsolation.h"
+diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+index 2a7cecc80..495776b1b 100644
+--- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
++++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+@@ -230,12 +230,15 @@ void ProcessLauncher::launchProcess()
+         mitigations |= PROCESS_CREATION_MITIGATION_POLICY_PROHIBIT_DYNAMIC_CODE_ALWAYS_ON;
+     HANDLE inheritedHandles[] = { clientIdentifier };
+ 
+-    // The page process starts in a job that allows no further processes, so an exploited page
+-    // cannot start programs. The job lives on while the process is in it.
++    // The page and network processes start in a job that allows no further processes, so an
++    // exploited page or network process cannot start programs. The job lives on while the
++    // process is in it.
+     bool isWebProcess = m_launchOptions.processType == ProcessLauncher::ProcessType::Web;
++    bool isNetworkProcess = m_launchOptions.processType == ProcessLauncher::ProcessType::Network;
++    bool isSandboxed = isWebProcess || isNetworkProcess;
+     HANDLE jobs[] = { nullptr };
+     Win32Handle job;
+-    if (isWebProcess) {
++    if (isSandboxed) {
+         jobs[0] = ::CreateJobObjectW(nullptr, nullptr);
+         RELEASE_ASSERT(jobs[0]);
+         job = Win32Handle::adopt(jobs[0]);
+@@ -253,7 +256,17 @@ void ProcessLauncher::launchProcess()
+             sandboxToken = lowIntegrityToken();
+         RELEASE_ASSERT(sandboxToken);
+     }
+-    DWORD attributeCount = isWebProcess ? 3 : 2;
++    // The network process runs at Low integrity: it cannot write the user's files or registry,
++    // or open the browser process or other programs of the user, which run at Medium. It is not
++    // in an AppContainer because an unpackaged AppContainer gets no DNS, no network and no DPAPI
++    // here even with the internetClient capability (measured on Windows 11 26200), and the
++    // cookie database is opened with DPAPI. Its data folders carry a Low label (set by the
++    // embedder) so it can write them.
++    if (isNetworkProcess) {
++        sandboxToken = lowIntegrityToken();
++        RELEASE_ASSERT(sandboxToken);
++    }
++    DWORD attributeCount = isSandboxed ? 3 : 2;
+ 
+     SIZE_T attributeListSize = 0;
+     ::InitializeProcThreadAttributeList(nullptr, attributeCount, 0, &attributeListSize);
+@@ -262,7 +275,7 @@ void ProcessLauncher::launchProcess()
+     bool haveAttributes = ::InitializeProcThreadAttributeList(attributeList, attributeCount, 0, &attributeListSize)
+         && ::UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &mitigations, sizeof(mitigations), nullptr, nullptr)
+         && ::UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inheritedHandles, sizeof(inheritedHandles), nullptr, nullptr)
+-        && (!isWebProcess || ::UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs, sizeof(jobs), nullptr, nullptr));
++        && (!isSandboxed || ::UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs, sizeof(jobs), nullptr, nullptr));
+     RELEASE_ASSERT(haveAttributes);
+ 
+     STARTUPINFOEX startupInfo { };
+@@ -272,11 +285,12 @@ void ProcessLauncher::launchProcess()
+     startupInfo.lpAttributeList = attributeList;
+     PROCESS_INFORMATION processInformation { };
+     BOOL result;
+-    if (isWebProcess) {
+-        // Sandbox: an AppContainer, or if that is unavailable Low integrity, where a page that
+-        // exploits WebKit still cannot write to the user's files, registry or unsandboxed
+-        // processes (but can read files). Either way it talks to the other processes over its
+-        // IPC pipe, which ConnectionWin keeps safe for both sides.
++    if (isSandboxed) {
++        // Sandbox: for a page process an AppContainer, or if that is unavailable Low integrity,
++        // where a page that exploits WebKit still cannot write to the user's files, registry or
++        // unsandboxed processes (but can read files); for the network process Low integrity.
++        // Either way it talks to the other processes over its IPC pipe, which ConnectionWin
++        // keeps safe for both sides.
+         result = ::CreateProcessAsUser(sandboxToken.get(), 0, commandLine.mutableSpan().data(), 0, 0, true, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &startupInfo.StartupInfo, &processInformation);
+     } else
+         result = ::CreateProcess(0, commandLine.mutableSpan().data(), 0, 0, true, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &startupInfo.StartupInfo, &processInformation);
+@@ -298,9 +312,9 @@ void ProcessLauncher::launchProcess()
+     m_hProcess = Win32Handle::adopt(processInformation.hProcess);
+     WTF::ProcessID pid = processInformation.dwProcessId;
+ 
+-    // The GPU and network processes are unsandboxed like this one, so handles may move freely
+-    // between them and us. A page process is not trusted with that (see ConnectionWin.cpp).
+-    bool trustedPeer = m_launchOptions.processType != ProcessLauncher::ProcessType::Web;
++    // The GPU process is unsandboxed like this one, so handles may move freely between it and
++    // us. A sandboxed page or network process is not trusted with that (see ConnectionWin.cpp).
++    bool trustedPeer = !isSandboxed;
+     RunLoop::mainSingleton().dispatch([protectedThis, pid, serverIdentifier, trustedPeer] {
+         IPC::Connection::Identifier identifier { serverIdentifier };
+         identifier.trustedPeer = trustedPeer;
+diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
+index 96920a26c..0cec87045 100644
+--- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
++++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
+@@ -395,7 +395,15 @@ void NetworkProcessProxy::getNetworkProcessConnection(WebProcessProxy& webProces
+         .webProcessAuditToken = webProcessProxy.auditToken().transform([](audit_token_t token) { return CoreIPCAuditToken { token }; }),
+ #endif
+     };
+-    sendWithAsyncReply(Messages::NetworkProcess::CreateNetworkConnectionToWebProcess { webProcessProxy.coreProcessIdentifier(), webProcessProxy.sessionID(), parameters }, [weakThis = WeakPtr { *this }, reply = WTF::move(reply)](auto&& identifier, auto cookieAcceptPolicy) mutable {
++#if OS(WINDOWS)
++    // The sandboxed network process cannot open the page process; it gets a handle from us that
++    // allows moving handles in and out of it, and nothing more.
++    if (auto pid = webProcessProxy.processID()) {
++        if (HANDLE process = ::OpenProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid))
++            parameters.webProcessHandle = Win32Handle::adopt(process);
++    }
++#endif
++    sendWithAsyncReply(Messages::NetworkProcess::CreateNetworkConnectionToWebProcess { webProcessProxy.coreProcessIdentifier(), webProcessProxy.sessionID(), WTF::move(parameters) }, [weakThis = WeakPtr { *this }, reply = WTF::move(reply)](auto&& identifier, auto cookieAcceptPolicy) mutable {
+         RefPtr protectedThis = weakThis.get();
+         if (!protectedThis) {
+             RELEASE_LOG_ERROR(Process, "NetworkProcessProxy::getNetworkProcessConnection: NetworkProcessProxy deallocated during connection establishment");

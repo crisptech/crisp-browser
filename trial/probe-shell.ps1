@@ -1,10 +1,13 @@
 # Tests the page process's sandbox: opens a local page (served on 127.0.0.1 by serve.js) in the
-# Crisp shell with a throwaway profile, then runs `crisp-guard probe` on WebKitWebProcess.exe.
+# Crisp shell with a throwaway profile, then runs `crisp-guard probe` on WebKitWebProcess.exe
+# (-Process web, the default) or WebKitNetworkProcess.exe (-Process network).
 # The probe starts a test copy with the page process's own access token and tries what an
 # exploited page could try (write your files and registry, open crisp.exe, start a program,
 # connect out), then the same with crisp-guard's own token for comparison.
 # Writes results\probe-shell.json and prints the table. About 15 seconds.
-param([string]$Out = 'probe-shell.json', [int]$WaitSeconds = 8)
+param([string]$Out = '', [int]$WaitSeconds = 8, [ValidateSet('web', 'network')][string]$Process = 'web')
+if (-not $Out) { $Out = if ($Process -eq 'web') { 'probe-shell.json' } else { "probe-shell-$Process.json" } }
+$target = if ($Process -eq 'web') { 'WebKitWebProcess.exe' } else { 'WebKitNetworkProcess.exe' }
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -31,8 +34,8 @@ $psi.EnvironmentVariables['TMP'] = "$profile\Temp"
 $p = [Diagnostics.Process]::Start($psi)
 try {
     Start-Sleep -Seconds $WaitSeconds
-    $web = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id) AND Name='WebKitWebProcess.exe'" | Select-Object -First 1
-    if (-not $web) { throw 'no WebKitWebProcess.exe under crisp.exe' }
+    $web = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id) AND Name='$target'" | Select-Object -First 1
+    if (-not $web) { throw "no $target under crisp.exe" }
     $title = (Get-Process -Id $p.Id).MainWindowTitle
     "page: $title"
     & $guard probe --pid $web.ProcessId --browser $p.Id --json (Join-Path $root "results\$Out")
