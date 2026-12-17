@@ -14,6 +14,11 @@ publish.workspace = true
 crisp-block = { path = "../crisp-block" }
 crisp-guard = { path = "../crisp-guard" }
 
+[features]
+# Test-only remote control on 127.0.0.1 for the site compatibility run (src/automation.rs).
+# Never part of release builds or the zip.
+automation = []
+
 [[bin]]
 name = "crisp"
 path = "src/main.rs"

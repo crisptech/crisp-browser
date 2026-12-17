@@ -1,0 +1,150 @@
+{
+  "summary": {
+    "engine": "crisp",
+    "when": "2026-12-17T03:46:40.857Z",
+    "passed": 4,
+    "total": 4,
+    "byCategory": {
+      "video": {
+        "pass": 2,
+        "total": 2
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "commons-webm",
+      "category": "video",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c0/Big_Buck_Bunny_4K.webm/Big_Buck_Bunny_4K.webm.480p.vp9.webm",
+      "check": {
+        "type": "video",
+        "value": "video"
+      },
+      "loadMs": 2367,
+      "pass": true,
+      "detail": {
+        "before": {
+          "found": true,
+          "t": 3.3573832511901855,
+          "duration": 634.571,
+          "paused": false,
+          "readyState": 4,
+          "err": null,
+          "src": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c0/Big_Buck_Bunny_4K"
+        },
+        "after": {
+          "found": true,
+          "t": 11.806403727798461,
+          "duration": 634.571,
+          "paused": false,
+          "readyState": 4,
+          "err": null,
+          "src": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c0/Big_Buck_Bunny_4K"
+        },
+        "playedSec": 8.45
+      },
+      "page": {
+        "title": "",
+        "textLen": 0,
+        "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c0/Big_Buck_Bunny_4K.webm/Big_Buck_Bunny_4K.webm.480p.vp9.webm"
+      },
+      "screenshot": true,
+      "totalMs": 15197
+    },
+    {
+      "id": "w3schools-mp4",
+      "category": "video",
+      "url": "https://www.w3schools.com/html/mov_bbb.mp4",
+      "check": {
+        "type": "video",
+        "value": "video"
+      },
+      "loadMs": 1055,
+      "pass": true,
+      "detail": {
+        "before": {
+          "found": true,
+          "t": 2.3,
+          "duration": 10.0266666,
+          "paused": false,
+          "readyState": 4,
+          "err": null,
+          "src": "https://www.w3schools.com/html/mov_bbb.mp4"
+        },
+        "after": {
+          "found": true,
+          "t": 9.536,
+          "duration": 10.0266666,
+          "paused": false,
+          "readyState": 4,
+          "err": null,
+          "src": "https://www.w3schools.com/html/mov_bbb.mp4"
+        },
+        "playedSec": 7.24
+      },
+      "page": {
+        "title": "",
+        "textLen": 0,
+        "url": "https://www.w3schools.com/html/mov_bbb.mp4"
+      },
+      "screenshot": true,
+      "totalMs": 13723
+    },
+    {
+      "id": "discourse-forum",
+      "category": "reading",
+      "url": "https://meta.discourse.org/",
+      "check": {
+        "type": "title",
+        "value": "Discourse Meta"
+      },
+      "loadMs": 548,
+      "pass": true,
+      "detail": {
+        "ok": true,
+        "title": "Discourse Meta"
+      },
+      "page": {
+        "title": "Discourse Meta - The Official Support Forum for Discourse",
+        "textLen": 2648,
+        "url": "https://meta.discourse.org/"
+      },
+      "screenshot": true,
+      "totalMs": 9566
+    },
+    {
+      "id": "hacker-news",
+      "category": "reading",
+      "url": "https://news.ycombinator.com/",
+      "check": {
+        "type": "title",
+        "value": "Hacker News"
+      },
+      "loadMs": 1076,
+      "pass": true,
+      "detail": {
+        "ok": true,
+        "title": "Hacker News"
+      },
+      "page": {
+        "title": "Hacker News",
+        "textLen": 3708,
+        "url": "https://news.ycombinator.com/"
+      },
+      "screenshot": true,
+      "totalMs": 9595
+    }
+  ],
+  "passed": 4,
+  "total": 4,
+  "byCategory": {
+    "video": {
+      "pass": 2,
+      "total": 2
+    },
+    "reading": {
+      "pass": 2,
+      "total": 2
+    }
+  }
+}

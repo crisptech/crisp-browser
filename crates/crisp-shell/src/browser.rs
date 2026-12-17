@@ -196,6 +196,8 @@ pub fn run(api: Api, opts: Options) -> i32 {
             return 1;
         }
         MAIN.store(hwnd, Ordering::Relaxed);
+        #[cfg(feature = "automation")]
+        crate::automation::start(hwnd);
         let scale = GetDpiForWindow(hwnd).max(96) as f64 / 96.0;
         let c = create_controls(hwnd, instance);
         let font = make_font(scale);
@@ -1070,6 +1072,32 @@ fn navigate_from_address() {
     update_chrome();
 }
 
+/// Test-only remote control (see automation.rs).
+#[cfg(feature = "automation")]
+fn automation_request(r: crate::automation::Request) {
+    use crate::automation::Command;
+    match r.command {
+        Command::Ping => {
+            let ready = with_app(|a| a.block.ready).unwrap_or(false);
+            let _ = r.reply.send(Ok(if ready { "ready" } else { "loading" }.to_string()));
+        }
+        Command::Load(url) => {
+            let Some(address) = with_app(|a| a.c.address) else { return };
+            let text = wide(&url);
+            // SAFETY: live address box; text is NUL-terminated.
+            unsafe { SetWindowTextW(address, text.as_ptr()) };
+            navigate_from_address();
+            let _ = r.reply.send(Ok(String::new()));
+        }
+        Command::Eval(script) => match active_page() {
+            Some((page, _)) => crate::automation::evaluate(wk(), page, &script, r.reply),
+            None => {
+                let _ = r.reply.send(Err("no tab".to_string()));
+            }
+        },
+    }
+}
+
 fn focus_address() {
     with_app(|a| {
         // SAFETY: the address box is a live child.
@@ -1276,6 +1304,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             compile_rules(&built.0, built.1);
         }
         WM_RULES_READY => rules_ready(wp, lp as Ref),
+        #[cfg(feature = "automation")]
+        crate::automation::WM_AUTOMATION => {
+            // SAFETY: the automation thread posted this box and gave up ownership.
+            automation_request(*unsafe { Box::from_raw(lp as *mut crate::automation::Request) });
+        }
         dashboard::WM_DASH_REPORT => {
             // SAFETY: the dashboard's worker posted this box and gave up ownership.
             let report = unsafe { Box::from_raw(lp as *mut crisp_guard::Report) };

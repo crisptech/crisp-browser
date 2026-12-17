@@ -21,6 +21,8 @@
 #![windows_subsystem = "windows"]
 
 mod address;
+#[cfg(feature = "automation")]
+mod automation;
 mod blocking;
 mod browser;
 mod dashboard;

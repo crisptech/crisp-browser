@@ -32,5 +32,17 @@
       "youtube-watch": "page renders, player shows 'Your browser can't play this video' (no Media Source Extensions)",
       "notion": "Notion shows 'Sorry, an error occurred on the page'"
     }
+  },
+  "crisp": {
+    "overrides": {
+      "ebay-shopping": { "pass": false, "why": "eBay served its error page ('Sorry, something went wrong'), as it did for the trial's WebKit; with the Windows NT 10.0 user agent Crisp got the real page 2 of 9 times; in Brave, Crisp's old NT 6.2 user agent was refused 3 of 3 times and NT 10.0 served 4 of 4" }
+    },
+    "notes": {
+      "discourse-forum": "a 'Checking your browser' screen in the full run; the page loaded in the rerun with the same user agent",
+      "codepen": "editor rendered; the embed preview pane showed CodePen's own 404",
+      "youtube-watch": "page renders, player shows 'Your browser can't play this video' (no Media Source Extensions)",
+      "youtube-watch-2": "same as youtube-watch",
+      "commons-webm": "plays (picture checked at 0:11); before WebKit patch 0021 it failed with MediaError 4 because the page sandbox could not see the Store's VP9 decoder"
+    }
   }
 }

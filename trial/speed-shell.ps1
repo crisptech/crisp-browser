@@ -1,13 +1,14 @@
 # Times a fixed local workload in the Crisp shell: JavaScript (numbers, objects, strings, method
 # calls through many shapes), DOM building and layout. The page times itself and puts the
 # result in its title. Each run is a fresh launch; prints the median of -Runs runs and writes
-# results\<Out>. Used for before/after comparisons of engine build changes.
-param([int]$Runs = 5, [string]$Out = 'speed-shell.json')
+# results\<Out>. Used for before/after comparisons of engine build changes: -Exe runs another
+# crisp.exe, such as an unpacked release in dist\ (it uses the WebKit next to it).
+param([int]$Runs = 5, [string]$Out = 'speed-shell.json', [string]$Exe = '')
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
-$exe = Join-Path $repo 'target\release\crisp.exe'
+$exe = if ($Exe) { (Resolve-Path $Exe).Path } else { Join-Path $repo 'target\release\crisp.exe' }
 $profile = Join-Path $root "profiles\speed-$(Get-Date -Format yyyyMMddHHmmss)"
 $site = Join-Path $profile 'site'
 New-Item -ItemType Directory -Force $site, "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp" | Out-Null

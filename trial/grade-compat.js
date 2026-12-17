@@ -4,7 +4,7 @@ const path = require('path');
 const R = path.join(__dirname, 'results');
 const g = JSON.parse(fs.readFileSync(path.join(R, 'visual-grades.json'), 'utf8'));
 const out = {};
-for (const e of ['brave', 'webkit', 'servo']) {
+for (const e of ['brave', 'webkit', 'servo', 'crisp']) {
   const f = JSON.parse(fs.readFileSync(path.join(R, `compat-final-${e}.json`), 'utf8'));
   const rows = f.results.filter(r => !g.excluded[r.id]).map(r => {
     const o = g[e].overrides[r.id];

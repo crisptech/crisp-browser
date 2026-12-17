@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.9.2 - 2026-12-16
+
+- Sites that use a variable web font now draw text at the right weight. MDN's text font
+  (Inter) drew hairline-thin at every weight; now regular text is regular and bold is bold, and
+  its widths are within 0.5% of Brave's at weights 100, 400, 700 and 900 (720.0 to 857.8 px,
+  Brave 716.8 to 855.9; before, 811.2 px at all four). WebKit patch 0020.
+- Crisp tells sites it runs on Windows 10 or 11 ("Windows NT 10.0" in the user agent), as other
+  browsers do, instead of Windows 8 ("6.2"). eBay refused every visit with the old string.
+- WebM video plays. The page sandbox could not see the VP9 decoder Windows installs from the
+  Store (0 found inside the sandbox, 1 outside), so WebM files failed with "format not
+  supported". Crisp now loads Microsoft's Store decoders (VP9, VP8, AV1, HEVC, MPEG-2, Vorbis,
+  Theora) into the sandboxed page process itself. A VP9 + Opus test clip shows the right
+  frames and its sound reaches the speakers' meter; Wikimedia Commons' VP9 file plays. WebKit
+  patch 0021.
+- Pages asking which video formats Crisp plays get true answers. Crisp said "probably" for any
+  codec in a known container (H.266 included, which no Windows decoder handles); it now checks
+  the codecs against the decoders this PC has, and says "maybe" when a page names no codecs.
+  The first answer on a page takes about 8 ms longer (9 to 13 ms against 2 to 7 in 0.9.1);
+  later ones take under 0.01 ms, as before.
+- Measured on the trial's site list: 26 of 29 sites work in Crisp, one more than the WebKit
+  build the trial chose it for (25; Brave: 29 of 29). Still failing: YouTube (no Media Source
+  Extensions) and eBay on most visits.
+
 ## 0.9.1 - 2026-12-16
 
 - Pages with a small animation no longer keep your processor busy. With a Wikipedia article

@@ -2,7 +2,10 @@
 # embeds the two MP4 files that played in the engine trial (MDN and w3schools, muted autoplay)
 # and reports each one's playback position after a few seconds. A third, local clip
 # (media/colors.mp4: red for 2 s, then blue) is drawn to a canvas at 1 s and 3 s, and again
-# after it ends and seeks back to 1 s, to prove that decoded frames reach the page; and the window is captured (PrintWindow, this window only) to
+# after it ends and seeks back to 1 s, to prove that decoded frames reach the page. A fourth clip,
+# media/colors.webm (the same colours, VP9 video and Opus sound), is checked the same way, and the page
+# reports what canPlayType says for codecs Windows has (VP9 + Opus), for one it has no decoder for
+# (H.266/VVC in MP4), and for a type without codecs, plus how long the first answer took; and the window is captured (PrintWindow, this window only) to
 # results/video-shell.png. Throwaway profile. About 20 s.
 param([int]$PlaySeconds = 8)
 
@@ -13,29 +16,41 @@ $exe = Join-Path $repo 'target\release\crisp.exe'
 $profile = Join-Path $root "profiles\video-$(Get-Date -Format yyyyMMddHHmmss)"
 $site = Join-Path $profile 'site'
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp", $site | Out-Null
-Copy-Item (Join-Path $root 'media\colors.mp4') $site
+Copy-Item (Join-Path $root 'media\colors.mp4'), (Join-Path $root 'media\colors.webm') $site
 Set-Content -Encoding ascii "$site\index.html" @"
 <!doctype html>
-<html><head><title>Video test</title></head><body>
+<html><head><title>Video test</title><script>
+// Before any video element exists, so the first answer includes finding the decoders.
+const t0 = performance.now();
+const probe = document.createElement('video');
+const can = t => probe.canPlayType(t) || 'no';
+const answers = [can('video/webm; codecs="vp9, opus"'), can('video/mp4; codecs="vvc1.1.L51.CQA.O1+3"'), can('video/webm')];
+const firstAnswerMs = (performance.now() - t0).toFixed(1);
+</script></head><body>
 <video id="a" src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" muted autoplay width="320"></video>
 <video id="b" src="https://www.w3schools.com/html/mov_bbb.mp4" muted autoplay width="320"></video>
 <video id="c" src="colors.mp4" muted autoplay width="320"></video>
+<video id="d" src="colors.webm" muted autoplay width="320"></video>
 <script>
 const state = v => v.error ? 'error' + v.error.code : v.currentTime.toFixed(1);
 // The colour of the frame on screen: R(ed), B(lue), K (black or nothing drawn) or ?.
-const colour = () => {
+const colour = v => {
   const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 24;
-  const g = canvas.getContext('2d'); g.drawImage(c, 0, 0, 32, 24);
+  const g = canvas.getContext('2d'); g.drawImage(v, 0, 0, 32, 24);
   const [r, gr, b] = g.getImageData(16, 12, 1, 1).data;
   return r > 150 && gr < 90 && b < 90 ? 'R' : b > 150 && r < 90 && gr < 90 ? 'B' : r + gr + b < 60 ? 'K' : '?';
 };
-let colours = '';
-const sample = t => { if (c.currentTime >= t) colours += colour(); else setTimeout(() => sample(t), 50); };
-let started = false;
-c.addEventListener('playing', () => { if (!started) { started = true; sample(1); sample(3); } });
-// At the end: seek back into the red part and check the frame shown while paused.
-c.addEventListener('ended', () => { c.addEventListener('seeked', () => colours += colour(), { once: true }); c.currentTime = 1; });
-setTimeout(() => document.title = 'played ' + state(a) + ' ' + state(b) + ' ' + state(c) + ' ' + (colours || '-'), $($PlaySeconds * 1000));
+const colours = { c: '', d: '' };
+const watch = v => {
+  const sample = t => { if (v.currentTime >= t) colours[v.id] += colour(v); else setTimeout(() => sample(t), 50); };
+  let started = false;
+  v.addEventListener('playing', () => { if (!started) { started = true; sample(1); sample(3); } });
+  // At the end: seek back into the red part and check the frame shown while paused.
+  v.addEventListener('ended', () => { v.addEventListener('seeked', () => colours[v.id] += colour(v), { once: true }); v.currentTime = 1; });
+};
+watch(c); watch(d);
+setTimeout(() => document.title = 'played ' + state(a) + ' ' + state(b) + ' ' + state(c) + ' ' + (colours.c || '-') + ' ' + state(d) + ' ' + (colours.d || '-')
+  + ' ' + answers.join(' ') + ' ' + firstAnswerMs, $($PlaySeconds * 1000));
 </script></body></html>
 "@
 $spsi = New-Object System.Diagnostics.ProcessStartInfo 'node', "`"$(Join-Path $root 'serve.js')`" `"$site`""
@@ -84,4 +99,6 @@ $times = $fields[1..2]
 $playing = @($times | Where-Object { $_ -match '^[0-9.]+$' -and [double]$_ -ge 1 }).Count
 "$playing of 2 videos played (position after $PlaySeconds s: $($times -join ', '))"
 "local clip: position $($fields[3]), frames drawn: $($fields[4]) (expected RBR: red at 1 s, blue at 3 s, red after seeking back to 1 s at the end)"
+"local WebM (VP9 + Opus): position $($fields[5]), frames drawn: $($fields[6]) (expected RBR)"
+"canPlayType: WebM VP9 + Opus '$($fields[7])', MP4 H.266 '$($fields[8])', WebM without codecs '$($fields[9])' (3 answers in $($fields[10]) ms)"
 "screenshot: results\video-shell.png"

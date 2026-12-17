@@ -53,14 +53,14 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.9.1: 115 files, 65.3 MB zipped, 177.4 MB unpacked): `crisp.exe`,
+- Contents (0.9.2: 115 files, 65.3 MB zipped, 177.5 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,440 places in 0.9.1), so the zip does not carry the builder's
+  path of the same length (3,440 places in 0.9.2), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (7 of 7): the zip unpacks to a temporary folder outside
@@ -302,8 +302,10 @@ Keys: Ctrl+T new tab, Ctrl+W or Ctrl+F4 close tab, Ctrl+Tab and Ctrl+Shift+Tab s
 Ctrl+L, Alt+D or F6 address bar, Enter go, Esc undo typing, F5 or Ctrl+R reload,
 Alt+Left and Alt+Right back and forward, Ctrl+Shift+D privacy dashboard.
 
-Video and sound: files Windows' Media Foundation can read (MP4 with H.264 and AAC, for
-example) play inside the page sandbox, decoded on the graphics card when it can. Not yet for
+Video and sound: files Windows' Media Foundation can read (MP4 with H.264 and AAC, WebM with
+VP9 or VP8 and Opus, for example) play inside the page sandbox, decoded on the graphics card
+when it can. VP9, AV1 and HEVC use the free or paid decoders Windows installs from the
+Microsoft Store when they are present (most Windows 10 and 11 PCs have VP9). Not yet for
 video: YouTube and other sites that stream through Media Source Extensions, playback speeds
 other than 1x with sound (they play silently), and full screen.
 
@@ -339,6 +341,24 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
   process, and a Wikipedia article 8.6 s across all processes (crisp.exe 1.4 s, page process
   5.6 s, GPU process 1.6 s), against 35.8 s in 0.9.0. Most of what is left is drawing the
   article's pulsing dot; with the window minimized it costs close to nothing.
+- The trial's site list (`node run-compat.js crisp` in `trial`, 30 sites, screenshots graded by
+  eye as in the engine trial): 26 of 29, one more than the trial's WebKit (25; Brave 29 of 29;
+  PayPal left out because it blocks every automated browser). Reading 10 of 11, sign-in pages 6
+  of 6, video 3 of 5, web apps 7 of 7. The VP9 WebM file failed until WebKit patch 0021 and now
+  plays. What fails: both YouTube pages (no Media Source Extensions) and eBay, which served its
+  error page on 7 of 9 visits even with
+  the Windows 10 user agent below (it also refused Brave's own user agent twice that day; the
+  likeliest remaining cause is that WebKit's network code connects like curl, not like a
+  browser, which bot filters look for). Discourse showed a "Checking your browser" screen once
+  and loaded on the next try. Crisp also blocks the ads Brave showed on MDN.
+- Variable web fonts draw at the weight the page asks for (WebKit patch 0020). MDN's Inter
+  measured 811.2 px wide at every weight from 100 to 900 and drew hairline-thin everywhere; now
+  720.0 to 857.8 px with optical sizing, against Brave's 716.8 to 855.9 (within 0.5% at each of
+  4 weights).
+- The user agent says Windows NT 10.0 instead of 6.2 (Windows 8): crisp.exe now has a manifest
+  saying it supports Windows 10 and 11, as every other browser does. In Brave, eBay refused
+  all 3 visits with Crisp's old "Windows NT 6.2" user agent and served all 4 with "Windows NT
+  10.0".
 - The memory check runs only when some tab could sleep: an idle browser with one tab used
   31 ms of CPU per minute with the cap on (78 to 125 ms with it off; the difference is noise),
   against 266 ms per minute before that rule.
@@ -412,13 +432,14 @@ Security checks (the results feed the "Security status" table above):
   with Ctrl+V (about 15 seconds). It uses the Windows clipboard: your clipboard text is saved
   first and put back at the end, and it does not run if the clipboard holds anything else.
 - `trial\video-shell.ps1`: plays two MP4 files from a local page and reports how far each got,
-  draws a local test clip (`trial\media\colors.mp4`: red for 2 seconds, then blue) to a canvas
-  at 1 and 3 seconds and after seeking back from its end, and saves a screenshot to
+  draws two local test clips (`trial\media\colors.mp4` and `colors.webm`, H.264 and VP9: red
+  for 2 seconds, then blue) to a canvas at 1 and 3 seconds and after seeking back from the end,
+  reports `canPlayType` for VP9 + Opus, H.266 and WebM without codecs, and saves a screenshot to
   `trial\results\video-shell.png` (about 20 seconds).
 - `trial\audio-shell.ps1`: plays the test clip's 440 Hz tone at volume 0.001 (about -78 dB, not
   audible) and reads Windows' per-application audio meter: the sound must reach the browser
   process at the volume the page set, and the page process must have no audio session (about
-  20 seconds).
+  20 seconds). `-Clip colors.webm` plays the same tone in Opus.
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
 - `trial\cpu-shell.ps1`: CPU use per minute with a blank page, a static local page and a
@@ -428,6 +449,11 @@ Security checks (the results feed the "Security status" table above):
   checks the window matches, pixel for pixel, a page where nothing moved, so repaints leave no
   stale pieces behind (about 1 minute; a 1 px self-check must be seen). Writes
   `trial\results\repaint-shell.json`.
+- `node run-compat.js crisp` (in `trial`, about 5 minutes): the trial's 30 sites in Crisp, with a
+  throwaway profile and the filter lists the zip ships. It drives a test build with a control
+  port: `cargo build --release -p crisp-shell --features automation --target-dir target\automation`.
+  The port listens on 127.0.0.1 only when `CRISP_AUTOMATION_PORT` is set, and loads pages and
+  runs scripts for the test; release builds and the zip do not contain it.
 - `trial\package-shell.ps1`: unpacks the newest zip in `dist\` to a temporary folder and runs
   it from there (about 1.5 minutes); see "Running Crisp from the zip". Writes
   `trial\results\package-shell.json`.
@@ -491,6 +517,13 @@ WebKit computed the box's new repaint area while the box's own offset was still 
 the offset counted twice, the old and new areas never matched, and the whole box was repainted
 twice. A 20 px spinning square repainted the page body on every frame (934,920 pixels, now 784)
 and Wikipedia's pulsing dot cost 35.8 s of CPU per minute (now 8.6 s).
+0020 makes variable web fonts (one file with a weight axis, such as MDN's Inter) draw at the
+weight the page asks for. The Windows port handed web fonts to GDI, which only knows a font's
+default instance, so every weight drew and measured as the default (Inter's is Thin). Now
+DirectWrite builds the face from the font's bytes with the weight, width, slope and optical
+size the page asks for (clamped as WebKit's Skia port does), the GPU process gets those axis
+values with the font so it draws the same instance, and text is laid out with that instance's
+glyph widths instead of the ones Uniscribe reads from GDI.
 0015 makes video and sound work in that sandbox. WebKit's Windows media player let Media
 Foundation download files itself and play through Direct3D 9 and the audio device, none of
 which an AppContainer allows. A new player reads files through WebKit's loader (so the network
@@ -499,6 +532,16 @@ processor), and paints the frames itself. The sound goes through shared memory t
 process, which plays it with WASAPI; the frames the device has played are the playback clock.
 The browser process keeps its own counts and checks the ones the page writes, so a compromised
 page cannot make it read outside the shared buffer.
+0021 lets the page sandbox use the decoders Windows installs from the Store: VP9 and VP8 (so
+WebM video plays), AV1, HEVC, MPEG-2, and Vorbis and Theora from Web Media Extensions. They are
+registered per user through their app packages, which Media Foundation does not look at from
+an AppContainer (it listed 0 VP9 decoders there, 1 outside), so a VP9 WebM failed with "format
+not supported". The page process now reads those Microsoft packages' manifests, loads the
+decoder from the package folder (readable by AppContainers) and registers it for its own
+process only, so the decoding still happens inside the sandbox. The same patch makes
+`canPlayType` answer from the decoders the machine has: it said "probably" for any codec in a
+known container, H.266 included, which made sites pick formats Crisp could not play. Without
+codecs it now says "maybe", as the standard asks.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
@@ -530,7 +573,7 @@ Windows release zip, and an installed Brave run only with throwaway profiles.
 
 ```powershell
 cd trial
-node run-compat.js <brave|webkit|servo>    # site compatibility and screenshots
+node run-compat.js <brave|webkit|servo|crisp>  # site compatibility and screenshots (crisp: see crisp-shell)
 node run-sandbox.js <engine>               # process integrity and tokens
 node run-traffic.js <engine> --seconds 300 # idle network traffic
 node run-ram.js <engine>                   # memory with 1 to 20 tabs
@@ -547,7 +590,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
 
 1. **Foundation** (done): crisp-guard monitor (done), engine trial (done), WebKit built
    from source with Cairo instead of Google's Skia (done).
-2. **First testable build** (in progress; the window with tabs and address bar, the privacy dashboard and the zip work; the site list pass mark is not yet measured on crisp-shell): a window with tabs and an address bar in the Win95-inspired look,
+2. **First testable build** (in progress; the window with tabs and address bar, the privacy dashboard and the zip work; the site list scores 26 of 29, one more than the trial's WebKit): a window with tabs and an address bar in the Win95-inspired look,
    the privacy dashboard panel, and a zip you can unpack and run. Pass marks: loads the trial
    site list at least as well as the trial's WebKit, 0 self-initiated connections, 0 Google
    contact.

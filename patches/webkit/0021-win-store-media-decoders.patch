@@ -1,0 +1,438 @@
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
+index bbe031e2b..de14727a6 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
+@@ -39,7 +39,13 @@
+ #include "MediaPlayer.h"
+ #include "MediaPlayerPrivateMediaFoundationReader.h"
+ #include "NotImplemented.h"
++#include <activation.h>
++#include <appmodel.h>
++#include <atomic>
++#include <mftransform.h>
++#include <mutex>
+ #include <shlwapi.h>
++#include <winstring.h>
+ #include <wtf/MainThread.h>
+ #include <wtf/NeverDestroyed.h>
+ #include <wtf/TZoneMallocInlines.h>
+@@ -213,15 +219,382 @@ void MediaPlayerPrivateMediaFoundation::getSupportedTypes(HashSet<String>& types
+     types = mimeTypeCache();
+ }
+ 
++// Crisp: decoders Windows installs from the Store (VP9, AV1, HEVC, MPEG-2 and the Web Media
++// Extensions' Vorbis and Theora) are registered per user through their app packages, and Media
++// Foundation does not find them from the page process's AppContainer: MFTEnumEx listed 0 VP9
++// decoders there (1 outside), so a VP9 WebM failed with MF_E_TOPO_CODEC_NOT_FOUND (MediaError 4)
++// while canPlayType said "probably". The package folders are readable from AppContainers, so the
++// page process reads each package's manifest, activates the decoder class from the package's DLL
++// itself and registers it for this process only (MFTRegisterLocal). The decoder still runs inside
++// the sandbox.
++struct StoreDecoder {
++    bool audio { false };
++    String dll;
++    String activatableClass;
++    Vector<GUID> inputs;
++    Vector<GUID> outputs;
++};
++
++static constexpr ASCIILiteral storeCodecPackages[] = {
++    "Microsoft.VP9VideoExtensions_8wekyb3d8bbwe"_s,
++    "Microsoft.AV1VideoExtension_8wekyb3d8bbwe"_s,
++    "Microsoft.HEVCVideoExtension_8wekyb3d8bbwe"_s,
++    "Microsoft.HEVCVideoExtensions_8wekyb3d8bbwe"_s,
++    "Microsoft.MPEG2VideoExtension_8wekyb3d8bbwe"_s,
++    "Microsoft.WebMediaExtensions_8wekyb3d8bbwe"_s,
++};
++
++static String packagePath(ASCIILiteral family)
++{
++    auto familyName = String(family).wideCharacters();
++    UINT32 count = 0;
++    UINT32 bufferLength = 0;
++    if (GetPackagesByPackageFamily(familyName.span().data(), &count, nullptr, &bufferLength, nullptr) != ERROR_INSUFFICIENT_BUFFER || !count)
++        return { };
++    Vector<PWSTR> names(count);
++    Vector<wchar_t> buffer(bufferLength);
++    if (GetPackagesByPackageFamily(familyName.span().data(), &count, names.mutableSpan().data(), &bufferLength, buffer.mutableSpan().data()) != ERROR_SUCCESS)
++        return { };
++    for (UINT32 i = 0; i < count; i++) {
++        UINT32 pathLength = 0;
++        if (GetPackagePathByFullName(names[i], &pathLength, nullptr) != ERROR_INSUFFICIENT_BUFFER || !pathLength)
++            continue;
++        Vector<wchar_t> path(pathLength);
++        if (GetPackagePathByFullName(names[i], &pathLength, path.mutableSpan().data()) == ERROR_SUCCESS)
++            return String(path.span().data(), pathLength - 1);
++    }
++    return { };
++}
++
++static std::optional<GUID> parseGUID(StringView text)
++{
++    // xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
++    if (text.length() != 36)
++        return std::nullopt;
++    uint8_t bytes[16];
++    unsigned byteIndex = 0;
++    for (unsigned i = 0; i < 36;) {
++        if (i == 8 || i == 13 || i == 18 || i == 23) {
++            if (text[i] != '-')
++                return std::nullopt;
++            i++;
++            continue;
++        }
++        if (!isASCIIHexDigit(text[i]) || !isASCIIHexDigit(text[i + 1]))
++            return std::nullopt;
++        bytes[byteIndex++] = toASCIIHexValue(text[i], text[i + 1]);
++        i += 2;
++    }
++    GUID guid;
++    guid.Data1 = bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3];
++    guid.Data2 = bytes[4] << 8 | bytes[5];
++    guid.Data3 = bytes[6] << 8 | bytes[7];
++    for (unsigned i = 0; i < 8; i++)
++        guid.Data4[i] = bytes[8 + i];
++    return guid;
++}
++
++static String attributeValue(StringView tag, ASCIILiteral name)
++{
++    // Attributes may carry a namespace prefix (wincap3:Path): match the name after a space or colon.
++    for (size_t start = 0;;) {
++        size_t found = tag.find(name, start);
++        if (found == notFound)
++            return { };
++        size_t valueStart = found + name.length();
++        bool nameStarts = found && (tag[found - 1] == ' ' || tag[found - 1] == ':' || tag[found - 1] == '\n' || tag[found - 1] == '\t');
++        if (nameStarts && tag.substring(valueStart, 2) == "=\""_s) {
++            size_t end = tag.find('"', valueStart + 2);
++            if (end == notFound)
++                return { };
++            return tag.substring(valueStart + 2, end - valueStart - 2).toString();
++        }
++        start = valueStart;
++    }
++}
++
++static Vector<GUID> subtypes(StringView body, ASCIILiteral element)
++{
++    Vector<GUID> result;
++    for (size_t position = 0;;) {
++        size_t found = body.find(element, position);
++        if (found == notFound)
++            break;
++        size_t end = body.find('>', found);
++        if (end == notFound)
++            break;
++        if (auto guid = parseGUID(attributeValue(body.substring(found, end - found), "SubType"_s)))
++            result.append(*guid);
++        position = end;
++    }
++    return result;
++}
++
++static Vector<StoreDecoder> readStoreDecoders(const String& packageFolder)
++{
++    Vector<StoreDecoder> decoders;
++    auto manifestPath = makeString(packageFolder, "\\AppxManifest.xml"_s).wideCharacters();
++    HANDLE file = CreateFileW(manifestPath.span().data(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
++    if (file == INVALID_HANDLE_VALUE)
++        return decoders;
++    LARGE_INTEGER size { };
++    Vector<char8_t> bytes;
++    if (GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart < (4 << 20)) {
++        bytes.grow(static_cast<size_t>(size.QuadPart));
++        DWORD read = 0;
++        if (!ReadFile(file, bytes.mutableSpan().data(), static_cast<DWORD>(bytes.size()), &read, nullptr) || read != bytes.size())
++            bytes.clear();
++    }
++    CloseHandle(file);
++    String manifest = String::fromUTF8(bytes.span());
++    StringView view = manifest;
++
++    for (size_t position = 0;;) {
++        size_t start = view.find("MediaCodec "_s, position);
++        if (start == notFound)
++            break;
++        size_t tagEnd = view.find('>', start);
++        size_t end = view.find("MediaCodec>"_s, start);
++        if (tagEnd == notFound || end == notFound)
++            break;
++        position = end;
++        auto tag = view.substring(start, tagEnd - start);
++        auto category = attributeValue(tag, "Category"_s);
++        bool audio = category == "audioDecoder"_s;
++        if (!audio && category != "videoDecoder"_s)
++            continue;
++        auto architecture = attributeValue(tag, "ProcessorArchitecture"_s);
++        if (!architecture.isEmpty() && architecture != "x64"_s)
++            continue;
++        auto dll = attributeValue(tag, "Path"_s);
++        auto activatableClass = attributeValue(tag, "ActivatableClassId"_s);
++        if (dll.isEmpty() || activatableClass.isEmpty() || dll.contains(".."_s))
++            continue;
++        auto body = view.substring(tagEnd, end - tagEnd);
++        auto inputs = subtypes(body, "InputType "_s);
++        auto outputs = subtypes(body, "OutputType "_s);
++        if (inputs.isEmpty() || outputs.isEmpty())
++            continue;
++        decoders.append({ audio, makeString(packageFolder, '\\', dll), WTF::move(activatableClass), WTF::move(inputs), WTF::move(outputs) });
++    }
++    return decoders;
++}
++
++static const Vector<StoreDecoder>& storeDecoders()
++{
++    static LazyNeverDestroyed<Vector<StoreDecoder>> decoders;
++    static std::once_flag once;
++    std::call_once(once, [] {
++        decoders.construct();
++        for (auto family : storeCodecPackages) {
++            auto folder = packagePath(family);
++            if (!folder.isEmpty())
++                decoders->appendVector(readStoreDecoders(folder));
++        }
++    });
++    return decoders.get();
++}
++
++static bool systemHasDecoder(bool audio, const GUID& subtype)
++{
++    MFT_REGISTER_TYPE_INFO input = { audio ? MFMediaType_Audio : MFMediaType_Video, subtype };
++    IMFActivate** list = nullptr;
++    UINT32 count = 0;
++    if (FAILED(MFTEnumEx(audio ? MFT_CATEGORY_AUDIO_DECODER : MFT_CATEGORY_VIDEO_DECODER, MFT_ENUM_FLAG_ALL, &input, nullptr, &list, &count)))
++        return false;
++    for (UINT32 i = 0; i < count; i++)
++        list[i]->Release();
++    CoTaskMemFree(list);
++    return count > 0;
++}
++
++// Creates the decoder through the class's WinRT activation factory, for MFTRegisterLocal.
++class StoreDecoderClassFactory final : public IClassFactory {
++public:
++    explicit StoreDecoderClassFactory(COMPtr<IActivationFactory>&& factory)
++        : m_factory(WTF::move(factory))
++    {
++    }
++
++    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** object) final
++    {
++        if (!object)
++            return E_POINTER;
++        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IClassFactory)) {
++            *object = static_cast<IClassFactory*>(this);
++            AddRef();
++            return S_OK;
++        }
++        *object = nullptr;
++        return E_NOINTERFACE;
++    }
++    ULONG STDMETHODCALLTYPE AddRef() final { return ++m_refCount; }
++    ULONG STDMETHODCALLTYPE Release() final
++    {
++        ULONG count = --m_refCount;
++        if (!count)
++            delete this;
++        return count;
++    }
++    HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID riid, void** object) final
++    {
++        if (!object)
++            return E_POINTER;
++        *object = nullptr;
++        if (outer)
++            return CLASS_E_NOAGGREGATION;
++        COMPtr<IInspectable> instance;
++        HRESULT hr = m_factory->ActivateInstance(&instance);
++        if (FAILED(hr))
++            return hr;
++        return instance->QueryInterface(riid, object);
++    }
++    HRESULT STDMETHODCALLTYPE LockServer(BOOL) final { return S_OK; }
++
++private:
++    std::atomic<ULONG> m_refCount { 1 };
++    const COMPtr<IActivationFactory> m_factory;
++};
++
++static COMPtr<IActivationFactory> activationFactory(const StoreDecoder& decoder)
++{
++    static auto functions = [] {
++        HMODULE combase = LoadLibraryW(L"combase.dll");
++        return std::pair {
++            combase ? reinterpret_cast<decltype(&WindowsCreateString)>(GetProcAddress(combase, "WindowsCreateString")) : nullptr,
++            combase ? reinterpret_cast<decltype(&WindowsDeleteString)>(GetProcAddress(combase, "WindowsDeleteString")) : nullptr };
++    }();
++    auto [createString, deleteString] = functions;
++    if (!createString || !deleteString)
++        return nullptr;
++    // The DLL stays loaded for the life of the process, like any registered decoder.
++    HMODULE module = LoadLibraryExW(decoder.dll.wideCharacters().span().data(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
++    if (!module)
++        return nullptr;
++    using GetActivationFactory = HRESULT(WINAPI*)(HSTRING, IActivationFactory**);
++    auto getFactory = reinterpret_cast<GetActivationFactory>(GetProcAddress(module, "DllGetActivationFactory"));
++    if (!getFactory)
++        return nullptr;
++    auto name = decoder.activatableClass.wideCharacters();
++    HSTRING className = nullptr;
++    if (FAILED(createString(name.span().data(), static_cast<UINT32>(decoder.activatableClass.length()), &className)))
++        return nullptr;
++    COMPtr<IActivationFactory> factory;
++    HRESULT hr = getFactory(className, &factory);
++    deleteString(className);
++    return SUCCEEDED(hr) ? factory : nullptr;
++}
++
++void MediaPlayerPrivateMediaFoundation::registerStoreDecoders()
++{
++    static std::once_flag once;
++    std::call_once(once, [] {
++        for (auto& decoder : storeDecoders()) {
++            if (decoder.inputs.findIf([&](auto& input) { return !systemHasDecoder(decoder.audio, input); }) == notFound)
++                continue;
++            auto factory = activationFactory(decoder);
++            if (!factory)
++                continue;
++            // Local registrations live in Media Foundation's platform state: keep it started for
++            // the life of the process, so that they survive the last player's MFShutdown.
++            static bool started = SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE));
++            if (!started)
++                return;
++            Vector<MFT_REGISTER_TYPE_INFO> inputs;
++            for (auto& subtype : decoder.inputs)
++                inputs.append({ decoder.audio ? MFMediaType_Audio : MFMediaType_Video, subtype });
++            Vector<MFT_REGISTER_TYPE_INFO> outputs;
++            for (auto& subtype : decoder.outputs)
++                outputs.append({ decoder.audio ? MFMediaType_Audio : MFMediaType_Video, subtype });
++            COMPtr<IClassFactory> classFactory = adoptCOM(static_cast<IClassFactory*>(new StoreDecoderClassFactory(WTF::move(factory))));
++            auto name = decoder.activatableClass.wideCharacters();
++            MFTRegisterLocal(classFactory.get(), decoder.audio ? MFT_CATEGORY_AUDIO_DECODER : MFT_CATEGORY_VIDEO_DECODER, name.span().data(), 0,
++                static_cast<UINT32>(inputs.size()), inputs.span().data(), static_cast<UINT32>(outputs.size()), outputs.span().data());
++        }
++    });
++}
++
++// The decoder subtype for a codec string from a type's codecs parameter, as browsers write them.
++static std::optional<std::pair<bool, GUID>> codecSubtype(StringView codec)
++{
++    auto startsWith = [&](ASCIILiteral prefix) { return codec.startsWithIgnoringASCIICase(prefix); };
++    if (startsWith("avc1"_s) || startsWith("avc3"_s))
++        return std::pair { false, MFVideoFormat_H264 };
++    if (startsWith("hvc1"_s) || startsWith("hev1"_s))
++        return std::pair { false, MFVideoFormat_HEVC };
++    if (equalLettersIgnoringASCIICase(codec, "vp8"_s) || equalLettersIgnoringASCIICase(codec, "vp8.0"_s) || startsWith("vp08"_s))
++        return std::pair { false, MFVideoFormat_VP80 };
++    if (equalLettersIgnoringASCIICase(codec, "vp9"_s) || equalLettersIgnoringASCIICase(codec, "vp9.0"_s) || startsWith("vp09"_s))
++        return std::pair { false, MFVideoFormat_VP90 };
++    if (startsWith("av01"_s))
++        return std::pair { false, MFVideoFormat_AV1 };
++    if (equalLettersIgnoringASCIICase(codec, "theora"_s))
++        return std::pair { false, MFVideoFormat_Theora };
++    if (equalLettersIgnoringASCIICase(codec, "mp4a.69"_s) || equalLettersIgnoringASCIICase(codec, "mp4a.6b"_s) || equalLettersIgnoringASCIICase(codec, "mp3"_s))
++        return std::pair { true, MFAudioFormat_MP3 };
++    if (startsWith("mp4a"_s))
++        return std::pair { true, MFAudioFormat_AAC };
++    if (equalLettersIgnoringASCIICase(codec, "opus"_s))
++        return std::pair { true, MFAudioFormat_Opus };
++    if (equalLettersIgnoringASCIICase(codec, "vorbis"_s))
++        return std::pair { true, MFAudioFormat_Vorbis };
++    if (equalLettersIgnoringASCIICase(codec, "flac"_s))
++        return std::pair { true, MFAudioFormat_FLAC };
++    return std::nullopt;
++}
++
++// Answers are kept: enumerating decoders took 6.7 ms per canPlayType call, and players ask often.
++static bool canDecode(StringView codec)
++{
++    auto subtype = codecSubtype(codec);
++    if (!subtype)
++        return false;
++    auto [audio, guid] = *subtype;
++
++    struct Answer {
++        bool audio;
++        GUID subtype;
++        bool decodable;
++    };
++    static Lock lock;
++    static NeverDestroyed<Vector<Answer>> answers;
++    {
++        Locker locker { lock };
++        for (auto& answer : answers.get()) {
++            if (answer.audio == audio && answer.subtype == guid)
++                return answer.decodable;
++        }
++    }
++    bool decodable = false;
++    for (auto& decoder : storeDecoders()) {
++        if (decoder.audio == audio && decoder.inputs.contains(guid))
++            decodable = true;
++    }
++    if (!decodable)
++        decodable = systemHasDecoder(audio, guid);
++    Locker locker { lock };
++    answers->append({ audio, guid, decodable });
++    return decodable;
++}
++
+ MediaPlayer::SupportsType MediaPlayerPrivateMediaFoundation::supportsType(const MediaEngineSupportParameters& parameters)
+ {
+     if (!parameters.type)
+         return MediaPlayer::SupportsType::IsNotSupported;
+ 
+-    if (mimeTypeCache().contains(parameters.type->essence()))
+-        return MediaPlayer::SupportsType::IsSupported;
++    if (!mimeTypeCache().contains(parameters.type->essence()))
++        return MediaPlayer::SupportsType::IsNotSupported;
+ 
+-    return MediaPlayer::SupportsType::IsNotSupported;
++    // Crisp: answer from the decoders this machine has. Media Foundation's list of container
++    // types said "probably" for any codec, including ones no decoder here can play.
++    auto codecs = parameters.type->codecs();
++    if (codecs.isEmpty())
++        return MediaPlayer::SupportsType::MayBeSupported;
++    for (auto& codec : codecs) {
++        if (!canDecode(codec))
++            return MediaPlayer::SupportsType::IsNotSupported;
++    }
++    return MediaPlayer::SupportsType::IsSupported;
+ }
+ 
+ void MediaPlayerPrivateMediaFoundation::load(const String& url)
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.h b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.h
+index 4d27cc962..edb160a14 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.h
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundation.h
+@@ -69,6 +69,9 @@ public:
+     static void getSupportedTypes(HashSet<String>& types);
+     static MediaPlayer::SupportsType supportsType(const MediaEngineSupportParameters&);
+     static bool isAvailable();
++    // Makes the Store's decoders (VP9, AV1, ...) usable in a sandboxed page process. Call before
++    // creating a Source Reader; does the work once.
++    static void registerStoreDecoders();
+ 
+     void load(const String& url) final;
+     void cancelLoad() final;
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
+index a4c1a1236..38cdde313 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
+@@ -32,6 +32,7 @@
+ #include "MediaFoundationAudioOutput.h"
+ #include "MediaFoundationLoaderByteStream.h"
+ #include "MediaPlayer.h"
++#include "MediaPlayerPrivateMediaFoundation.h"
+ #include "NativeImage.h"
+ #include <cairo.h>
+ #include <d3d11_4.h>
+@@ -271,6 +272,7 @@ private:
+         } else
+             attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+ 
++        MediaPlayerPrivateMediaFoundation::registerStoreDecoders();
+         HRESULT hr = MFCreateSourceReaderFromByteStream(m_byteStream.get(), attributes.get(), &m_reader);
+         if (FAILED(hr)) {
+             auto state = hr == MF_E_UNSUPPORTED_BYTESTREAM_TYPE || hr == MF_E_INVALID_FILE_FORMAT ? MediaPlayer::NetworkState::FormatError : MediaPlayer::NetworkState::NetworkError;

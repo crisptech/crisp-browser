@@ -1,4 +1,4 @@
-// Site compatibility run: node run-compat.js <brave|webkit|servo> [--only id1,id2] [--servo-args "-M -S"]
+// Site compatibility run: node run-compat.js <brave|webkit|servo|crisp> [--only id1,id2] [--servo-args "-M -S"]
 // Opens each site in sites.json in its own tab, one at a time, applies its check,
 // saves a screenshot, and writes results/compat-<engine>.json.
 const fs = require('fs');

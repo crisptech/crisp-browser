@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const dir = path.resolve(process.argv[2] || '.');
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 
 const log = process.argv[3];
 const server = http.createServer((req, res) => {

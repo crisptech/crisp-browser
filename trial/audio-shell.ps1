@@ -3,9 +3,10 @@
 # A local page plays media/colors.mp4 (a 440 Hz tone) at volume 0.001 (about -78 dB, inaudible)
 # and Windows' per-application audio meter and volume are read while it plays. Passes when
 # crisp.exe has an audio session with a peak above zero and the volume the page set, no page
-# process has one, and the clip plays to its end.
+# process has one, and the clip plays to its end. -Clip colors.webm plays the same tone in Opus
+# (WebM, VP9 video) instead of AAC.
 # Throwaway profile. About 20 s.
-param([int]$PlaySeconds = 6)
+param([int]$PlaySeconds = 6, [ValidateSet('colors.mp4', 'colors.webm')][string]$Clip = 'colors.mp4')
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -14,11 +15,11 @@ $exe = Join-Path $repo 'target\release\crisp.exe'
 $profile = Join-Path $root "profiles\audio-$(Get-Date -Format yyyyMMddHHmmss)"
 $site = Join-Path $profile 'site'
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp", $site | Out-Null
-Copy-Item (Join-Path $root 'media\colors.mp4') $site
+Copy-Item (Join-Path $root "media\$Clip") $site
 Set-Content -Encoding ascii "$site\index.html" @"
 <!doctype html>
 <html><head><title>Audio test</title></head><body>
-<video id="c" src="colors.mp4" width="320"></video>
+<video id="c" src="$Clip" width="320"></video>
 <script>
 c.volume = 0.001;
 c.play().catch(e => document.title = 'play refused ' + e.name);

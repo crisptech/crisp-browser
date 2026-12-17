@@ -6,7 +6,7 @@ const path = require('path');
 const R = path.join(__dirname, 'results');
 const load = f => (fs.existsSync(path.join(R, f)) ? JSON.parse(fs.readFileSync(path.join(R, f), 'utf8')) : null);
 const sites = JSON.parse(fs.readFileSync(path.join(__dirname, 'sites.json'), 'utf8'));
-const engines = ['brave', 'webkit', 'servo'];
+const engines = ['brave', 'webkit', 'servo', 'crisp'];
 const final = {};
 
 for (const e of engines) {

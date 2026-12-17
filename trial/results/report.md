@@ -49,6 +49,12 @@ What failed:
   Figma ("temporary technical issue"), Notion ("an error occurred"). The speed test also saw
   BBC News freeze Servo.
 
+Crisp itself, measured the same way on 2026-12-16 (`node run-compat.js crisp`, grades under
+`crisp` in `visual-grades.json`): 26/29, one more than WebKit above (reading 10/11, sign-in 6/6,
+video 3/5, web apps 7/7). It failed on the same four sites as WebKit until WebKit patch 0021 let
+the page sandbox use the Store's VP9 decoder; the VP9 WebM file now plays. Still failing: both
+YouTube pages and eBay's error page.
+
 A pass means the page rendered and its main element appeared. It does not prove that signing in,
 paying or posting works. Those need a human (checklist at the end).
 

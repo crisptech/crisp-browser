@@ -1,5 +1,5 @@
 ﻿{
-    "zip":  "crisp-0.9.1-win64.zip",
+    "zip":  "crisp-0.9.2-win64.zip",
     "passed":  7,
     "of":  7,
     "checks":  {
@@ -13,10 +13,10 @@
                },
     "facts":  {
                   "zipMB":  65.3,
-                  "unzipMs":  1086,
+                  "unzipMs":  1060,
                   "files":  115,
-                  "unpackedMB":  177.4,
-                  "windowMs":  109,
+                  "unpackedMB":  177.5,
+                  "windowMs":  579,
                   "title":  "Web browser - Wikipedia - Crisp",
                   "connection":  "Secure (HTTPS)",
                   "blocking":  "Blocking 112,715 rules",
@@ -25,10 +25,17 @@
                   "pageProcess":  "appContainer=True integrity=Low",
                   "modules":  {
                                   "fromZip":  156,
-                                  "fromWindows":  221,
+                                  "fromWindows":  227,
                                   "fromBuildOrWrongPlace":  0,
                                   "otherSoftware":  [
-
+                                                        "WebKitWebProcess.exe: av1decodermft_store.dll",
+                                                        "WebKitWebProcess.exe: avcodec_ms.dll",
+                                                        "WebKitWebProcess.exe: avutil_ms.dll",
+                                                        "WebKitWebProcess.exe: FFmpegDecoder.dll",
+                                                        "WebKitWebProcess.exe: HEVCDECODER_STORE.dll",
+                                                        "WebKitWebProcess.exe: msvp9dec_store.dll",
+                                                        "WebKitWebProcess.exe: swresample_ms.dll",
+                                                        "WebKitWebProcess.exe: swscale_ms.dll"
                                                     ],
                                   "unreadable":  [
 
