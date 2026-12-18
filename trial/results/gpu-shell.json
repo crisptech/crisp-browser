@@ -1,0 +1,20 @@
+﻿{
+    "tool":  "gpu-shell.ps1",
+    "date":  "2026-12-17T23:38:33",
+    "exe":  "release\\crisp.exe",
+    "gpuProcess":  true,
+    "page":  {
+                 "webgl":  "0,255,0,255|255,0,0,255",
+                 "fill":  "0,0,255,255",
+                 "text":  642,
+                 "image":  "255,128,0,255"
+             },
+    "checks":  {
+                   "webgl_draws_and_reads_back":  true,
+                   "canvas_fill_reads_back":  true,
+                   "canvas_text_drawn":  true,
+                   "canvas_draws_image":  true
+               },
+    "passed":  4,
+    "total":  4
+}

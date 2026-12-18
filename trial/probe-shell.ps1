@@ -1,13 +1,14 @@
 # Tests the page process's sandbox: opens a local page (served on 127.0.0.1 by serve.js) in the
 # Crisp shell with a throwaway profile, then runs `crisp-guard probe` on WebKitWebProcess.exe
-# (-Process web, the default) or WebKitNetworkProcess.exe (-Process network).
+# (-Process web, the default), WebKitNetworkProcess.exe (-Process network) or WebKitGPUProcess.exe
+# (-Process gpu).
 # The probe starts a test copy with the page process's own access token and tries what an
 # exploited page could try (write your files and registry, open crisp.exe, start a program,
 # connect out), then the same with crisp-guard's own token for comparison.
 # Writes results\probe-shell.json and prints the table. About 15 seconds.
-param([string]$Out = '', [int]$WaitSeconds = 8, [ValidateSet('web', 'network')][string]$Process = 'web')
+param([string]$Out = '', [int]$WaitSeconds = 8, [ValidateSet('web', 'network', 'gpu')][string]$Process = 'web')
 if (-not $Out) { $Out = if ($Process -eq 'web') { 'probe-shell.json' } else { "probe-shell-$Process.json" } }
-$target = if ($Process -eq 'web') { 'WebKitWebProcess.exe' } else { 'WebKitNetworkProcess.exe' }
+$target = @{ web = 'WebKitWebProcess.exe'; network = 'WebKitNetworkProcess.exe'; gpu = 'WebKitGPUProcess.exe' }[$Process]
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot

@@ -1,0 +1,281 @@
+diff --git a/Source/WebKit/GPUProcess/GPUProcess.cpp b/Source/WebKit/GPUProcess/GPUProcess.cpp
+index 94b689d2b8..388af7fc11 100644
+--- a/Source/WebKit/GPUProcess/GPUProcess.cpp
++++ b/Source/WebKit/GPUProcess/GPUProcess.cpp
+@@ -96,6 +96,10 @@
+ #include <WebCore/ScreenCaptureKitCaptureSource.h>
+ #endif
+ 
++#if OS(WINDOWS)
++#include "BrokeredPeerProcesses.h"
++#endif
++
+ namespace WebKit {
+ 
+ using namespace WebCore;
+@@ -132,6 +136,10 @@ void GPUProcess::createGPUConnectionToWebProcess(WebCore::ProcessIdentifier iden
+     if (!connectionHandle)
+         return;
+ 
++#if OS(WINDOWS)
++    if (parameters.webProcessHandle)
++        IPC::addBrokeredPeerProcess(WTF::move(*parameters.webProcessHandle));
++#endif
+     auto newConnection = GPUConnectionToWebProcess::create(*this, identifier, sessionID, WTF::move(connectionHandle), WTF::move(parameters));
+ 
+ #if ENABLE(MEDIA_STREAM)
+diff --git a/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h b/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
+index 8ce0cc4a6a..00ec2e2510 100644
+--- a/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
++++ b/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
+@@ -29,11 +29,13 @@
+ 
+ namespace IPC {
+ 
+-// The network process runs at Low integrity and the page process in an AppContainer, and
+-// Windows lets neither open the other. The browser process opens each page process and gives
+-// the network process that handle (PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION |
++// The network process runs at Low integrity, the GPU process and the page process each in their
++// own AppContainer, and Windows lets neither the network nor the GPU process open a page process
++// (nor a page process open them). The browser process opens each page process and gives the
++// network or GPU process that handle (PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION |
+ // SYNCHRONIZE) when it connects the two. Connections use it to move handles to and from that
+-// page process. In the network process, handles are taken only out of processes given here.
++// page process. In the network and GPU processes, handles are taken only out of processes given
++// here.
+ void addBrokeredPeerProcess(Win32Handle&&);
+ 
+ } // namespace IPC
+diff --git a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+index 15d325b9ab..e3c907ab80 100644
+--- a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
++++ b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+@@ -49,12 +49,12 @@ static const size_t inlineMessageMaxSize = 4096;
+ //   handle into it; the values are valid in the receiver.
+ // - Pull: the sender could not (it is sandboxed), so the values are valid in the sender and the
+ //   receiver takes them out of it.
+-// Pushed handles are accepted only from a peer this process trusts (its parent, or for the
+-// browser process the GPU process), except in the page process, which accepts them from any
+-// peer. Pulled handles are taken only from a trusted peer or a sandboxed sender, and in the
+-// network process only from a page process the browser process gave it (BrokeredPeerProcesses.h).
+-// So a compromised page process cannot make the browser or network process adopt its own
+-// handles or take them out of an unsandboxed process.
++// Pushed handles are accepted only from a peer this process trusts (its parent), except in the
++// page process, which accepts them from any peer. Pulled handles are taken only from a trusted
++// peer or a sandboxed sender, and in the network and GPU processes only from a page process the
++// browser process gave them (BrokeredPeerProcesses.h). So a compromised page process cannot make
++// the browser, network or GPU process adopt its own handles or take them out of an unsandboxed
++// process.
+ enum class HandleTransfer : uint32_t { None, Pushed, Pull };
+ 
+ struct HandleTrailer {
+@@ -106,18 +106,21 @@ static bool currentProgramIs(const WCHAR (&name)[N])
+ 
+ // The page process is the least trusted WebKit process, and every process it talks to could
+ // already open it with PROCESS_DUP_HANDLE, so it takes pushed handles from any peer. The
+-// network process is sandboxed too but holds cookies for every site: it takes pushed handles
+-// only from its parent, the browser process, never from a page process.
++// network and GPU processes are sandboxed too but serve every page: they take pushed handles
++// only from their parent, the browser process, never from a page process.
+ static bool currentProcessTrustsAllPeers()
+ {
+     static bool trustsAll = currentProgramIs(L"\\WebKitWebProcess.exe");
+     return trustsAll;
+ }
+ 
+-static bool currentProcessIsNetworkProcess()
++// The network and GPU processes cannot open a page process themselves (the page process is in
++// an AppContainer; they are at Low integrity or in another AppContainer), so they use the
++// handles the browser process gives them, and pull handles only out of those processes.
++static bool currentProcessUsesBrokeredPeers()
+ {
+-    static bool isNetwork = currentProgramIs(L"\\WebKitNetworkProcess.exe");
+-    return isNetwork;
++    static bool usesBrokered = currentProgramIs(L"\\WebKitNetworkProcess.exe") || currentProgramIs(L"\\WebKitGPUProcess.exe");
++    return usesBrokered;
+ }
+ 
+ static Lock brokeredPeersLock;
+@@ -353,7 +356,7 @@ std::optional<Vector<Attachment>> Connection::receiveAttachments(std::span<const
+             return std::nullopt;
+         // The network process takes them on an untrusted connection only out of a page process
+         // the browser process gave it, which is sandboxed by construction.
+-        bool brokered = !m_trustedPeer && currentProcessIsNetworkProcess();
++        bool brokered = !m_trustedPeer && currentProcessUsesBrokeredPeers();
+         if (brokered)
+             sourceProcess = brokeredPeerProcess(trailer.senderProcessID);
+         else if (HANDLE process = ::OpenProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, trailer.senderProcessID))
+diff --git a/Source/WebKit/Shared/GPUProcessConnectionParameters.h b/Source/WebKit/Shared/GPUProcessConnectionParameters.h
+index c69153cc6a..484518fd82 100644
+--- a/Source/WebKit/Shared/GPUProcessConnectionParameters.h
++++ b/Source/WebKit/Shared/GPUProcessConnectionParameters.h
+@@ -32,6 +32,10 @@
+ #include <WebCore/ProcessIdentity.h>
+ #include <wtf/MachSendRight.h>
+ 
++#if OS(WINDOWS)
++#include <wtf/win/Win32Handle.h>
++#endif
++
+ #if HAVE(AUDIT_TOKEN)
+ #include "CoreIPCAuditToken.h"
+ #include <WebCore/PageIdentifier.h>
+@@ -53,6 +57,11 @@ struct GPUProcessConnectionParameters {
+     String applicationBundleIdentifier;
+ #endif
+     std::optional<GPUProcessMediaCodecCapabilities> mediaCodecCapabilities;
++#if OS(WINDOWS)
++    // The page process, opened by the browser process for the GPU process, which cannot open it
++    // itself (see BrokeredPeerProcesses.h).
++    std::optional<Win32Handle> webProcessHandle;
++#endif
+ };
+ 
+ }; // namespace WebKit
+diff --git a/Source/WebKit/Shared/GPUProcessConnectionParameters.serialization.in b/Source/WebKit/Shared/GPUProcessConnectionParameters.serialization.in
+index df5af7540c..c357ab6671 100644
+--- a/Source/WebKit/Shared/GPUProcessConnectionParameters.serialization.in
++++ b/Source/WebKit/Shared/GPUProcessConnectionParameters.serialization.in
+@@ -36,6 +36,9 @@
+     String applicationBundleIdentifier;
+ #endif
+     std::optional<WebKit::GPUProcessMediaCodecCapabilities> mediaCodecCapabilities;
++#if OS(WINDOWS)
++    std::optional<Win32Handle> webProcessHandle;
++#endif
+ };
+ 
+ #endif
+diff --git a/Source/WebKit/UIProcess/GPU/GPUProcessProxy.cpp b/Source/WebKit/UIProcess/GPU/GPUProcessProxy.cpp
+index 210938d137..3db104b5e5 100644
+--- a/Source/WebKit/UIProcess/GPU/GPUProcessProxy.cpp
++++ b/Source/WebKit/UIProcess/GPU/GPUProcessProxy.cpp
+@@ -585,6 +585,15 @@ std::optional<GPUProcessMediaCodecCapabilities> GPUProcessProxy::s_gpuProcessMed
+ void GPUProcessProxy::createGPUProcessConnection(WebProcessProxy& webProcessProxy, IPC::Connection::Handle&& connectionIdentifier, GPUProcessConnectionParameters&& parameters)
+ {
+     parameters.mediaCodecCapabilities = s_gpuProcessMediaCodecCapabilities;
++#if OS(WINDOWS)
++    // The sandboxed GPU process cannot open the page process; it gets a handle from us that
++    // allows moving handles in and out of it, and nothing more.
++    parameters.webProcessHandle = std::nullopt;
++    if (auto pid = webProcessProxy.processID()) {
++        if (HANDLE process = ::OpenProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid))
++            parameters.webProcessHandle = Win32Handle::adopt(process);
++    }
++#endif
+ 
+     if (RefPtr store = webProcessProxy.websiteDataStore())
+         addSession(*store);
+diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+index 495776b1b0..ef9ed772a5 100644
+--- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
++++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+@@ -124,24 +124,31 @@ static bool allowAppContainersToRead(const WCHAR* directory)
+     return result == ERROR_SUCCESS;
+ }
+ 
+-// The page process's AppContainer, or null if it cannot be used. Inside it the process can open
+-// only files, registry keys and processes whose ACL names it or all AppContainers, and it has no
+-// network access because it gets no capabilities. Of this browser's files only the folder with
+-// the WebKit programs and libraries is opened to it. Nothing is installed: the SID is derived
+-// from the name.
+-static PSID pageAppContainer(const WCHAR* programDirectory)
++static PSID deriveAppContainerSid(const WCHAR* name)
+ {
+-    static PSID appContainer = [] () -> PSID {
+-        using DeriveSid = HRESULT(WINAPI*)(PCWSTR, PSID*);
+-        HMODULE userenv = ::LoadLibraryExW(L"userenv.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+-        auto derive = userenv ? reinterpret_cast<DeriveSid>(::GetProcAddress(userenv, "DeriveAppContainerSidFromAppContainerName")) : nullptr;
+-        PSID sid = nullptr;
+-        if (!derive || FAILED(derive(L"CrispTech.Crisp.PageProcess", &sid)))
+-            return nullptr;
+-        return sid;
+-    }();
+-    static bool canRead = appContainer && allowAppContainersToRead(programDirectory);
+-    return canRead ? appContainer : nullptr;
++    using DeriveSid = HRESULT(WINAPI*)(PCWSTR, PSID*);
++    HMODULE userenv = ::LoadLibraryExW(L"userenv.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
++    auto derive = userenv ? reinterpret_cast<DeriveSid>(::GetProcAddress(userenv, "DeriveAppContainerSidFromAppContainerName")) : nullptr;
++    PSID sid = nullptr;
++    if (!derive || FAILED(derive(name, &sid)))
++        return nullptr;
++    return sid;
++}
++
++// The page or GPU process's AppContainer, or null if it cannot be used. Inside it the process can
++// open only files, registry keys and processes whose ACL names it or all AppContainers, and it
++// has no network access because it gets no capabilities. Of this browser's files only the folder
++// with the WebKit programs and libraries is opened to it. Nothing is installed: the SID is
++// derived from the name. The two processes get different AppContainers, so neither can open
++// the other.
++static PSID processAppContainer(bool isGPUProcess, const WCHAR* programDirectory)
++{
++    static PSID pageContainer = deriveAppContainerSid(L"CrispTech.Crisp.PageProcess");
++    static PSID gpuContainer = deriveAppContainerSid(L"CrispTech.Crisp.GPUProcess");
++    static bool canRead = allowAppContainersToRead(programDirectory);
++    if (!canRead)
++        return nullptr;
++    return isGPUProcess ? gpuContainer : pageContainer;
+ }
+ 
+ struct NtObjectAttributes {
+@@ -230,12 +237,16 @@ void ProcessLauncher::launchProcess()
+         mitigations |= PROCESS_CREATION_MITIGATION_POLICY_PROHIBIT_DYNAMIC_CODE_ALWAYS_ON;
+     HANDLE inheritedHandles[] = { clientIdentifier };
+ 
+-    // The page and network processes start in a job that allows no further processes, so an
+-    // exploited page or network process cannot start programs. The job lives on while the
+-    // process is in it.
++    // The page, GPU and network processes start in a job that allows no further processes, so
++    // an exploited one cannot start programs. The job lives on while the process is in it.
+     bool isWebProcess = m_launchOptions.processType == ProcessLauncher::ProcessType::Web;
+     bool isNetworkProcess = m_launchOptions.processType == ProcessLauncher::ProcessType::Network;
+-    bool isSandboxed = isWebProcess || isNetworkProcess;
++#if ENABLE(GPU_PROCESS)
++    bool isGPUProcess = m_launchOptions.processType == ProcessLauncher::ProcessType::GPU;
++#else
++    bool isGPUProcess = false;
++#endif
++    bool isSandboxed = isWebProcess || isNetworkProcess || isGPUProcess;
+     HANDLE jobs[] = { nullptr };
+     Win32Handle job;
+     if (isSandboxed) {
+@@ -247,10 +258,11 @@ void ProcessLauncher::launchProcess()
+         limits.BasicLimitInformation.ActiveProcessLimit = 1;
+         RELEASE_ASSERT(::SetInformationJobObject(jobs[0], JobObjectExtendedLimitInformation, &limits, sizeof(limits)));
+     }
+-    // And in an AppContainer when it can be used; otherwise at Low integrity (below).
++    // The page and GPU processes also run in an AppContainer when it can be used; otherwise at
++    // Low integrity (below).
+     Win32Handle sandboxToken;
+-    if (isWebProcess) {
+-        if (PSID appContainer = pageAppContainer(programDirectory.wideCharacters().span().data()))
++    if (isWebProcess || isGPUProcess) {
++        if (PSID appContainer = processAppContainer(isGPUProcess, programDirectory.wideCharacters().span().data()))
+             sandboxToken = appContainerToken(appContainer);
+         if (!sandboxToken)
+             sandboxToken = lowIntegrityToken();
+@@ -286,9 +298,10 @@ void ProcessLauncher::launchProcess()
+     PROCESS_INFORMATION processInformation { };
+     BOOL result;
+     if (isSandboxed) {
+-        // Sandbox: for a page process an AppContainer, or if that is unavailable Low integrity,
+-        // where a page that exploits WebKit still cannot write to the user's files, registry or
+-        // unsandboxed processes (but can read files); for the network process Low integrity.
++        // Sandbox: for a page or GPU process an AppContainer, or if that is unavailable Low
++        // integrity, where a process that is exploited still cannot write to the user's files,
++        // registry or unsandboxed processes (but can read files); for the network process Low
++        // integrity.
+         // Either way it talks to the other processes over its IPC pipe, which ConnectionWin
+         // keeps safe for both sides.
+         result = ::CreateProcessAsUser(sandboxToken.get(), 0, commandLine.mutableSpan().data(), 0, 0, true, EXTENDED_STARTUPINFO_PRESENT, 0, 0, &startupInfo.StartupInfo, &processInformation);
+@@ -312,8 +325,7 @@ void ProcessLauncher::launchProcess()
+     m_hProcess = Win32Handle::adopt(processInformation.hProcess);
+     WTF::ProcessID pid = processInformation.dwProcessId;
+ 
+-    // The GPU process is unsandboxed like this one, so handles may move freely between it and
+-    // us. A sandboxed page or network process is not trusted with that (see ConnectionWin.cpp).
++    // A sandboxed child is not trusted to place handles in this process (see ConnectionWin.cpp).
+     bool trustedPeer = !isSandboxed;
+     RunLoop::mainSingleton().dispatch([protectedThis, pid, serverIdentifier, trustedPeer] {
+         IPC::Connection::Identifier identifier { serverIdentifier };

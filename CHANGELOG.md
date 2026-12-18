@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.12.0 - 2026-12-18
+
+- WebKit's GPU process, which draws every page from the commands page processes send it, now
+  runs in its own app sandbox (an AppContainer with no permissions, separate from the page
+  process's) in a job that allows it no other processes. Of 7 things an exploited process might
+  try, it is now blocked from all 7 (0 before): reading or writing your files, writing your
+  registry, changing the browser's memory, taking its handles, starting programs and connecting
+  to the network. All three WebKit processes are now sandboxed. WebGL and the 2D canvas still
+  draw (4 of 4 checks), the 30-site list still passes (30 of 30, YouTube plays), and CPU use is
+  unchanged (Wikipedia 8.5 s per minute against 10.1 s for 0.11.0, measured back to back).
+  crisp-guard's score rises from 86 to 96 of 100 (sandbox 30 of 30; Brave 20). WebKit patch 0025.
+
 ## 0.11.0 - 2026-12-17
 
 - WebKit's network process, which fetches every page and keeps your cookies, now runs in a

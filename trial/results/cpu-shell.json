@@ -121,5 +121,128 @@
                                                           "crispThreads":  12
                                                       }
                                     }
-                      }
+                      },
+    "gpu-sandbox":  {
+                        "date":  "2026-12-17T23:56:44",
+                        "seconds":  60,
+                        "settle":  15,
+                        "pages":  {
+                                      "blank":  {
+                                                    "title":  "Crisp",
+                                                    "cpuMsPerMinute":  {
+                                                                           "conhost":  0,
+                                                                           "crisp":  94,
+                                                                           "WebKitGPUProcess":  0
+                                                                       },
+                                                    "crispBusiestThreadMsPerMinute":  94,
+                                                    "crispThreads":  9
+                                                },
+                                      "static":  {
+                                                     "title":  "Static - Crisp",
+                                                     "cpuMsPerMinute":  {
+                                                                            "conhost":  0,
+                                                                            "WebKitNetworkProcess":  0,
+                                                                            "crisp":  109,
+                                                                            "WebKitWebProcess":  31,
+                                                                            "WebKitGPUProcess":  0
+                                                                        },
+                                                     "crispBusiestThreadMsPerMinute":  109,
+                                                     "crispThreads":  11
+                                                 },
+                                      "wikipedia":  {
+                                                        "title":  "Web browser - Wikipedia - Crisp",
+                                                        "cpuMsPerMinute":  {
+                                                                               "WebKitGPUProcess":  1717,
+                                                                               "WebKitNetworkProcess":  0,
+                                                                               "conhost":  0,
+                                                                               "WebKitWebProcess":  6276,
+                                                                               "crisp":  1920
+                                                                           },
+                                                        "crispBusiestThreadMsPerMinute":  905,
+                                                        "crispThreads":  13
+                                                    }
+                                  }
+                    },
+    "0.11.0-ab":  {
+                      "date":  "2026-12-18T00:00:56",
+                      "seconds":  60,
+                      "settle":  15,
+                      "pages":  {
+                                    "blank":  {
+                                                  "title":  "Crisp",
+                                                  "cpuMsPerMinute":  {
+                                                                         "WebKitGPUProcess":  0,
+                                                                         "conhost":  0,
+                                                                         "crisp":  62
+                                                                     },
+                                                  "crispBusiestThreadMsPerMinute":  62,
+                                                  "crispThreads":  9
+                                              },
+                                    "static":  {
+                                                   "title":  "Static - Crisp",
+                                                   "cpuMsPerMinute":  {
+                                                                          "WebKitGPUProcess":  0,
+                                                                          "conhost":  0,
+                                                                          "WebKitNetworkProcess":  0,
+                                                                          "crisp":  109,
+                                                                          "WebKitWebProcess":  31
+                                                                      },
+                                                   "crispBusiestThreadMsPerMinute":  109,
+                                                   "crispThreads":  11
+                                               },
+                                    "wikipedia":  {
+                                                      "title":  "Web browser - Wikipedia - Crisp",
+                                                      "cpuMsPerMinute":  {
+                                                                             "WebKitWebProcess":  6556,
+                                                                             "conhost":  0,
+                                                                             "WebKitNetworkProcess":  0,
+                                                                             "crisp":  1764,
+                                                                             "WebKitGPUProcess":  1795
+                                                                         },
+                                                      "crispBusiestThreadMsPerMinute":  905,
+                                                      "crispThreads":  12
+                                                  }
+                                }
+                  },
+    "gpu-sandbox-ab":  {
+                           "date":  "2026-12-18T00:04:51",
+                           "seconds":  60,
+                           "settle":  15,
+                           "pages":  {
+                                         "blank":  {
+                                                       "title":  "Crisp",
+                                                       "cpuMsPerMinute":  {
+                                                                              "conhost":  0,
+                                                                              "WebKitGPUProcess":  0,
+                                                                              "crisp":  31
+                                                                          },
+                                                       "crispBusiestThreadMsPerMinute":  31,
+                                                       "crispThreads":  9
+                                                   },
+                                         "static":  {
+                                                        "title":  "Static - Crisp",
+                                                        "cpuMsPerMinute":  {
+                                                                               "conhost":  0,
+                                                                               "crisp":  47,
+                                                                               "WebKitNetworkProcess":  0,
+                                                                               "WebKitGPUProcess":  0,
+                                                                               "WebKitWebProcess":  31
+                                                                           },
+                                                        "crispBusiestThreadMsPerMinute":  47,
+                                                        "crispThreads":  11
+                                                    },
+                                         "wikipedia":  {
+                                                           "title":  "Web browser - Wikipedia - Crisp",
+                                                           "cpuMsPerMinute":  {
+                                                                                  "WebKitGPUProcess":  1514,
+                                                                                  "conhost":  0,
+                                                                                  "WebKitWebProcess":  5729,
+                                                                                  "crisp":  1249,
+                                                                                  "WebKitNetworkProcess":  0
+                                                                              },
+                                                           "crispBusiestThreadMsPerMinute":  562,
+                                                           "crispThreads":  12
+                                                       }
+                                     }
+                       }
 }
