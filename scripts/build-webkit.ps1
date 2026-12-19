@@ -1,7 +1,7 @@
 # Builds the WebKit Windows port from third_party\WebKit with Cairo instead of Skia.
 # Caches and downloads stay inside third_party\, vcpkg telemetry is off, and the build
 # uses at most 12 of 16 CPU threads at below-normal priority.
-# Tested with WebKit commit 7340174b9 (2026-12-12).
+# Tested with WebKit commit 3d47c8ac5 (2026-12-18); the patches in patches\webkit fit that commit.
 # Usage: powershell -File scripts\build-webkit.ps1 [-Jobs 12] [-Clean]
 param([int]$Jobs = 12, [switch]$Clean)
 

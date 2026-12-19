@@ -1,8 +1,8 @@
 diff --git a/Source/WebKit/PlatformWin.cmake b/Source/WebKit/PlatformWin.cmake
-index 50fa29fca..94cdc64dc 100644
+index d4aa911f92..26bbf25b95 100644
 --- a/Source/WebKit/PlatformWin.cmake
 +++ b/Source/WebKit/PlatformWin.cmake
-@@ -37,6 +37,7 @@ list(APPEND WebKit_SOURCES
+@@ -39,6 +39,7 @@ list(APPEND WebKit_SOURCES
      UIProcess/Automation/win/WebAutomationSessionWin.cpp
  
      UIProcess/DefaultUndoController.cpp

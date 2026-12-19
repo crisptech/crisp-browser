@@ -1,8 +1,8 @@
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index 7aa95527b..e6ebd2b2a 100644
+index 3862814092..3a24ce684d 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-@@ -1439,6 +1439,26 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
+@@ -1541,6 +1541,26 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
      return false;
  }
  
@@ -12,10 +12,10 @@ index 7aa95527b..e6ebd2b2a 100644
 +// share of a file the UI process itself loaded in it. Windows paths ignore case.
 +bool NetworkConnectionToWebProcess::isFileLoadAllowed(const URL& url) const
 +{
-+    auto path = url.fileSystemPath();
++    String path = url.fileSystemPath();
 +    if (path.isEmpty())
 +        return false;
-+    path = FileSystem::lexicallyNormal(path);
++    path = FileSystem::lexicallyNormal(path.impl());
 +    for (auto& allowed : m_allowedFilePaths) {
 +        if (allowed.isEmpty() || !path.startsWithIgnoringASCIICase(allowed))
 +            continue;
@@ -30,10 +30,10 @@ index 7aa95527b..e6ebd2b2a 100644
  {
  #if PLATFORM(COCOA)
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
-index 6b7c3f25c..3ed19134f 100644
+index 86dfeddd55..c984b6d7b7 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
-@@ -316,6 +316,9 @@ public:
+@@ -317,6 +317,9 @@ public:
      WebSWServerToContextConnection* swContextConnection() LIFETIME_BOUND { return m_swContextConnection.get(); }
      void clearFrameLoadRecordsForStorageAccess(WebCore::FrameIdentifier);
      void allowAccessToFile(const String& path);
@@ -44,10 +44,10 @@ index 6b7c3f25c..3ed19134f 100644
  
      NODELETE bool isAlwaysOnLoggingAllowed() const;
 diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-index 7b2dfcce3..db4fff0fc 100644
+index 1cfe41a2ad..d891fe1a08 100644
 --- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-@@ -3872,6 +3872,14 @@ void NetworkProcess::allowFileAccessFromWebProcess(WebCore::ProcessIdentifier pr
+@@ -3893,6 +3893,14 @@ void NetworkProcess::allowFileAccessFromWebProcess(WebCore::ProcessIdentifier pr
          if (handle)
              SandboxExtension::consumePermanently(*handle);
          connection->allowAccessToFile(path);
@@ -63,7 +63,7 @@ index 7b2dfcce3..db4fff0fc 100644
      completionHandler();
  }
 diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
-index a625548b7..c7afe5290 100644
+index e5e7fb2cc2..ebfd593818 100644
 --- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
 @@ -452,6 +452,13 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
@@ -95,10 +95,10 @@ index a625548b7..c7afe5290 100644
      m_redirectResponse = redirectResponse;
      if (!m_firstResponseURL.isValid())
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
-index b8470b4b9..090e20434 100644
+index fd9613c967..2269f107d5 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
-@@ -2340,11 +2340,47 @@ static std::optional<URL> storageClassBaseURL(const URL& url)
+@@ -2377,11 +2377,47 @@ static std::optional<URL> storageClassBaseURL(const URL& url)
      return std::nullopt;
  }
  
@@ -134,7 +134,7 @@ index b8470b4b9..090e20434 100644
 +    // process refuses every other local file, so a page from the web reads none.
 +    UNUSED_PARAM(resourceDirectoryURL);
 +    UNUSED_PARAM(checkAssumedReadAccessToResourceURL);
-+    auto fileSystemRoot = fileSystemRootForPath(url.fileSystemPath());
++    auto fileSystemRoot = fileSystemRootForPath(String { url.fileSystemPath() });
 +    if (fileSystemRoot.isEmpty())
 +        return completionHandler(std::nullopt);
 +    process.assumeReadAccessToBaseURL(*this, URL::fileURLWithFileSystemPath(fileSystemRoot).string(), [completionHandler = WTF::move(completionHandler)] mutable {

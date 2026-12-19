@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/page/win/DragControllerWin.cpp b/Source/WebCore/page/win/DragControllerWin.cpp
-index 9fe1eefad..767bff56c 100644
+index 612b3a4ea4..c996ccd4c7 100644
 --- a/Source/WebCore/page/win/DragControllerWin.cpp
 +++ b/Source/WebCore/page/win/DragControllerWin.cpp
 @@ -37,6 +37,8 @@
@@ -11,73 +11,8 @@ index 9fe1eefad..767bff56c 100644
  #include "GraphicsContextCairo.h"
  #include "HWndDC.h"
  #include "StringTruncator.h"
-diff --git a/Source/WebCore/platform/graphics/FontCascade.cpp b/Source/WebCore/platform/graphics/FontCascade.cpp
-index 66fcd44e0..b4d27a59e 100644
---- a/Source/WebCore/platform/graphics/FontCascade.cpp
-+++ b/Source/WebCore/platform/graphics/FontCascade.cpp
-@@ -1765,7 +1765,7 @@ int FontCascade::offsetForPositionForComplexText(const TextRun& run, float x, bo
-     return controller.offsetForPosition(x, includePartialGlyphs);
- }
- 
--#if !PLATFORM(COCOA) && !USE(HARFBUZZ)
-+#if !PLATFORM(COCOA) && (!USE(HARFBUZZ) || (PLATFORM(WIN) && USE(CAIRO)))
- // FIXME: Unify this with the macOS and iOS implementation.
- RefPtr<const Font> FontCascade::fontForCombiningCharacterSequence(StringView stringView, std::optional<char32_t>& matchedPrecomposedCharacter) const
- {
-diff --git a/Source/WebCore/platform/graphics/win/ComplexTextControllerUniscribe.cpp b/Source/WebCore/platform/graphics/win/ComplexTextControllerUniscribe.cpp
-index f7aee2c00..0fc783313 100644
---- a/Source/WebCore/platform/graphics/win/ComplexTextControllerUniscribe.cpp
-+++ b/Source/WebCore/platform/graphics/win/ComplexTextControllerUniscribe.cpp
-@@ -46,7 +46,7 @@ static bool shapeByUniscribe(const char16_t* str, int len, SCRIPT_ITEM& item, co
- 
-     do {
-         shapeResult = ScriptShape(hdc, fontData->scriptCache(), wcharFrom(str), len, glyphs.size(), &item.a,
--            glyphs.data(), clusters.data(), visualAttributes.data(), &glyphCount);
-+            glyphs.begin(), clusters.begin(), visualAttributes.begin(), &glyphCount);
-         if (shapeResult == E_PENDING) {
-             // The script cache isn't primed with enough info yet. We need to select our HFONT into
-             // a DC and pass the DC in to ScriptShape.
-@@ -87,7 +87,7 @@ public:
-     }
- 
-     BidiRange(Vector<T>& data LIFETIME_BOUND, bool isLTR)
--        : m_data(data.data())
-+        : m_data(data.begin())
-         , m_length(data.size())
-         , m_isLTR(isLTR)
-     {
-@@ -189,7 +189,7 @@ void ComplexTextController::collectComplexTextRunsForCharacters(std::span<const
-         state.fOverrideDirection = m_run.directionalOverride();
- 
-         // ScriptItemize may write (cMaxItems + 1) SCRIPT_ITEM.
--        HRESULT hr = ScriptItemize(wcharFrom(cp.data()), cp.size(), items.size() - 1, &control, &state, items.data(), &numItems);
-+        HRESULT hr = ScriptItemize(wcharFrom(cp.data()), cp.size(), items.size() - 1, &control, &state, items.begin(), &numItems);
-         if (hr != E_OUTOFMEMORY) {
-             ASSERT(SUCCEEDED(hr));
-             break;
-@@ -224,16 +224,16 @@ void ComplexTextController::collectComplexTextRunsForCharacters(std::span<const
-         Vector<int> advances;
-         offsets.resize(glyphs.size());
-         advances.resize(glyphs.size());
--        HRESULT placeResult = ScriptPlace(0, font->scriptCache(), glyphs.data(), glyphs.size(), visualAttributes.data(),
--            &item.a, advances.data(), offsets.data(), 0);
-+        HRESULT placeResult = ScriptPlace(0, font->scriptCache(), glyphs.begin(), glyphs.size(), visualAttributes.begin(),
-+            &item.a, advances.begin(), offsets.begin(), 0);
-         if (placeResult == E_PENDING) {
-             // The script cache isn't primed with enough info yet. We need to select our HFONT into
-             // a DC and pass the DC in to ScriptPlace.
-             HWndDC hdc(0);
-             HFONT hfont = font->platformData().hfont();
-             HGDIOBJ oldFont = SelectObject(hdc, hfont);
--            placeResult = ScriptPlace(hdc, font->scriptCache(), glyphs.data(), glyphs.size(), visualAttributes.data(),
--                &item.a, advances.data(), offsets.data(), 0);
-+            placeResult = ScriptPlace(hdc, font->scriptCache(), glyphs.begin(), glyphs.size(), visualAttributes.begin(),
-+                &item.a, advances.begin(), offsets.begin(), 0);
-             SelectObject(hdc, oldFont);
-         }
- 
 diff --git a/Source/WebCore/platform/graphics/win/FontCacheWin.cpp b/Source/WebCore/platform/graphics/win/FontCacheWin.cpp
-index de5fe2a84..517bdc73a 100644
+index 31a4b824ee..37dda6727c 100644
 --- a/Source/WebCore/platform/graphics/win/FontCacheWin.cpp
 +++ b/Source/WebCore/platform/graphics/win/FontCacheWin.cpp
 @@ -111,16 +111,16 @@ static const Vector<String>* getLinkedFonts(String& family)
@@ -86,7 +21,7 @@ index de5fe2a84..517bdc73a 100644
      DWORD linkedFontsBufferSize = 0;
 -    if (::RegQueryValueEx(fontLinkKey, family.wideCharacters().data(), 0, nullptr, nullptr, &linkedFontsBufferSize) == ERROR_FILE_NOT_FOUND) {
 +    if (::RegQueryValueEx(fontLinkKey, family.wideCharacters().begin(), 0, nullptr, nullptr, &linkedFontsBufferSize) == ERROR_FILE_NOT_FOUND) {
-         SAFE_WTFLOGALWAYS("The font link key %s does not exist in the registry.", makeUTF8CString(family));
+         SAFE_WTFLOGALWAYS("The font link key %s does not exist in the registry.", family);
          return result;
      }
  
@@ -110,7 +45,7 @@ index de5fe2a84..517bdc73a 100644
  
      // FIXME: Change this to a binary search.
 diff --git a/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp b/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
-index 13f70d125..f7bc84bd1 100644
+index 13f70d125a..f7bc84bd10 100644
 --- a/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
 +++ b/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
 @@ -52,7 +52,7 @@ RefPtr<SharedBuffer> FontPlatformData::platformOpenTypeTable(uint32_t table) con
@@ -132,7 +67,7 @@ index 13f70d125..f7bc84bd1 100644
      auto gdiFont = adoptGDIObject(CreateFontIndirect(&logFont));
      return FontPlatformData(WTF::move(gdiFont), data.m_metadata.pointSize, data.m_metadata.isSyntheticBold, data.m_metadata.isSyntheticOblique, data.m_metadata.metricsOverrides, custom);
 diff --git a/Source/WebCore/platform/graphics/win/NativeImageWin.cpp b/Source/WebCore/platform/graphics/win/NativeImageWin.cpp
-index c26b20f69..9a2b0a35c 100644
+index c26b20f695..9a2b0a35cb 100644
 --- a/Source/WebCore/platform/graphics/win/NativeImageWin.cpp
 +++ b/Source/WebCore/platform/graphics/win/NativeImageWin.cpp
 @@ -49,7 +49,7 @@ void drawNativeImageIntoHBITMAP(const NativeImage& image, HBITMAP bitmap)
@@ -145,7 +80,7 @@ index c26b20f69..9a2b0a35c 100644
      ::SelectObject(dc.get(), oldBitmap);
  #else
 diff --git a/Source/WebCore/platform/graphics/win/SimpleFontDataWin.cpp b/Source/WebCore/platform/graphics/win/SimpleFontDataWin.cpp
-index 87cd5b9f0..c813d0a2e 100644
+index 87cd5b9f04..c813d0a2e5 100644
 --- a/Source/WebCore/platform/graphics/win/SimpleFontDataWin.cpp
 +++ b/Source/WebCore/platform/graphics/win/SimpleFontDataWin.cpp
 @@ -52,7 +52,7 @@ void FontBase::platformInit()
@@ -157,8 +92,60 @@ index 87cd5b9f0..c813d0a2e 100644
          m_avgCharWidth = 0;
          m_maxCharWidth = 0;
          return;
+diff --git a/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp b/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
+index e22edc4bdc..4546611526 100644
+--- a/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
++++ b/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
+@@ -47,7 +47,7 @@ static bool shapeByUniscribe(const char16_t* str, int len, SCRIPT_ITEM& item, co
+ 
+     do {
+         shapeResult = ScriptShape(hdc, fontData->scriptCache(), wcharFrom(str), len, glyphs.size(), &item.a,
+-            glyphs.data(), clusters.data(), visualAttributes.data(), &glyphCount);
++            glyphs.begin(), clusters.begin(), visualAttributes.begin(), &glyphCount);
+         if (shapeResult == E_PENDING) {
+             // The script cache isn't primed with enough info yet. We need to select our HFONT into
+             // a DC and pass the DC in to ScriptShape.
+@@ -89,7 +89,7 @@ public:
+ 
+     template<size_t inlineCapacity>
+     BidiRange(Vector<T, inlineCapacity>& data LIFETIME_BOUND, bool isLTR)
+-        : m_data(data.data())
++        : m_data(data.begin())
+         , m_length(data.size())
+         , m_isLTR(isLTR)
+     {
+@@ -184,7 +184,7 @@ void TextShaper::shape(const Font& font, std::span<const char16_t> cp, bool, std
+         state.fOverrideDirection = m_parameters.directionalOverride;
+ 
+         // ScriptItemize may write (cMaxItems + 1) SCRIPT_ITEM.
+-        HRESULT hr = ScriptItemize(wcharFrom(cp.data()), cp.size(), items.size() - 1, &control, &state, items.data(), &numItems);
++        HRESULT hr = ScriptItemize(wcharFrom(cp.data()), cp.size(), items.size() - 1, &control, &state, items.begin(), &numItems);
+         if (hr != E_OUTOFMEMORY) {
+             ASSERT(SUCCEEDED(hr));
+             break;
+@@ -219,16 +219,16 @@ void TextShaper::shape(const Font& font, std::span<const char16_t> cp, bool, std
+         Vector<int> advances;
+         offsets.resize(glyphs.size());
+         advances.resize(glyphs.size());
+-        HRESULT placeResult = ScriptPlace(0, font.scriptCache(), glyphs.data(), glyphs.size(), visualAttributes.data(),
+-            &item.a, advances.data(), offsets.data(), 0);
++        HRESULT placeResult = ScriptPlace(0, font.scriptCache(), glyphs.begin(), glyphs.size(), visualAttributes.begin(),
++            &item.a, advances.begin(), offsets.begin(), 0);
+         if (placeResult == E_PENDING) {
+             // The script cache isn't primed with enough info yet. We need to select our HFONT into
+             // a DC and pass the DC in to ScriptPlace.
+             HWndDC hdc(0);
+             HFONT hfont = font.platformData().hfont();
+             HGDIOBJ oldFont = SelectObject(hdc, hfont);
+-            placeResult = ScriptPlace(hdc, font.scriptCache(), glyphs.data(), glyphs.size(), visualAttributes.data(),
+-                &item.a, advances.data(), offsets.data(), 0);
++            placeResult = ScriptPlace(hdc, font.scriptCache(), glyphs.begin(), glyphs.size(), visualAttributes.begin(),
++                &item.a, advances.begin(), offsets.begin(), 0);
+             SelectObject(hdc, oldFont);
+         }
+ 
 diff --git a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
-index 8af1617cf..3589f3e9c 100644
+index 8af1617cfb..3589f3e9cc 100644
 --- a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
 +++ b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
 @@ -40,7 +40,7 @@ FontPlatformData FontCustomPlatformData::fontPlatformData(const FontDescription&
@@ -170,8 +157,20 @@ index 8af1617cf..3589f3e9c 100644
  
      logFont.lfHeight = -size * cWindowsFontScaleFactor;
      logFont.lfWidth = 0;
+diff --git a/Source/WebCore/platform/graphics/win/cairo/GraphicsContextWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/GraphicsContextWinCairo.cpp
+index da9691e105..c80b1571d8 100644
+--- a/Source/WebCore/platform/graphics/win/cairo/GraphicsContextWinCairo.cpp
++++ b/Source/WebCore/platform/graphics/win/cairo/GraphicsContextWinCairo.cpp
+@@ -34,6 +34,7 @@
+ #include "Path.h"
+ #include "RefPtrCairo.h"
+ #include <cairo-win32.h>
++#include <wtf/win/GDIObject.h>
+ 
+ namespace WebCore {
+ 
 diff --git a/Source/WebCore/platform/win/cairo/DragImageWinCairo.cpp b/Source/WebCore/platform/win/cairo/DragImageWinCairo.cpp
-index 7f0469517..984d6f90b 100644
+index 7f04695171..984d6f90ba 100644
 --- a/Source/WebCore/platform/win/cairo/DragImageWinCairo.cpp
 +++ b/Source/WebCore/platform/win/cairo/DragImageWinCairo.cpp
 @@ -218,7 +218,7 @@ static PlatformDragImage createDragImageIconForCachedImageFilename(const String&

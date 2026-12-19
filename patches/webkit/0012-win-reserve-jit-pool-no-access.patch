@@ -1,5 +1,5 @@
 diff --git a/Source/WTF/wtf/win/OSAllocatorWin.cpp b/Source/WTF/wtf/win/OSAllocatorWin.cpp
-index 2111e7b31..433de8a9b 100644
+index 2111e7b312..433de8a9be 100644
 --- a/Source/WTF/wtf/win/OSAllocatorWin.cpp
 +++ b/Source/WTF/wtf/win/OSAllocatorWin.cpp
 @@ -45,9 +45,29 @@ static inline DWORD protection(bool writable, bool executable)

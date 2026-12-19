@@ -1,6 +1,6 @@
 ﻿{
     "tool":  "gpu-shell.ps1",
-    "date":  "2026-12-17T23:38:33",
+    "date":  "2026-12-18T13:58:28",
     "exe":  "release\\crisp.exe",
     "gpuProcess":  true,
     "page":  {

@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/platform/graphics/FontPlatformData.h b/Source/WebCore/platform/graphics/FontPlatformData.h
-index 51e9575ae..068763e6e 100644
+index 430f243c6a..c9ab9b465a 100644
 --- a/Source/WebCore/platform/graphics/FontPlatformData.h
 +++ b/Source/WebCore/platform/graphics/FontPlatformData.h
 @@ -124,9 +124,10 @@ struct FontPlatformDataAttributes {
@@ -35,7 +35,7 @@ index 51e9575ae..068763e6e 100644
  
      using IPCData = Variant<FontPlatformSerializedData, CustomFontCreationData>;
  #if USE(CORE_TEXT)
-@@ -461,6 +469,9 @@ private:
+@@ -467,6 +475,9 @@ private:
  #if PLATFORM(WIN)
      void platformDataInit(HFONT, float size);
  #endif
@@ -45,7 +45,7 @@ index 51e9575ae..068763e6e 100644
  
  #if USE(SKIA)
      void platformDataInit();
-@@ -472,6 +483,11 @@ private:
+@@ -478,6 +489,11 @@ private:
  
  #if PLATFORM(WIN)
      RefPtr<SharedGDIObject<HFONT>> m_hfont; // FIXME: Delete this in favor of m_hbFont
@@ -57,40 +57,8 @@ index 51e9575ae..068763e6e 100644
  #elif USE(CORE_TEXT)
      RetainPtr<CTFontRef> m_font;
  #endif
-diff --git a/Source/WebCore/platform/graphics/win/ComplexTextControllerUniscribe.cpp b/Source/WebCore/platform/graphics/win/ComplexTextControllerUniscribe.cpp
-index 0fc783313..d949b2b7d 100644
---- a/Source/WebCore/platform/graphics/win/ComplexTextControllerUniscribe.cpp
-+++ b/Source/WebCore/platform/graphics/win/ComplexTextControllerUniscribe.cpp
-@@ -27,6 +27,7 @@
- 
- #include "FontCache.h"
- #include "FontCascadeInlines.h"
-+#include "FontInlines.h"
- #include "HWndDC.h"
- #include <usp10.h>
- 
-@@ -248,9 +249,19 @@ void ComplexTextController::collectComplexTextRunsForCharacters(std::span<const
-         baseAdvances.reserveCapacity(glyphs.size());
-         origins.reserveCapacity(glyphs.size());
- 
-+#if USE(CAIRO)
-+        // Crisp: Uniscribe places glyphs with the HFONT, which is a variable web font's default instance. Its
-+        // advances (plain, ScriptPlace applies no OpenType positioning) are replaced with the instance the font
-+        // draws (FontCustomPlatformDataWinCairo.cpp); without this, bold Inter overlapped and thin Inter spread.
-+        bool variedFont = !font->platformData().variations().isEmpty();
-+#endif
-         for (size_t k = 0; k < glyphs.size(); k++) {
-             const float cLogicalScale = cWindowsFontScaleFactor;
-             float advance = advances[k] / cLogicalScale;
-+#if USE(CAIRO)
-+            if (variedFont && advances[k])
-+                advance = font->widthForGlyph(glyphs[k]);
-+#endif
-             float offsetX = offsets[k].du / cLogicalScale;
-             float offsetY = offsets[k].dv / cLogicalScale;
- 
 diff --git a/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp b/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
-index f7bc84bd1..503cfa291 100644
+index f7bc84bd10..503cfa2910 100644
 --- a/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
 +++ b/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
 @@ -68,7 +68,10 @@ FontPlatformData FontPlatformData::create(const Attributes& data, FontCustomPlat
@@ -113,8 +81,40 @@ index f7bc84bd1..503cfa291 100644
      return result;
  }
  
+diff --git a/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp b/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
+index 4546611526..e831f56c66 100644
+--- a/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
++++ b/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
+@@ -27,6 +27,7 @@
+ 
+ #include "Font.h"
+ #include "FontCache.h"
++#include "FontInlines.h"
+ #include "HWndDC.h"
+ #include "TextRenderingPolicies.h"
+ #include <usp10.h>
+@@ -239,9 +240,19 @@ void TextShaper::shape(const Font& font, std::span<const char16_t> cp, bool, std
+         run.advances.reserveCapacity(glyphs.size());
+         run.origins.reserveCapacity(glyphs.size());
+ 
++#if USE(CAIRO)
++        // Crisp: Uniscribe places glyphs with the HFONT, which is a variable web font's default instance. Its
++        // advances (plain, ScriptPlace applies no OpenType positioning) are replaced with the instance the font
++        // draws (FontCustomPlatformDataWinCairo.cpp); without this, bold Inter overlapped and thin Inter spread.
++        bool variedFont = !font.platformData().variations().isEmpty();
++#endif
+         for (size_t k = 0; k < glyphs.size(); k++) {
+             const float cLogicalScale = cWindowsFontScaleFactor;
+             float advance = advances[k] / cLogicalScale;
++#if USE(CAIRO)
++            if (variedFont && advances[k])
++                advance = font.widthForGlyph(glyphs[k]);
++#endif
+             float offsetX = offsets[k].du / cLogicalScale;
+             float offsetY = offsets[k].dv / cLogicalScale;
+ 
 diff --git a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
-index 3589f3e9c..6da32482f 100644
+index 3589f3e9cc..6da32482f2 100644
 --- a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
 +++ b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
 @@ -23,20 +23,190 @@
@@ -331,7 +331,7 @@ index 3589f3e9c..6da32482f 100644
      return fontPlatformData;
  }
 diff --git a/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
-index 4571ddbc3..72d4cf9f7 100644
+index 4571ddbc35..72d4cf9f70 100644
 --- a/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
 +++ b/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
 @@ -53,6 +53,18 @@ static IDWriteGdiInterop* getDWriteGdiInterop()
@@ -388,7 +388,7 @@ index 4571ddbc3..72d4cf9f7 100644
  
  FontPlatformData::FontPlatformData(GDIObject<HFONT> font, cairo_font_face_t* fontFace, float size, bool bold, bool oblique, const FontMetricsOverrides& metricsOverrides, const FontCustomPlatformData* customPlatformData)
 diff --git a/Source/WebKit/Shared/WebCoreFont.serialization.in b/Source/WebKit/Shared/WebCoreFont.serialization.in
-index 669645da7..66354a49e 100644
+index 669645da76..66354a49e6 100644
 --- a/Source/WebKit/Shared/WebCoreFont.serialization.in
 +++ b/Source/WebKit/Shared/WebCoreFont.serialization.in
 @@ -89,6 +89,7 @@ header: <WebCore/FontPlatformData.h>

@@ -1,8 +1,8 @@
 diff --git a/Source/WebCore/rendering/RenderBlock.cpp b/Source/WebCore/rendering/RenderBlock.cpp
-index bb743780d..8020a1355 100644
+index ee5533ca96..cdee5d7ffa 100644
 --- a/Source/WebCore/rendering/RenderBlock.cpp
 +++ b/Source/WebCore/rendering/RenderBlock.cpp
-@@ -750,7 +750,12 @@ bool RenderBlock::simplifiedLayout()
+@@ -751,7 +751,12 @@ bool RenderBlock::simplifiedLayout()
      auto checkForRepaint = !needsSimplifiedNormalFlowLayout() ? std::optional { LayoutRepainter::CheckForRepaint::No } : std::nullopt;
      auto repainter = LayoutRepainter { *this, checkForRepaint };
  
@@ -16,7 +16,7 @@ index bb743780d..8020a1355 100644
      bool didOutOfFlowMovement = false;
      if (needsOutOfFlowMovementLayout()) {
          if (!tryLayoutDoingOutOfFlowMovementOnly())
-@@ -788,6 +793,7 @@ bool RenderBlock::simplifiedLayout()
+@@ -789,6 +794,7 @@ bool RenderBlock::simplifiedLayout()
          RelayoutScopeForScrollbarChange relayoutScope { *this, InOverflowRelayout::No };
      }
      clearNeedsLayout();

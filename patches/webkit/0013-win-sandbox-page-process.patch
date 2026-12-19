@@ -1,5 +1,5 @@
 diff --git a/Source/WebKit/Platform/IPC/ArgumentCoders.h b/Source/WebKit/Platform/IPC/ArgumentCoders.h
-index 7a168e862..badd7acc9 100644
+index 275f3e2466..beb8dc9c93 100644
 --- a/Source/WebKit/Platform/IPC/ArgumentCoders.h
 +++ b/Source/WebKit/Platform/IPC/ArgumentCoders.h
 @@ -55,6 +55,9 @@
@@ -13,7 +13,7 @@ index 7a168e862..badd7acc9 100644
  namespace IPC {
  
 diff --git a/Source/WebKit/Platform/IPC/Attachment.h b/Source/WebKit/Platform/IPC/Attachment.h
-index 606d48b9e..3814ece19 100644
+index 606d48b9e5..3814ece193 100644
 --- a/Source/WebKit/Platform/IPC/Attachment.h
 +++ b/Source/WebKit/Platform/IPC/Attachment.h
 @@ -39,6 +39,10 @@
@@ -38,7 +38,7 @@ index 606d48b9e..3814ece19 100644
  using Attachment = Variant<UnixFileDescriptor, RefPtr<AHardwareBuffer>>;
  #elif USE(UNIX_DOMAIN_SOCKETS)
 diff --git a/Source/WebKit/Platform/IPC/Connection.h b/Source/WebKit/Platform/IPC/Connection.h
-index f758fbffe..1a8806cf3 100644
+index 7107a52095..e99165c97b 100644
 --- a/Source/WebKit/Platform/IPC/Connection.h
 +++ b/Source/WebKit/Platform/IPC/Connection.h
 @@ -385,6 +385,10 @@ public:
@@ -52,7 +52,7 @@ index f758fbffe..1a8806cf3 100644
  #elif OS(DARWIN)
          explicit Identifier(Handle&& handle)
              : Identifier(handle.leakSendRight())
-@@ -997,11 +1001,24 @@ private:
+@@ -1002,11 +1006,24 @@ private:
          Function<void()> m_handler;
      };
  
@@ -79,7 +79,7 @@ index f758fbffe..1a8806cf3 100644
  #if ENABLE(IPC_TESTING_API)
 diff --git a/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.cpp b/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.cpp
 new file mode 100644
-index 000000000..7670c550f
+index 0000000000..7670c550f7
 --- /dev/null
 +++ b/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.cpp
 @@ -0,0 +1,49 @@
@@ -134,7 +134,7 @@ index 000000000..7670c550f
 +} // namespace IPC
 diff --git a/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.h b/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.h
 new file mode 100644
-index 000000000..f17259b14
+index 0000000000..f17259b141
 --- /dev/null
 +++ b/Source/WebKit/Platform/IPC/win/ArgumentCodersWin.h
 @@ -0,0 +1,43 @@
@@ -182,7 +182,7 @@ index 000000000..f17259b14
 +
 +} // namespace IPC
 diff --git a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
-index 2a78c091b..b2b803df2 100644
+index 2a78c091b8..b2b803df2b 100644
 --- a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
 +++ b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
 @@ -39,6 +39,59 @@ namespace IPC {
@@ -463,19 +463,19 @@ index 2a78c091b..b2b803df2 100644
  
      auto buffer = encoder->span();
 diff --git a/Source/WebKit/PlatformWin.cmake b/Source/WebKit/PlatformWin.cmake
-index 94cdc64dc..a97f90665 100644
+index 26bbf25b95..10b227a4a0 100644
 --- a/Source/WebKit/PlatformWin.cmake
 +++ b/Source/WebKit/PlatformWin.cmake
-@@ -17,6 +17,7 @@ list(APPEND WebKit_SOURCES
+@@ -19,6 +19,7 @@ list(APPEND WebKit_SOURCES
  
-     NetworkProcess/Classifier/WebResourceLoadStatisticsStore.cpp
+     Platform/Module.cpp
  
 +    Platform/IPC/win/ArgumentCodersWin.cpp
      Platform/IPC/win/ConnectionWin.cpp
      Platform/IPC/win/IPCSemaphoreWin.cpp
  
 diff --git a/Source/WebKit/Shared/win/AuxiliaryProcessMainWin.cpp b/Source/WebKit/Shared/win/AuxiliaryProcessMainWin.cpp
-index b321d93d2..52bec8ccb 100644
+index b321d93d23..52bec8ccbd 100644
 --- a/Source/WebKit/Shared/win/AuxiliaryProcessMainWin.cpp
 +++ b/Source/WebKit/Shared/win/AuxiliaryProcessMainWin.cpp
 @@ -44,7 +44,11 @@ bool AuxiliaryProcessMainCommon::parseCommandLine(int argc, char** argv)
@@ -491,7 +491,7 @@ index b321d93d2..52bec8ccb 100644
              m_parameters.processIdentifier = ObjectIdentifier<WebCore::ProcessIdentifierType>(parseIntegerAllowingTrailingJunk<uint64_t>(StringView::fromLatin1(argv[++i])).value_or(0));
          else if (!strcmp(argv[i], "-configure-jsc-for-testing"))
 diff --git a/Source/WebKit/Shared/win/WTFArgumentCodersWin.serialization.in b/Source/WebKit/Shared/win/WTFArgumentCodersWin.serialization.in
-index 9828b65c8..bfe3992b7 100644
+index 9828b65c89..bfe3992b74 100644
 --- a/Source/WebKit/Shared/win/WTFArgumentCodersWin.serialization.in
 +++ b/Source/WebKit/Shared/win/WTFArgumentCodersWin.serialization.in
 @@ -20,12 +20,5 @@
@@ -510,7 +510,7 @@ index 9828b65c8..bfe3992b7 100644
 +# Win32Handle has a hand-written coder (Platform/IPC/win/ArgumentCodersWin.h): handles travel as
 +# attachments, which the connection moves into the receiving process.
 diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
-index bf254540d..542d393cf 100644
+index bf254540d5..542d393cf0 100644
 --- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
 +++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
 @@ -51,6 +51,33 @@ static LPCWSTR processName(ProcessLauncher::ProcessType processType)

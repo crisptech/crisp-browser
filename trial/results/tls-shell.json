@@ -6,7 +6,7 @@
         "ok":  true,
         "shown":  "",
         "connection":  "Secure (HTTPS)",
-        "seconds":  9,
+        "seconds":  0.8,
         "attempts":  1,
         "title":  "badssl.com"
     },
@@ -17,8 +17,8 @@
         "ok":  true,
         "shown":  "",
         "connection":  "Secure (HTTPS)",
-        "seconds":  4,
-        "attempts":  2,
+        "seconds":  0.8,
+        "attempts":  1,
         "title":  "sha256.badssl.com"
     },
     {
@@ -28,7 +28,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  14.4,
+        "seconds":  0.8,
         "attempts":  1,
         "title":  "Not loaded: certificate refused"
     },
@@ -39,7 +39,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  4.3,
+        "seconds":  0.8,
         "attempts":  1,
         "title":  "Not loaded: certificate refused"
     },
@@ -50,7 +50,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  2.1,
+        "seconds":  0.8,
         "attempts":  1,
         "title":  "Not loaded: certificate refused"
     },
@@ -61,7 +61,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  26,
+        "seconds":  0.8,
         "attempts":  1,
         "title":  "Not loaded: certificate refused"
     },
@@ -72,7 +72,7 @@
         "ok":  false,
         "shown":  "",
         "connection":  "Secure (HTTPS)",
-        "seconds":  4.6,
+        "seconds":  0.8,
         "attempts":  1,
         "title":  "revoked.badssl.com"
     },
@@ -83,7 +83,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  0.8,
+        "seconds":  0.5,
         "attempts":  1,
         "title":  "Not loaded: insecure connection refused"
     },
@@ -94,7 +94,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  0.8,
+        "seconds":  0.5,
         "attempts":  1,
         "title":  "Not loaded: insecure connection refused"
     },
@@ -105,7 +105,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  2.1,
+        "seconds":  0.5,
         "attempts":  1,
         "title":  "Not loaded: insecure connection refused"
     },
@@ -127,7 +127,7 @@
         "ok":  true,
         "shown":  "error page",
         "connection":  "Not loaded",
-        "seconds":  0.5,
+        "seconds":  0.3,
         "attempts":  1,
         "title":  "Not loaded: site not found"
     }

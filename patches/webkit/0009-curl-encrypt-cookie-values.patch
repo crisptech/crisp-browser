@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/platform/network/curl/CookieJarDB.cpp b/Source/WebCore/platform/network/curl/CookieJarDB.cpp
-index b33372272..183f9df06 100644
+index 640d3c35f2..2bdadbf79b 100644
 --- a/Source/WebCore/platform/network/curl/CookieJarDB.cpp
 +++ b/Source/WebCore/platform/network/curl/CookieJarDB.cpp
 @@ -43,6 +43,15 @@
@@ -48,7 +48,7 @@ index b33372272..183f9df06 100644
 +
 +    std::array<uint8_t, valueKeySize> key { };
 +    bool haveKey = false;
-+    if (auto wrapped = FileSystem::readEntireFile(keyPath)) {
++    if (auto wrapped = FileSystem::readEntireFile(keyPath.impl())) {
 +        DATA_BLOB in { static_cast<DWORD>(wrapped->size()), wrapped->mutableSpan().data() };
 +        DATA_BLOB out { };
 +        if (CryptUnprotectData(&in, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) {
@@ -72,7 +72,7 @@ index b33372272..183f9df06 100644
 +            SecureZeroMemory(key.data(), valueKeySize);
 +            return false;
 +        }
-+        bool written = FileSystem::overwriteEntireFile(keyPath, std::span<const uint8_t> { out.pbData, out.cbData }).has_value();
++        bool written = FileSystem::overwriteEntireFile(keyPath.impl(), std::span<const uint8_t> { out.pbData, out.cbData }).has_value();
 +        LocalFree(out.pbData);
 +        if (!written) {
 +            SecureZeroMemory(key.data(), valueKeySize);
@@ -270,7 +270,7 @@ index b33372272..183f9df06 100644
      statement.bindText(4, cookie.path);
      statement.bindInt64(5, cookie.session ? 0 : static_cast<int64_t>(expires));
 diff --git a/Source/WebCore/platform/network/curl/CookieJarDB.h b/Source/WebCore/platform/network/curl/CookieJarDB.h
-index fea7c8ba3..87615e8d1 100644
+index fea7c8ba3d..87615e8d10 100644
 --- a/Source/WebCore/platform/network/curl/CookieJarDB.h
 +++ b/Source/WebCore/platform/network/curl/CookieJarDB.h
 @@ -113,6 +113,16 @@ private:

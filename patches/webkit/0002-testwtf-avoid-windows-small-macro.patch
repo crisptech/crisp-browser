@@ -1,5 +1,5 @@
 diff --git a/Tools/TestWebKitAPI/Tests/WTF/BitVector.cpp b/Tools/TestWebKitAPI/Tests/WTF/BitVector.cpp
-index da07286c7..eea2746fd 100644
+index da07286c75..eea2746fd8 100644
 --- a/Tools/TestWebKitAPI/Tests/WTF/BitVector.cpp
 +++ b/Tools/TestWebKitAPI/Tests/WTF/BitVector.cpp
 @@ -43,20 +43,20 @@ TEST(WTF_BitVector, MergeLargerIntoSmaller)
@@ -49,7 +49,7 @@ index da07286c7..eea2746fd 100644
      EXPECT_TRUE(large.get(5));
      EXPECT_FALSE(large.get(42));
 diff --git a/Tools/TestWebKitAPI/Tests/WebCore/PlanarImageConverterTests.cpp b/Tools/TestWebKitAPI/Tests/WebCore/PlanarImageConverterTests.cpp
-index 89743eabc..2197159a0 100644
+index 89743eabcf..2197159a04 100644
 --- a/Tools/TestWebKitAPI/Tests/WebCore/PlanarImageConverterTests.cpp
 +++ b/Tools/TestWebKitAPI/Tests/WebCore/PlanarImageConverterTests.cpp
 @@ -276,8 +276,8 @@ TEST(PlanarImageConverter, CopyPlaneRejectsUnsupportedConversions)

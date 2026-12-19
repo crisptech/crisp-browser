@@ -1,5 +1,5 @@
 diff --git a/vcpkg.json b/vcpkg.json
-index 9a2fcb842..6b3078b1f 100644
+index 9a2fcb8424..6b3078b1f4 100644
 --- a/vcpkg.json
 +++ b/vcpkg.json
 @@ -18,7 +18,15 @@

@@ -55,14 +55,14 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.12.0: 115 files, 65.6 MB zipped, 178.2 MB unpacked): `crisp.exe`,
+- Contents (0.13.0: 115 files, 65.2 MB zipped, 176.8 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,443 places in 0.12.0), so the zip does not carry the builder's
+  path of the same length (3,620 places in 0.13.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (7 of 7): the zip unpacks to a temporary folder outside
@@ -607,14 +607,17 @@ Requirements: Visual Studio 2026 with "Desktop development with C++" (includes v
 Developer Mode. About 20 GB of disk.
 
 ```powershell
-git clone --depth 1 https://github.com/WebKit/WebKit.git third_party/WebKit
+git init third_party/WebKit
+git -C third_party/WebKit fetch --depth 1 https://github.com/WebKit/WebKit.git 3d47c8ac574a23aaa7649aef2a53993ddea1d5d7
+git -C third_party/WebKit checkout FETCH_HEAD
 powershell -File scripts\build-webkit.ps1        # uses 12 threads at below-normal priority
 powershell -File trial\smoke-minibrowser.ps1 -NoCompositing   # opens a page, screenshots it
 ```
 
 The build script turns vcpkg's usage reporting off and keeps every download and cache inside
-`third_party/`. Tested with WebKit commit 7340174b9 (2026-12-12): about 45 minutes of build time
-on a 16-thread machine, 13 GB build folder, 3.1 GB library cache.
+`third_party/`. The patches fit WebKit commit 3d47c8ac5 (2026-12-18) only, so fetch that commit
+rather than the newest one. About 45 minutes of build time on a 16-thread machine, 13 GB build
+folder, 3.1 GB library cache.
 
 Known issues in the Cairo build: GPU compositing shows a black page, so run with it off
 (`-NoCompositing`). Text, fonts, SVG, CSS and PNG, JPEG and WebP images all draw.

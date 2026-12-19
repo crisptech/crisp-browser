@@ -1,9 +1,9 @@
 diff --git a/Source/WTF/wtf/FileSystem.cpp b/Source/WTF/wtf/FileSystem.cpp
-index 5acf5fe19..3e594dd81 100644
+index 913ceb5f1e..86ebbda4b0 100644
 --- a/Source/WTF/wtf/FileSystem.cpp
 +++ b/Source/WTF/wtf/FileSystem.cpp
-@@ -258,6 +258,33 @@ void removeTrailingSlash(String& path)
-         path = path.left(path.length() - 1);
+@@ -258,6 +258,33 @@ void removeTrailingSlash(RefPtr<StringImpl>& path)
+         path = left(path, length(path) - 1);
  }
  
 +#if OS(WINDOWS)
@@ -33,10 +33,10 @@ index 5acf5fe19..3e594dd81 100644
 +}
 +#endif
 +
- bool filesHaveSameVolume(const String& fileA, const String& fileB)
+ bool filesHaveSameVolume(StringImpl* fileA, StringImpl* fileB)
  {
-     if (fileA.isNull() || fileB.isNull())
-@@ -270,6 +297,15 @@ bool filesHaveSameVolume(const String& fileA, const String& fileB)
+     if (!fileA || !fileB)
+@@ -270,6 +297,15 @@ bool filesHaveSameVolume(StringImpl* fileA, StringImpl* fileB)
  
      if (fileADev && fileBDev)
          result = (fileADev == fileBDev);
@@ -45,15 +45,15 @@ index 5acf5fe19..3e594dd81 100644
 +        // A sandboxed page process (an AppContainer) cannot open the user's files to read their
 +        // volume serial numbers, which refused every subresource of a local page. Compare the
 +        // volumes the paths name instead. This does not see volumes mounted on a folder.
-+        String volumeA = volumeOfPath(fileA);
-+        result = !volumeA.isEmpty() && volumeA == volumeOfPath(fileB);
++        String volumeA = volumeOfPath(String(fileA));
++        result = !volumeA.isEmpty() && volumeA == volumeOfPath(String(fileB));
 +    }
 +#endif
  
      return result;
  }
 diff --git a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
-index b2b803df2..16ece6c75 100644
+index b2b803df2b..16ece6c755 100644
 --- a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
 +++ b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
 @@ -92,8 +92,92 @@ static bool currentProcessIsSandboxed()
@@ -150,7 +150,7 @@ index b2b803df2..16ece6c75 100644
  
      do {
 diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
-index 542d393cf..2a7cecc80 100644
+index 542d393cf0..2a7cecc801 100644
 --- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
 +++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
 @@ -29,8 +29,10 @@

@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/platform/network/curl/CurlContext.cpp b/Source/WebCore/platform/network/curl/CurlContext.cpp
-index 0cd3a54c6..c928d17a8 100644
+index 620638ca58..92f8b45192 100644
 --- a/Source/WebCore/platform/network/curl/CurlContext.cpp
 +++ b/Source/WebCore/platform/network/curl/CurlContext.cpp
 @@ -47,6 +47,7 @@
@@ -82,10 +82,10 @@ index 0cd3a54c6..c928d17a8 100644
      if (auto* path = std::get_if<String>(&sslHandle.getCACertInfo()))
          setCACertPath(makeUTF8CString(*path));
 diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-index db4fff0fc..35e57b586 100644
+index d891fe1a08..cb5d272d7e 100644
 --- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-@@ -156,6 +156,10 @@
+@@ -155,6 +155,10 @@
  #include "SecurityOverridesObserver.h"
  #endif
  
@@ -96,7 +96,7 @@ index db4fff0fc..35e57b586 100644
  namespace WebKit {
  using namespace WebCore;
  
-@@ -572,6 +576,10 @@ void NetworkProcess::createNetworkConnectionToWebProcess(ProcessIdentifier ident
+@@ -575,6 +579,10 @@ void NetworkProcess::createNetworkConnectionToWebProcess(ProcessIdentifier ident
          allowedFirstParties.sites.add(site);
      }
  
@@ -109,7 +109,7 @@ index db4fff0fc..35e57b586 100644
  
 diff --git a/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h b/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
 new file mode 100644
-index 000000000..8ce0cc4a6
+index 0000000000..8ce0cc4a6a
 --- /dev/null
 +++ b/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
 @@ -0,0 +1,39 @@
@@ -153,7 +153,7 @@ index 000000000..8ce0cc4a6
 +
 +} // namespace IPC
 diff --git a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
-index 16ece6c75..15d325b9a 100644
+index 16ece6c755..15d325b9ab 100644
 --- a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
 +++ b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
 @@ -26,12 +26,16 @@
@@ -306,7 +306,7 @@ index 16ece6c75..15d325b9a 100644
          break;
      }
 diff --git a/Source/WebKit/Shared/NetworkProcessConnectionParameters.h b/Source/WebKit/Shared/NetworkProcessConnectionParameters.h
-index 31517a472..54c3d12a6 100644
+index 31517a4725..54c3d12a61 100644
 --- a/Source/WebKit/Shared/NetworkProcessConnectionParameters.h
 +++ b/Source/WebKit/Shared/NetworkProcessConnectionParameters.h
 @@ -36,6 +36,9 @@
@@ -332,7 +332,7 @@ index 31517a472..54c3d12a6 100644
  
  } // namespace WebKit
 diff --git a/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in b/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in
-index 1f07fe42c..17194788e 100644
+index 1f07fe42c5..17194788e1 100644
 --- a/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in
 +++ b/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in
 @@ -35,6 +35,9 @@ struct WebKit::NetworkProcessConnectionParameters {
@@ -346,7 +346,7 @@ index 1f07fe42c..17194788e 100644
  
  header: "ProcessCrossOriginIsolation.h"
 diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
-index 2a7cecc80..495776b1b 100644
+index 2a7cecc801..495776b1b0 100644
 --- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
 +++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
 @@ -230,12 +230,15 @@ void ProcessLauncher::launchProcess()
@@ -428,7 +428,7 @@ index 2a7cecc80..495776b1b 100644
          IPC::Connection::Identifier identifier { serverIdentifier };
          identifier.trustedPeer = trustedPeer;
 diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
-index 96920a26c..0cec87045 100644
+index fc192fcc76..5ab984ffe1 100644
 --- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
 +++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
 @@ -395,7 +395,15 @@ void NetworkProcessProxy::getNetworkProcessConnection(WebProcessProxy& webProces

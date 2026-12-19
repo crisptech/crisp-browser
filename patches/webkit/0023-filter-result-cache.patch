@@ -1,10 +1,10 @@
 diff --git a/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h b/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h
-index f36b5d500..5b4af6c18 100644
+index 59a1f8c878..c0abb24a7f 100644
 --- a/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h
 +++ b/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h
-@@ -47,6 +47,12 @@ public:
- 
+@@ -49,6 +49,12 @@ public:
      virtual bool hasSourceImage() const { return false; }
+     virtual ImageBuffer* sourceImage() const { return nullptr; }
  
 +    // Keeps the filter's output between paints, so a paint whose source did not change can draw it
 +    // again instead of filtering again (setUseCachedResult before endClipAndDrawSourceImage).
@@ -16,7 +16,7 @@ index f36b5d500..5b4af6c18 100644
      virtual void endClipAndDrawSourceImage(GraphicsContext& destinationContext, const ColorSpace&) = 0;
  
 diff --git a/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.cpp b/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.cpp
-index f9b15f4f5..505a11aae 100644
+index f9b15f4f58..505a11aae1 100644
 --- a/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.cpp
 +++ b/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.cpp
 @@ -121,7 +121,30 @@ void ImageBufferContextSwitcher::endDrawSourceImage(GraphicsContext& destination
@@ -52,12 +52,12 @@ index f9b15f4f5..505a11aae 100644
  
  } // namespace WebCore
 diff --git a/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.h b/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.h
-index fe777ccc1..5164ed63c 100644
+index ced48711a3..eb30733d4b 100644
 --- a/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.h
 +++ b/Source/WebCore/platform/graphics/ImageBufferContextSwitcher.h
-@@ -43,6 +43,10 @@ private:
- 
+@@ -44,6 +44,10 @@ private:
      bool hasSourceImage() const override { return m_sourceImage; }
+     ImageBuffer* sourceImage() const override { return m_sourceImage.get(); }
  
 +    void enableResultCache() override { m_cachesResult = true; }
 +    bool hasCachedResult() const override { return m_resultImage; }
@@ -66,7 +66,7 @@ index fe777ccc1..5164ed63c 100644
      void beginClipAndDrawSourceImage(GraphicsContext& destinationContext, const FloatRect& repaintRect, const FloatRect& clipRect, NOESCAPE const Function<void(GraphicsContext&)>& applyAdditionalDestinationClip) override;
      void endClipAndDrawSourceImage(GraphicsContext& destinationContext, const ColorSpace&) override;
  
-@@ -55,6 +59,11 @@ private:
+@@ -56,6 +60,11 @@ private:
      FloatRect m_sourceImageRect;
  
      FilterResults* m_results { nullptr };
@@ -79,7 +79,7 @@ index fe777ccc1..5164ed63c 100644
  
  } // namespace WebCore
 diff --git a/Source/WebCore/rendering/RenderLayerFilters.cpp b/Source/WebCore/rendering/RenderLayerFilters.cpp
-index 76a92dc75..38d2842ff 100644
+index 76a92dc754..38d2842ff3 100644
 --- a/Source/WebCore/rendering/RenderLayerFilters.cpp
 +++ b/Source/WebCore/rendering/RenderLayerFilters.cpp
 @@ -223,8 +223,17 @@ GraphicsContext* RenderLayerFilters::beginFilterEffect(RenderElement& renderer,

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.13.0 - 2026-12-18
+
+- WebKit moved from its 2026-12-12 code to 2026-12-18 (867 upstream changes, a 40.8 MB
+  download). All 25 Crisp patches carried over: 17 applied as they were, 8 had to be merged,
+  and 5 needed small code fixes to build (text shaping moved to a new file, file paths and
+  lists changed type).
+  Nothing got slower, measured back to back against 0.12.0: JavaScript median 66 ms against
+  72 ms, DOM 180 to 194 ms against 190 to 205 ms, Wikipedia 9.2 s CPU per minute against
+  10.3 s. The 30-site list still passes (30 of 30, YouTube plays), and the sandbox checks are
+  unchanged (page and GPU processes 7 of 7 blocked, network process 5 of 7, crisp-guard 95 of
+  100 without an idle test).
+
 ## 0.12.0 - 2026-12-18
 
 - WebKit's GPU process, which draws every page from the commands page processes send it, now
