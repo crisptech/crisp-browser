@@ -1,6 +1,6 @@
 {
   "engine": "brave",
-  "rootPid": 14992,
+  "rootPid": 21956,
   "processes": {
     "guard": 7,
     "powershell": 7
@@ -11,10 +11,10 @@
     "mismatches": []
   },
   "privateWorkingSetMB": {
-    "guardBefore": 151.55,
-    "powershell": 152.06,
-    "guardAfter": 152.06,
-    "powershellVsGuardMeanPct": 0.17
+    "guardBefore": 175.52,
+    "powershell": 177.68,
+    "guardAfter": 177.7,
+    "powershellVsGuardMeanPct": 0.61
   },
   "score": 82,
   "categories": [
@@ -24,11 +24,11 @@
     "Google contact: 15.0/15",
     "Memory: 15.0/15"
   ],
-  "connections": 3,
+  "connections": 4,
   "ms": {
-    "guardProcess": 25,
-    "guardInternal": 11,
-    "sandboxCheckPs1": 776,
-    "measureRamPs1": 883
+    "guardProcess": 17,
+    "guardInternal": 3,
+    "sandboxCheckPs1": 689,
+    "measureRamPs1": 716
   }
 }

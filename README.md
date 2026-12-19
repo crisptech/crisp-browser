@@ -55,14 +55,14 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.13.0: 115 files, 65.2 MB zipped, 176.8 MB unpacked): `crisp.exe`,
+- Contents (0.13.1: 115 files, 65.2 MB zipped, 176.8 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,620 places in 0.13.0), so the zip does not carry the builder's
+  path of the same length (3,620 places in 0.13.1), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (7 of 7): the zip unpacks to a temporary folder outside

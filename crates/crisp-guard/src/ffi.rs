@@ -9,7 +9,8 @@ pub type HANDLE = *mut c_void;
 pub type BOOL = i32;
 
 pub const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
-pub const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+pub const SYSTEM_PROCESS_INFORMATION_CLASS: u32 = 5;
+pub const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004u32 as i32;
 pub const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
 pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 pub const TOKEN_QUERY: u32 = 0x0008;
@@ -41,18 +42,26 @@ pub const DNS_QUERY_NO_WIRE_QUERY: u32 = 0x0000_0010;
 pub const DNS_FREE_FLAT: i32 = 0;
 pub const DNS_FREE_RECORD_LIST: i32 = 1;
 
+/// One process in the list from NtQuerySystemInformation, 64-bit layout, up to the parent PID
+/// (the only part read here). Threads and names follow it in the same buffer.
 #[repr(C)]
-pub struct PROCESSENTRY32W {
-    pub dwSize: u32,
-    pub cntUsage: u32,
-    pub th32ProcessID: u32,
-    pub th32DefaultHeapID: usize,
-    pub th32ModuleID: u32,
-    pub cntThreads: u32,
-    pub th32ParentProcessID: u32,
-    pub pcPriClassBase: i32,
-    pub dwFlags: u32,
-    pub szExeFile: [u16; 260],
+#[derive(Clone, Copy)]
+pub struct SYSTEM_PROCESS_INFORMATION {
+    pub NextEntryOffset: u32,
+    pub NumberOfThreads: u32,
+    pub WorkingSetPrivateSize: i64,
+    pub HardFaultCount: u32,
+    pub NumberOfThreadsHighWatermark: u32,
+    pub CycleTime: u64,
+    pub CreateTime: u64,
+    pub UserTime: u64,
+    pub KernelTime: u64,
+    pub ImageNameLength: u16,
+    pub ImageNameMaximumLength: u16,
+    pub ImageNameBuffer: usize,
+    pub BasePriority: i32,
+    pub UniqueProcessId: usize,
+    pub InheritedFromUniqueProcessId: usize,
 }
 
 #[repr(C)]
@@ -154,9 +163,6 @@ pub struct DNS_RECORDW {
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    pub fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> HANDLE;
-    pub fn Process32FirstW(hSnapshot: HANDLE, lppe: *mut PROCESSENTRY32W) -> BOOL;
-    pub fn Process32NextW(hSnapshot: HANDLE, lppe: *mut PROCESSENTRY32W) -> BOOL;
     pub fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: BOOL, dwProcessId: u32) -> HANDLE;
     pub fn CloseHandle(hObject: HANDLE) -> BOOL;
     pub fn GetLastError() -> u32;
@@ -260,6 +266,11 @@ unsafe extern "system" {
     pub fn IsTokenRestricted(TokenHandle: HANDLE) -> BOOL;
 }
 
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    pub fn NtQuerySystemInformation(SystemInformationClass: u32, SystemInformation: *mut c_void, SystemInformationLength: u32, ReturnLength: *mut u32) -> i32;
+}
+
 #[link(name = "iphlpapi")]
 unsafe extern "system" {
     pub fn GetExtendedTcpTable(pTcpTable: *mut c_void, pdwSize: *mut u32, bOrder: BOOL, ulAf: u32, TableClass: i32, Reserved: u32) -> u32;
@@ -311,12 +322,6 @@ pub unsafe fn from_wide_ptr(p: *const u16) -> String {
         }
         String::from_utf16_lossy(core::slice::from_raw_parts(p, len))
     }
-}
-
-/// Reads a UTF-16 string from a fixed array, stopping at the first null.
-pub fn from_wide_array(a: &[u16]) -> String {
-    let end = a.iter().position(|&c| c == 0).unwrap_or(a.len());
-    String::from_utf16_lossy(&a[..end])
 }
 
 /// Opens a process for querying. Full query rights are tried first because

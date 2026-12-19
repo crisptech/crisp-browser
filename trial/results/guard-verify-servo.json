@@ -1,6 +1,6 @@
 {
   "engine": "servo",
-  "rootPid": 2432,
+  "rootPid": 32012,
   "processes": {
     "guard": 1,
     "powershell": 1
@@ -11,10 +11,10 @@
     "mismatches": []
   },
   "privateWorkingSetMB": {
-    "guardBefore": 190.25,
-    "powershell": 190.29,
-    "guardAfter": 190.28,
-    "powershellVsGuardMeanPct": 0.01
+    "guardBefore": 189.46,
+    "powershell": 189.51,
+    "guardAfter": 189.48,
+    "powershellVsGuardMeanPct": 0.02
   },
   "score": 50,
   "categories": [
@@ -24,11 +24,11 @@
     "Google contact: 15.0/15",
     "Memory: 15.0/15"
   ],
-  "connections": 4,
+  "connections": 5,
   "ms": {
-    "guardProcess": 28,
-    "guardInternal": 10,
-    "sandboxCheckPs1": 740,
-    "measureRamPs1": 1396
+    "guardProcess": 22,
+    "guardInternal": 3,
+    "sandboxCheckPs1": 621,
+    "measureRamPs1": 644
   }
 }

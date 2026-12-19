@@ -202,7 +202,7 @@ pub fn idle_watch(root_pid: u32, seconds: u64, interval: Duration) -> IdleResult
     }
     let names = net::reverse_map_from_cache();
     let dns_after: BTreeSet<String> = net::dns_cache_names().into_iter().collect();
-    let pseudo_tree: Vec<ProcEntry> = names_of_pid.iter().map(|(pid, n)| ProcEntry { pid: *pid, ppid: 0, name: n.clone() }).collect();
+    let pseudo_tree: Vec<ProcEntry> = names_of_pid.iter().map(|(pid, n)| ProcEntry { pid: *pid, ppid: 0, name: n.clone(), started: 0 }).collect();
     let conns: Vec<TcpConn> = seen.into_values().collect();
     IdleResult {
         seconds,

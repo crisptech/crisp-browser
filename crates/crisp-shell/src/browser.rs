@@ -544,7 +544,7 @@ fn check_memory() {
         return;
     };
     // Nothing could sleep (one tab, or every other tab kept awake or already asleep): skip the
-    // process snapshot, which costs about 16 ms.
+    // process snapshot.
     if !seen.iter().any(|t| !t.asleep && !t.keep) {
         return;
     }

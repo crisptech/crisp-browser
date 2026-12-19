@@ -1,7 +1,7 @@
 {
-  "tool": "crisp-guard 0.12.0",
-  "unixTime": 1797620275,
-  "rootPid": 29308,
+  "tool": "crisp-guard 0.13.0",
+  "unixTime": 1797655190,
+  "rootPid": 30544,
   "rootName": "crisp.exe",
   "score": 95,
   "categories": [
@@ -47,16 +47,16 @@
     }
   ],
   "ramCapMB": 1000,
-  "totalPrivateWorkingSetMB": 41.24,
+  "totalPrivateWorkingSetMB": 41.14,
   "processes": [
     {
-      "pid": 29308,
-      "ppid": 29600,
+      "pid": 30544,
+      "ppid": 32352,
       "name": "crisp.exe",
       "ignored": false,
-      "privateWorkingSetMB": 9.74,
-      "workingSetMB": 39.49,
-      "privateCommitMB": 253.77,
+      "privateWorkingSetMB": 9.91,
+      "workingSetMB": 39.76,
+      "privateCommitMB": 257.61,
       "integrity": "Medium",
       "integrityRid": 8192,
       "appContainer": false,
@@ -68,16 +68,16 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 171
+      "cpuMs": 203
     },
     {
-      "pid": 25540,
-      "ppid": 29308,
+      "pid": 5840,
+      "ppid": 30544,
       "name": "WebKitGPUProcess.exe",
       "ignored": false,
-      "privateWorkingSetMB": 5.16,
-      "workingSetMB": 24.42,
-      "privateCommitMB": 263.17,
+      "privateWorkingSetMB": 5.09,
+      "workingSetMB": 24.01,
+      "privateCommitMB": 262.88,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": true,
@@ -92,13 +92,13 @@
       "cpuMs": 15
     },
     {
-      "pid": 3360,
-      "ppid": 29308,
+      "pid": 20664,
+      "ppid": 30544,
       "name": "WebKitWebProcess.exe",
       "ignored": false,
-      "privateWorkingSetMB": 16.82,
-      "workingSetMB": 52.86,
-      "privateCommitMB": 279.37,
+      "privateWorkingSetMB": 16.7,
+      "workingSetMB": 53.12,
+      "privateCommitMB": 276.4,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": true,
@@ -110,16 +110,16 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 78
+      "cpuMs": 125
     },
     {
-      "pid": 30544,
-      "ppid": 29308,
+      "pid": 26676,
+      "ppid": 30544,
       "name": "WebKitNetworkProcess.exe",
       "ignored": false,
-      "privateWorkingSetMB": 6.02,
-      "workingSetMB": 30.36,
-      "privateCommitMB": 262.85,
+      "privateWorkingSetMB": 6,
+      "workingSetMB": 30.33,
+      "privateCommitMB": 262.93,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": false,
@@ -134,34 +134,13 @@
       "cpuMs": 62
     },
     {
-      "pid": 12240,
-      "ppid": 25540,
+      "pid": 25548,
+      "ppid": 5840,
       "name": "conhost.exe",
       "ignored": true,
-      "privateWorkingSetMB": 1.18,
-      "workingSetMB": 10.04,
-      "privateCommitMB": 1.8,
-      "integrity": "Low",
-      "integrityRid": 4096,
-      "appContainer": true,
-      "restricted": false,
-      "sandboxed": true,
-      "mitigations": {
-        "dep": true,
-        "aslr": true,
-        "cfg": true,
-        "noDynamicCode": false
-      },
-      "cpuMs": 0
-    },
-    {
-      "pid": 27748,
-      "ppid": 3360,
-      "name": "conhost.exe",
-      "ignored": true,
-      "privateWorkingSetMB": 1.15,
-      "workingSetMB": 10.04,
-      "privateCommitMB": 1.67,
+      "privateWorkingSetMB": 1.16,
+      "workingSetMB": 10.11,
+      "privateCommitMB": 1.77,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": true,
@@ -176,13 +155,34 @@
       "cpuMs": 31
     },
     {
-      "pid": 26028,
-      "ppid": 30544,
+      "pid": 3396,
+      "ppid": 20664,
       "name": "conhost.exe",
       "ignored": true,
-      "privateWorkingSetMB": 1.18,
-      "workingSetMB": 10.06,
-      "privateCommitMB": 1.79,
+      "privateWorkingSetMB": 1.14,
+      "workingSetMB": 10.09,
+      "privateCommitMB": 1.75,
+      "integrity": "Low",
+      "integrityRid": 4096,
+      "appContainer": true,
+      "restricted": false,
+      "sandboxed": true,
+      "mitigations": {
+        "dep": true,
+        "aslr": true,
+        "cfg": true,
+        "noDynamicCode": false
+      },
+      "cpuMs": 15
+    },
+    {
+      "pid": 1692,
+      "ppid": 26676,
+      "name": "conhost.exe",
+      "ignored": true,
+      "privateWorkingSetMB": 1.15,
+      "workingSetMB": 10.12,
+      "privateCommitMB": 1.77,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": false,
@@ -200,5 +200,5 @@
   "connections": [],
   "udpPorts": [],
   "idle": null,
-  "inspectMs": 5
+  "inspectMs": 3
 }

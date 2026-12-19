@@ -3,41 +3,71 @@
 
 use crate::ffi::*;
 use core::ffi::c_void;
-use core::mem::{size_of, zeroed};
+use core::mem::{size_of, size_of_val};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcEntry {
     pub pid: u32,
     pub ppid: u32,
     pub name: String,
+    /// Creation time (100 ns units since 1601), 0 when unknown.
+    pub started: u64,
 }
 
-/// Snapshot of every process on the machine.
+/// Snapshot of every process on the machine, empty if Windows refuses it. Read in one call that
+/// gives start times too, also for processes this user may not open (about half of them).
 pub fn snapshot() -> Vec<ProcEntry> {
+    // u64 elements keep the buffer aligned for the entries in it.
+    let mut buf: Vec<u64> = vec![0; 128 * 1024];
+    for _ in 0..8 {
+        let bytes = buf.len() * 8;
+        let mut needed = 0u32;
+        // SAFETY: the buffer is writable for the length passed.
+        let status = unsafe { NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION_CLASS, buf.as_mut_ptr().cast(), bytes as u32, &mut needed) };
+        if status >= 0 {
+            return parse_processes(&buf);
+        }
+        if status != STATUS_INFO_LENGTH_MISMATCH {
+            break;
+        }
+        // Processes may start between the calls: leave room.
+        buf = vec![0; (needed as usize).max(bytes) / 8 + 8 * 1024];
+    }
+    Vec::new()
+}
+
+fn parse_processes(buf: &[u64]) -> Vec<ProcEntry> {
+    let base = buf.as_ptr() as usize;
+    let len = size_of_val(buf);
     let mut out = Vec::new();
-    // SAFETY: snapshot handle is checked and closed by `Handle`; the entry struct
-    // is initialised with its size as the API requires.
-    unsafe {
-        let snap = Handle(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
-        if !snap.is_valid() {
-            return out;
+    let mut at = 0usize;
+    while at + size_of::<SYSTEM_PROCESS_INFORMATION>() <= len {
+        // SAFETY: the entry lies inside the buffer (checked above) and holds only integers.
+        let e = unsafe { core::ptr::read_unaligned(buf.as_ptr().cast::<u8>().add(at).cast::<SYSTEM_PROCESS_INFORMATION>()) };
+        let units = e.ImageNameLength as usize / 2;
+        let inside = e.ImageNameBuffer >= base && e.ImageNameBuffer.is_multiple_of(2) && e.ImageNameBuffer - base + units * 2 <= len;
+        let name = if inside {
+            // SAFETY: the name lies inside the buffer and is 2-byte aligned (checked above).
+            String::from_utf16_lossy(unsafe { core::slice::from_raw_parts(e.ImageNameBuffer as *const u16, units) })
+        } else {
+            String::new()
+        };
+        out.push(ProcEntry { pid: e.UniqueProcessId as u32, ppid: e.InheritedFromUniqueProcessId as u32, name, started: e.CreateTime });
+        if e.NextEntryOffset == 0 {
+            break;
         }
-        let mut e: PROCESSENTRY32W = zeroed();
-        e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        if Process32FirstW(snap.0, &mut e) != 0 {
-            loop {
-                out.push(ProcEntry { pid: e.th32ProcessID, ppid: e.th32ParentProcessID, name: from_wide_array(&e.szExeFile) });
-                if Process32NextW(snap.0, &mut e) == 0 {
-                    break;
-                }
-            }
-        }
+        at += e.NextEntryOffset as usize;
     }
     out
 }
 
+/// Whether `parent` started `child`. Windows reuses PIDs, so the parent PID alone can point at a
+/// newer, unrelated process: a real child is never older than its parent.
+fn is_child(child: &ProcEntry, parent: &ProcEntry) -> bool {
+    child.ppid == parent.pid && child.pid != parent.pid && child.started >= parent.started
+}
+
 /// The root and all its descendants, root first, breadth-first.
-/// Windows reuses PIDs, so a child only counts if its parent was seen first.
 pub fn tree(all: &[ProcEntry], root: u32) -> Vec<ProcEntry> {
     let Some(r) = all.iter().find(|p| p.pid == root) else { return Vec::new() };
     let mut children: std::collections::HashMap<u32, Vec<&ProcEntry>> = std::collections::HashMap::with_capacity(all.len());
@@ -50,7 +80,7 @@ pub fn tree(all: &[ProcEntry], root: u32) -> Vec<ProcEntry> {
     while i < out.len() {
         if let Some(kids) = children.get(&out[i].pid) {
             for k in kids {
-                if seen.insert(k.pid) {
+                if is_child(k, &out[i]) && seen.insert(k.pid) {
                     out.push((*k).clone());
                 }
             }
@@ -64,7 +94,7 @@ pub fn tree(all: &[ProcEntry], root: u32) -> Vec<ProcEntry> {
 pub fn roots_by_name(all: &[ProcEntry], exe: &str) -> Vec<u32> {
     let is = |p: &ProcEntry| p.name.eq_ignore_ascii_case(exe);
     all.iter()
-        .filter(|p| is(p) && !all.iter().any(|q| q.pid == p.ppid && is(q)))
+        .filter(|p| is(p) && !all.iter().any(|q| is_child(p, q) && is(q)))
         .map(|p| p.pid)
         .collect()
 }
@@ -230,7 +260,41 @@ mod tests {
     use super::*;
 
     fn p(pid: u32, ppid: u32, name: &str) -> ProcEntry {
-        ProcEntry { pid, ppid, name: name.into() }
+        ProcEntry { pid, ppid, name: name.into(), started: 0 }
+    }
+
+    fn at(started: u64, e: ProcEntry) -> ProcEntry {
+        ProcEntry { started, ..e }
+    }
+
+    #[test]
+    fn tree_skips_orphans_of_a_reused_pid() {
+        // Process 1 got the PID of a dead program whose child 2 (with its own child 3) still runs.
+        let all = vec![at(100, p(1, 0, "crisp.exe")), at(50, p(2, 1, "other.exe")), at(120, p(3, 2, "other2.exe")), at(100, p(4, 1, "page.exe")), at(130, p(5, 4, "conhost.exe"))];
+        let pids: Vec<u32> = tree(&all, 1).iter().map(|e| e.pid).collect();
+        assert_eq!(pids, vec![1, 4, 5]);
+    }
+
+    #[test]
+    fn roots_by_name_ignores_a_reused_parent_pid() {
+        // 10 is older than 11, so 11 cannot have started it.
+        let all = vec![at(50, p(10, 11, "brave.exe")), at(90, p(11, 1, "brave.exe")), at(95, p(12, 11, "brave.exe"))];
+        assert_eq!(roots_by_name(&all, "brave.exe"), vec![10, 11]);
+    }
+
+    #[test]
+    fn snapshot_knows_when_processes_started() {
+        let me = std::process::id();
+        let all = snapshot();
+        let mine = all.iter().find(|e| e.pid == me).expect("own pid missing from snapshot");
+        let (mut c, mut e, mut k, mut u) = (0u64, 0u64, 0u64, 0u64);
+        let h = open_process(me).expect("open own process");
+        // SAFETY: FILETIMEs are 64-bit values; out-pointers are valid.
+        assert_ne!(unsafe { GetProcessTimes(h.0, &mut c, &mut e, &mut k, &mut u) }, 0);
+        assert_eq!(mine.started, c);
+        assert!(mine.name.to_ascii_lowercase().starts_with("crisp_guard"), "name: {}", mine.name);
+        // Also for processes a normal user cannot open (PIDs 0 and 4 are Windows itself).
+        assert!(all.iter().filter(|e| e.pid > 4).all(|e| e.started > 0));
     }
 
     #[test]

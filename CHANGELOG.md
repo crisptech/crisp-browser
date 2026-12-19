@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.13.1 - 2026-12-18
+
+- The privacy dashboard and crisp-guard no longer count other programs' processes as the
+  browser's. Windows reuses process IDs, so a browser given an ID that another program used
+  before also got that program's leftover processes: a wrong score, a wrong memory figure, and
+  background tabs that could sleep too early. A process now only counts if it is not older than
+  its parent. On a real case on the test PC, crisp-guard reported 270 processes before and 1
+  now, which is correct. Reading the process list also takes about half the time (3.1 ms
+  against 5.8 ms).
+
 ## 0.13.0 - 2026-12-18
 
 - WebKit moved from its 2026-12-12 code to 2026-12-18 (867 upstream changes, a 40.8 MB

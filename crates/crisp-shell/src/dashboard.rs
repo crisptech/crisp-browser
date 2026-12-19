@@ -626,7 +626,7 @@ mod tests {
 
     fn proc(pid: u32, name: &str, mb: u64, t: TokenFacts, ignored: bool) -> ProcReport {
         ProcReport {
-            entry: ProcEntry { pid, ppid: 1, name: name.into() },
+            entry: ProcEntry { pid, ppid: 1, name: name.into(), started: 0 },
             memory: Some(Memory { private_working_set: mb << 20, working_set: mb << 20, private_commit: mb << 20 }),
             token: Some(t),
             mitigations: Some(Mitigations { dep: true, aslr: true, cfg: true, no_dynamic_code: false }),

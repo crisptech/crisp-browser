@@ -1,6 +1,6 @@
 {
   "engine": "webkit",
-  "rootPid": 38276,
+  "rootPid": 23524,
   "processes": {
     "guard": 7,
     "powershell": 7
@@ -11,10 +11,10 @@
     "mismatches": []
   },
   "privateWorkingSetMB": {
-    "guardBefore": 136.52,
-    "powershell": 136.43,
-    "guardAfter": 136.25,
-    "powershellVsGuardMeanPct": 0.03
+    "guardBefore": 137.61,
+    "powershell": 134.49,
+    "guardAfter": 139.21,
+    "powershellVsGuardMeanPct": -2.83
   },
   "score": 50,
   "categories": [
@@ -26,9 +26,9 @@
   ],
   "connections": 5,
   "ms": {
-    "guardProcess": 29,
-    "guardInternal": 12,
-    "sandboxCheckPs1": 788,
-    "measureRamPs1": 892
+    "guardProcess": 36,
+    "guardInternal": 3,
+    "sandboxCheckPs1": 752,
+    "measureRamPs1": 8165
   }
 }
