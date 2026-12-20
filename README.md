@@ -14,7 +14,7 @@ details, or anything you would not want another program on your PC to read. Use 
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
-revoked certificates on 2026-12-20 (patch 0027):
+revoked certificates and downloads on 2026-12-20 (patches 0027 and 0028):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -26,6 +26,7 @@ revoked certificates on 2026-12-20 (patch 0027):
 | Broken HTTPS refused | 8 of 8 refused (expired, wrong host, self-signed, untrusted root, revoked, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
 | Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 9 of 9 refused pages explained (the 8 above plus an unknown site), against 0 in 0.1.0. | Warning page |
 | Revoked certificates | **Checked on this PC, with gaps.** Crisp carries a list of 7,920,324 revoked certificates and looks every site up in it, so nobody is told which sites you visit. revoked.badssl.com is refused, with no way past it (it loaded up to 0.14.0). Of 153 test sites that certificate companies keep with a revoked certificate, the list catches 126; it flags none of their 157 test sites with a good one. **Gaps:** certificates issued by Google (YouTube, Discord and Notion use them) are not covered, because Crisp never contacts Google, and the list is only as new as your last update: 9% of its entries were less than a week old. See "Revoked certificates" below. | Partly checked |
+| Downloaded files | Never opened by Crisp. Each is marked as coming from the internet before its first byte arrives, so Windows can warn before running it (not on FAT or exFAT disks, which cannot hold the mark). Incomplete files are deleted. The network process can only write to the one file the browser process created for it (`trial\downloads-shell.ps1`, 28 of 28). **Gap:** files are not checked against a list of known malware, beyond what your antivirus does. | Marked, and checked with Safe Browsing |
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". It does not yet flag HTTPS pages that pull in plain HTTP parts. | Yes |
 | Phishing and malware warnings | **None** (Safe Browsing is a Google service; no replacement yet). | Yes |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
@@ -55,7 +56,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.15.0: 116 files, 89.6 MB zipped, 201.2 MB unpacked): `crisp.exe`,
+- Contents (0.16.0: 116 files, 89.6 MB zipped, 201.3 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the list of revoked
@@ -63,7 +64,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,620 places in 0.15.0), so the zip does not carry the builder's
+  path of the same length (3,620 places in 0.16.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (8 of 8): the zip unpacks to a temporary folder outside
@@ -181,7 +182,7 @@ one marked as replaced does not.
 | Path | What it is |
 |---|---|
 | `crates/crisp-guard` | The privacy and safety monitor behind the dashboard. Built. |
-| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) updates on request (`src/update.rs`) and the list of revoked certificates (`src/revoked.rs`). v0 works; see below. |
+| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) updates on request (`src/update.rs`), downloads (`src/downloads.rs`), the right-click menu (`src/menu.rs`) and the list of revoked certificates (`src/revoked.rs`). v0 works; see below. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. Network blocking works in crisp-shell; element hiding and scriptlets are not wired in yet. |
 | `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`). |
@@ -350,7 +351,24 @@ closes the window.
 
 Keys: Ctrl+T new tab, Ctrl+W or Ctrl+F4 close tab, Ctrl+Tab and Ctrl+Shift+Tab switch tabs,
 Ctrl+L, Alt+D or F6 address bar, Enter go, Esc undo typing, F5 or Ctrl+R reload,
-Alt+Left and Alt+Right back and forward, Ctrl+Shift+D privacy dashboard.
+Alt+Left and Alt+Right back and forward, Ctrl+F find, F3 and Shift+F3 (or Ctrl+G and
+Ctrl+Shift+G) next and previous match, Ctrl and plus, minus or the mouse wheel zoom, Ctrl+0
+actual size, Ctrl+J downloads, Ctrl+Shift+D privacy dashboard. The Menu button lists most of them.
+
+Downloads: a link to a file, or "Save link as..." and "Save picture as..." in the right-click
+menu, asks where to save and starts in the folder used last (Windows' Downloads folder at
+first). Nothing is opened afterwards. The Downloads window (Ctrl+J) shows progress, stops a
+download, and shows a finished one in its folder. "Save without asking" there sends files you
+click straight to the last folder, adding a number when the name is taken. Even then Crisp asks
+about a file a page starts by itself, and about a second file within 2 seconds of the first.
+While a file is incomplete it is called `<name>.crisp-part`; it is deleted when the download fails,
+is stopped, or the browser closes (it asks first). Downloads cannot be resumed, and the list is
+forgotten when Crisp closes. The choice and the folder are kept in `settings.txt` in the profile.
+
+Find in page marks every match and counts up to 1,000. Upper and lower case are treated alike.
+
+The right-click menu only has entries Crisp knows. Nothing in it contacts a search engine, and
+a web page's links to files on your PC can be copied but not opened.
 
 Video and sound: files Windows' Media Foundation can read (MP4 with H.264 and AAC, WebM with
 VP9 or VP8 and Opus, for example) play inside the page sandbox, decoded on the graphics card
@@ -361,8 +379,8 @@ other sites that stream through Media Source Extensions play H.264 video with AA
 AV1 and Opus through Media Source (YouTube offers H.264 instead), playback speeds other than
 1x with sound (they play silently), and full screen.
 
-Not yet: page text prompts (answered as Cancel), downloads, file pickers, right-click menu, find in page, zoom,
-element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
+Not yet: page text prompts (answered as Cancel), file pickers (uploads), printing, saving a whole
+page, element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
 started from the dashboard (run `crisp-guard idle` for now).
 
 Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\ram-shell.ps1`,
@@ -484,6 +502,12 @@ Security checks (the results feed the "Security status" table above):
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
   page from a web server that tries to load a local file.
+- `trial\downloads-shell.ps1`: downloads from a local server (28 checks, about 75 seconds): hostile
+  names, a connection cut off, a refused certificate, downloads a page starts by itself, the Save As
+  dialog, stopping, closing the tab or the browser, and the network process dying. Files only go to a
+  temporary folder.
+- `trial\page-shell.ps1`: zoom, find in page and what the right-click menu offers (20 checks, about
+  30 seconds). `-Exe` runs either script on another build.
 - `trial\revoked-shell.ps1`: revoked certificates, on revoked.badssl.com and with lists made for the
   test (about 90 seconds); see "Revoked certificates" above.
 - `trial\tls-shell.ps1`: broken HTTPS on badssl.com, one launch per case (about 3 minutes);
@@ -676,6 +700,12 @@ read with bounds checks because a damaged file must not become a way in: 200,000
 made it read outside the file). The error is reported apart from other certificate errors, so WebKit
 does not ask whether to continue.
 
+0028 makes downloads work with the sandboxed network process, which cannot create files. Once the
+browser has chosen and created the file, the network process asks for it without naming a path
+(`DownloadProxy::OpenDestinationFile`). The browser process opens the file it chose itself, once,
+and sends a handle that can only write to it. The patch also reports how much of a download has arrived
+and its full size, which WebKit's curl code left at 0.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 20 GB of disk.
@@ -731,7 +761,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    site list at least as well as the trial's WebKit, 0 self-initiated connections, 0 Google
    contact.
 3. **Daily use:** RAM cap with tab sleeping (done: 685 MB with 20 tabs), ad blocking that beats
-   Brave on measured counts, local-only bookmarks, history, downloads and settings,
+   Brave on measured counts, local-only bookmarks, history, downloads (done) and settings,
    themes (the classic Win95-style look, a dark mode and others), and the basics for safe
    sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard

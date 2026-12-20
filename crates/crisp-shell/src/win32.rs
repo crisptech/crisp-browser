@@ -33,6 +33,38 @@ pub struct POINT {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GUID(pub u32, pub u16, pub u16, pub [u8; 8]);
+
+/// For GetSaveFileNameW (Windows 2000 and later layout).
+#[repr(C)]
+pub struct OPENFILENAMEW {
+    pub lStructSize: u32,
+    pub hwndOwner: HWND,
+    pub hInstance: HINSTANCE,
+    pub lpstrFilter: *const u16,
+    pub lpstrCustomFilter: *mut u16,
+    pub nMaxCustFilter: u32,
+    pub nFilterIndex: u32,
+    pub lpstrFile: *mut u16,
+    pub nMaxFile: u32,
+    pub lpstrFileTitle: *mut u16,
+    pub nMaxFileTitle: u32,
+    pub lpstrInitialDir: *const u16,
+    pub lpstrTitle: *const u16,
+    pub Flags: u32,
+    pub nFileOffset: u16,
+    pub nFileExtension: u16,
+    pub lpstrDefExt: *const u16,
+    pub lCustData: isize,
+    pub lpfnHook: *const c_void,
+    pub lpTemplateName: *const u16,
+    pub pvReserved: *mut c_void,
+    pub dwReserved: u32,
+    pub FlagsEx: u32,
+}
+
+#[repr(C)]
 pub struct MSG {
     pub hwnd: HWND,
     pub message: u32,
@@ -148,6 +180,7 @@ pub const ES_AUTOHSCROLL: u32 = 0x0080;
 pub const ES_NUMBER: u32 = 0x2000;
 pub const SS_LEFT: u32 = 0;
 pub const BS_PUSHBUTTON: u32 = 0;
+pub const BS_AUTOCHECKBOX: u32 = 3;
 pub const SBARS_SIZEGRIP: u32 = 0x0100;
 pub const TCS_FOCUSNEVER: u32 = 0x8000;
 pub const CW_USEDEFAULT: i32 = i32::MIN;
@@ -161,12 +194,17 @@ pub const WM_DESTROY: u32 = 0x0002;
 pub const WM_SIZE: u32 = 0x0005;
 pub const WM_SETFOCUS: u32 = 0x0007;
 pub const WM_CLOSE: u32 = 0x0010;
+pub const WM_ENDSESSION: u32 = 0x0016;
 pub const WM_SETFONT: u32 = 0x0030;
 pub const WM_NOTIFY: u32 = 0x004E;
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_SYSKEYDOWN: u32 = 0x0104;
 pub const WM_COMMAND: u32 = 0x0111;
 pub const WM_TIMER: u32 = 0x0113;
+pub const WM_MOUSEWHEEL: u32 = 0x020A;
+pub const EN_CHANGE: u16 = 0x0300;
+pub const BM_GETCHECK: u32 = 0x00F0;
+pub const BM_SETCHECK: u32 = 0x00F1;
 pub const WM_MBUTTONUP: u32 = 0x0208;
 pub const WM_DPICHANGED: u32 = 0x02E0;
 pub const WM_APP: u32 = 0x8000;
@@ -176,6 +214,9 @@ pub const IDCANCEL: i32 = 2;
 
 pub const LVM_FIRST: u32 = 0x1000;
 pub const LVM_DELETEITEM: u32 = LVM_FIRST + 8;
+pub const LVM_GETNEXTITEM: u32 = LVM_FIRST + 12;
+pub const LVNI_SELECTED: isize = 0x2;
+pub const LVN_ITEMCHANGED: i32 = -101;
 pub const LVM_SETEXTENDEDLISTVIEWSTYLE: u32 = LVM_FIRST + 54;
 pub const LVM_INSERTITEMW: u32 = LVM_FIRST + 77;
 pub const LVM_INSERTCOLUMNW: u32 = LVM_FIRST + 97;
@@ -220,6 +261,7 @@ pub const VK_RETURN: u16 = 0x0D;
 pub const VK_ESCAPE: u16 = 0x1B;
 pub const VK_LEFT: u16 = 0x25;
 pub const VK_RIGHT: u16 = 0x27;
+pub const VK_F3: u16 = 0x72;
 pub const VK_F4: u16 = 0x73;
 pub const VK_F5: u16 = 0x74;
 pub const VK_F6: u16 = 0x75;
@@ -233,6 +275,9 @@ pub const MB_ICONINFORMATION: u32 = 0x40;
 pub const MB_ICONQUESTION: u32 = 0x20;
 pub const MB_ICONERROR: u32 = 0x10;
 pub const IDOK: i32 = 1;
+
+pub const MF_STRING: u32 = 0;
+pub const MF_SEPARATOR: u32 = 0x800;
 
 /// Per-monitor DPI awareness v2.
 pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
@@ -285,6 +330,10 @@ unsafe extern "system" {
     pub fn IsDialogMessageW(h: HWND, msg: *const MSG) -> i32;
     pub fn SetForegroundWindow(h: HWND) -> i32;
     pub fn InvalidateRect(h: HWND, r: *const RECT, erase: i32) -> i32;
+    pub fn CreatePopupMenu() -> HMENU;
+    pub fn AppendMenuW(m: HMENU, flags: u32, id: usize, text: *const u16) -> i32;
+    pub fn TrackPopupMenu(m: HMENU, flags: u32, x: i32, y: i32, reserved: i32, h: HWND, r: *const RECT) -> i32;
+    pub fn DestroyMenu(m: HMENU) -> i32;
 }
 
 pub const SWP_NOZORDER: u32 = 0x0004;
@@ -318,11 +367,26 @@ unsafe extern "system" {
     pub fn LoadLibraryW(name: *const u16) -> HMODULE;
     pub fn GetProcAddress(module: HMODULE, name: *const u8) -> *const c_void;
     pub fn SetDllDirectoryW(dir: *const u16) -> i32;
+    pub fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> HMODULE;
 }
 
 #[link(name = "comctl32")]
 unsafe extern "system" {
     pub fn InitCommonControlsEx(icc: *const INITCOMMONCONTROLSEX) -> i32;
+}
+
+/// A function from one of Windows' own DLLs, loaded on first use (so it costs nothing at
+/// startup) and only from System32. `symbol` ends with a NUL.
+pub fn system_function(dll: &str, symbol: &'static str) -> Option<*const c_void> {
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+    assert!(symbol.ends_with('\0'));
+    let name = wide(dll);
+    // SAFETY: both names are NUL-terminated; the DLL stays loaded.
+    unsafe {
+        let module = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        let p = if module.is_null() { std::ptr::null() } else { GetProcAddress(module, symbol.as_ptr()) };
+        (!p.is_null()).then_some(p)
+    }
 }
 
 /// NUL-terminated UTF-16 for Win32 calls.

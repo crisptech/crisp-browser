@@ -408,7 +408,7 @@ pub fn show(r: &Report, x: &Extra) {
     });
 }
 
-fn update_list(lv: HWND, shown: &mut Vec<Vec<String>>, rows: Vec<Vec<String>>) {
+pub fn update_list(lv: HWND, shown: &mut Vec<Vec<String>>, rows: Vec<Vec<String>>) {
     let set = |msg: u32, row: usize, col: usize, text: &str| {
         let w = wide(text);
         let item = LVITEMW {

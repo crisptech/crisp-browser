@@ -9,6 +9,10 @@
 use crate::address;
 use crate::blocking::{self, Built};
 use crate::dashboard;
+use crate::downloads;
+use crate::filename::{self, Answer};
+use crate::keys::{self, Action};
+use crate::menu;
 use crate::security::{self, Connection};
 use crate::settings;
 use crate::sleep;
@@ -40,6 +44,11 @@ const WM_RULES_READY: u32 = WM_APP + 4;
 const RULES_LOOKUP: usize = 1;
 const RULES_COMPILE: usize = 2;
 const TIMER_SLEEP: usize = 1;
+const TIMER_DOWNLOADS: usize = 2;
+/// wParam: the tab whose right-click menu was used; lParam: one of menu::tag's own entries.
+const WM_MENU_ITEM: u32 = WM_APP + 11;
+/// More matches than this are shown as "more than".
+const MAX_MATCHES: u32 = 1000;
 
 const ID_BACK: u16 = 101;
 const ID_FORWARD: u16 = 102;
@@ -48,9 +57,22 @@ const ID_GO: u16 = 104;
 const ID_NEW_TAB: u16 = 105;
 const ID_CLOSE_TAB: u16 = 106;
 const ID_PRIVACY: u16 = 107;
+const ID_MENU: u16 = 108;
 const ID_ADDRESS: u16 = 110;
 const ID_TABS: u16 = 111;
 const ID_STATUS: u16 = 112;
+// The Menu button's entries and the find bar.
+const ID_FIND: u16 = 120;
+const ID_FIND_NEXT: u16 = 121;
+const ID_FIND_PREVIOUS: u16 = 122;
+const ID_FIND_CLOSE: u16 = 123;
+const ID_ZOOM_IN: u16 = 124;
+const ID_ZOOM_OUT: u16 = 125;
+const ID_ZOOM_RESET: u16 = 126;
+const ID_DOWNLOADS: u16 = 127;
+const ID_FIND_BOX: u16 = 128;
+const ID_FIND_LABEL: u16 = 129;
+const ID_FIND_COUNT: u16 = 130;
 
 pub struct Options {
     pub url: Option<String>,
@@ -90,6 +112,16 @@ struct Tab {
     /// The tab whose page opened this one (window.open). Neither sleeps while both are open, so
     /// the pages can still talk to each other (sign-in pop-ups do).
     opener: Option<usize>,
+    /// Page zoom in percent.
+    zoom: u32,
+    /// The user's click opened the tab (a link or the right-click menu), so a download it turns
+    /// into before showing anything was asked for.
+    from_click: bool,
+    /// Something was shown in the tab. One that a link opened and that turned into a download
+    /// before that is closed again.
+    committed: bool,
+    /// The user cancelled a download this page started by itself; it gets no more.
+    no_downloads: bool,
 }
 
 struct Controls {
@@ -101,8 +133,27 @@ struct Controls {
     new_tab: HWND,
     close_tab: HWND,
     privacy: HWND,
+    menu: HWND,
     tabs: HWND,
+    find: FindBar,
     status: HWND,
+}
+
+/// The bar above the status bar, hidden until Ctrl+F.
+#[derive(Clone, Copy)]
+struct FindBar {
+    label: HWND,
+    text: HWND,
+    next: HWND,
+    previous: HWND,
+    count: HWND,
+    close: HWND,
+}
+
+impl FindBar {
+    fn all(&self) -> [HWND; 6] {
+        [self.label, self.text, self.next, self.previous, self.count, self.close]
+    }
 }
 
 struct App {
@@ -119,6 +170,11 @@ struct App {
     ram_cap: u64,
     /// The profile folder, where the dashboard saves settings.
     profile: PathBuf,
+    finding: bool,
+    /// The right-click menu that is open: its tab and the link and picture under the mouse.
+    menu: (usize, String, String),
+    /// Ctrl+wheel movement not yet turned into a zoom step.
+    wheel: i32,
 }
 
 /// Ad blocking state. Until the rule list is attached, tabs wait to load so no page is
@@ -139,11 +195,11 @@ struct Block {
     note: String,
 }
 
-fn wk() -> &'static Api {
+pub fn wk() -> &'static Api {
     WK.get().expect("WebKit loaded before the window opens")
 }
 
-fn main_hwnd() -> HWND {
+pub fn main_hwnd() -> HWND {
     MAIN.load(Ordering::Relaxed)
 }
 
@@ -220,6 +276,9 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 block: Block::default(),
                 ram_cap: ram_cap_mb.saturating_mul(1 << 20),
                 profile: opts.profile.clone(),
+                finding: false,
+                menu: Default::default(),
+                wheel: 0,
             })
         });
         // Show the window first so it appears while WebKit starts up.
@@ -261,11 +320,9 @@ pub fn run(api: Api, opts: Options) -> i32 {
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            // The dashboard gets dialog keys (Tab, Enter applies, Escape closes) and none of the
-            // browser's shortcuts.
-            if let Some(d) = dashboard::hwnd()
-                && IsDialogMessageW(d, &msg) != 0
-            {
+            // The dashboard and the Downloads window get dialog keys (Tab, Enter, Escape closes)
+            // and none of the browser's shortcuts.
+            if [dashboard::hwnd(), downloads::hwnd()].into_iter().flatten().any(|d| IsDialogMessageW(d, &msg) != 0) {
                 continue;
             }
             if handle_key(&msg) {
@@ -309,7 +366,16 @@ unsafe fn create_controls(hwnd: HWND, instance: HINSTANCE) -> Controls {
         new_tab: child("BUTTON", "New Tab", button, 0, ID_NEW_TAB),
         close_tab: child("BUTTON", "Close Tab", button, 0, ID_CLOSE_TAB),
         privacy: child("BUTTON", "Privacy", button, 0, ID_PRIVACY),
+        menu: child("BUTTON", "Menu", button, 0, ID_MENU),
         tabs: child("SysTabControl32", "", WS_CLIPSIBLINGS | TCS_FOCUSNEVER, 0, ID_TABS),
+        find: FindBar {
+            label: child("STATIC", "Find:", SS_LEFT, 0, ID_FIND_LABEL),
+            text: child("EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, ID_FIND_BOX),
+            next: child("BUTTON", "Next", button, 0, ID_FIND_NEXT),
+            previous: child("BUTTON", "Previous", button, 0, ID_FIND_PREVIOUS),
+            count: child("STATIC", "", SS_LEFT, 0, ID_FIND_COUNT),
+            close: child("BUTTON", "Close", button, 0, ID_FIND_CLOSE),
+        },
         status: child("msctls_statusbar32", "", SBARS_SIZEGRIP, 0, ID_STATUS),
     }
 }
@@ -319,7 +385,8 @@ fn make_font(scale: f64) -> HFONT {
 }
 
 fn set_font(c: &Controls, font: HFONT) {
-    for h in [c.back, c.forward, c.reload, c.address, c.go, c.new_tab, c.close_tab, c.privacy, c.tabs, c.status] {
+    let bar = [c.back, c.forward, c.reload, c.address, c.go, c.new_tab, c.close_tab, c.privacy, c.menu, c.tabs, c.status];
+    for h in bar.into_iter().chain(c.find.all()) {
         // SAFETY: h is a live child window; WM_SETFONT takes the font handle.
         unsafe { SendMessageW(h, WM_SETFONT, font as usize, 1) };
     }
@@ -396,6 +463,10 @@ fn open_tab(config: Option<Ref>, opener: Option<usize>, url: Option<&str>, activ
             session: std::ptr::null(),
             left_at: Instant::now(),
             opener,
+            zoom: 100,
+            from_click: false,
+            committed: false,
+            no_downloads: false,
         };
         // Opened in the background; select_tab below hides the old view and shows this one.
         let at = a.tabs.open(tab, false);
@@ -504,11 +575,15 @@ fn wake_tab(i: usize) {
         return;
     };
     let Some((view, page, hwnd)) = create_view(None, id) else { return };
-    with_app(|a| {
-        if let Some(t) = a.tabs.get_mut(i) {
-            (t.view, t.page, t.hwnd) = (view, page, hwnd);
-        }
+    let zoom = with_app(|a| {
+        let t = a.tabs.get_mut(i)?;
+        (t.view, t.page, t.hwnd) = (view, page, hwnd);
+        Some(t.zoom)
     });
+    if let Some(z) = zoom.flatten().filter(|&z| z != 100) {
+        // SAFETY: page is live.
+        unsafe { (wk.WKPageSetPageZoomFactor)(page, z as f64 / 100.0) };
+    }
     if session.is_null() {
         if !url.is_empty() {
             load(page, &url);
@@ -728,15 +803,313 @@ unsafe fn install_clients(page: Ref, id: usize) {
     ui.slots[webkit::ui::RUN_JAVASCRIPT_CONFIRM] = on_confirm as *const c_void;
     ui.slots[webkit::ui::RUN_JAVASCRIPT_PROMPT] = on_prompt as *const c_void;
 
-    let mut nav = webkit::NavigationClientV0 { version: 0, client_info: id as *const c_void, slots: [std::ptr::null(); 21] };
+    let mut nav = webkit::NavigationClientV3 { version: 3, client_info: id as *const c_void, slots: [std::ptr::null(); 27] };
+    nav.slots[webkit::nav::DECIDE_POLICY_FOR_ACTION] = on_decide_action as *const c_void;
+    nav.slots[webkit::nav::DECIDE_POLICY_FOR_RESPONSE] = on_decide_response as *const c_void;
+    nav.slots[webkit::nav::ACTION_BECAME_DOWNLOAD] = on_download as *const c_void;
+    nav.slots[webkit::nav::RESPONSE_BECAME_DOWNLOAD] = on_download as *const c_void;
+    nav.slots[webkit::nav::CONTEXT_MENU_CREATED_DOWNLOAD] = on_menu_download as *const c_void;
     nav.slots[webkit::nav::DID_FAIL_PROVISIONAL_NAVIGATION] = on_load_failed as *const c_void;
     nav.slots[webkit::nav::DID_COMMIT_NAVIGATION] = on_commit as *const c_void;
+    let find = webkit::FindClientV0 {
+        version: 0,
+        client_info: id as *const c_void,
+        slots: [on_found as *const c_void, on_not_found as *const c_void, std::ptr::null()],
+    };
+    let context_menu = webkit::ContextMenuClientV2 {
+        version: 2,
+        client_info: id as *const c_void,
+        slots: [std::ptr::null(), on_menu_item as *const c_void, std::ptr::null(), on_menu as *const c_void],
+    };
     // SAFETY: the structs match WebKit's layouts (tested in webkit.rs) and are copied.
     unsafe {
         (wk.WKPageSetPageStateClient)(page, &state as *const _ as *const c_void);
         (wk.WKPageSetPageUIClient)(page, &ui as *const _ as *const c_void);
         (wk.WKPageSetPageNavigationClient)(page, &nav as *const _ as *const c_void);
+        (wk.WKPageSetPageFindClient)(page, &find as *const _ as *const c_void);
+        (wk.WKPageSetPageContextMenuClient)(page, &context_menu as *const _ as *const c_void);
     }
+}
+
+/// Links with a download attribute are saved; everything else goes on to its response.
+unsafe extern "C" fn on_decide_action(_page: Ref, action: Ref, listener: Ref, _user_data: Ref, _info: *const c_void) {
+    let wk = wk();
+    // SAFETY: action and listener are live for this callback.
+    unsafe { if (wk.WKNavigationActionShouldPerformDownload)(action) { (wk.WKFramePolicyListenerDownload)(listener) } else { (wk.WKFramePolicyListenerUse)(listener) } }
+}
+
+/// What the site marks as an attachment, or WebKit cannot show, is saved instead of shown.
+unsafe extern "C" fn on_decide_response(_page: Ref, response: Ref, listener: Ref, _user_data: Ref, _info: *const c_void) {
+    let wk = wk();
+    // SAFETY: response and listener are live for this callback; the copied response is released.
+    unsafe {
+        let r = (wk.WKNavigationResponseCopyResponse)(response);
+        let answer = filename::answer(
+            (wk.WKURLResponseHTTPStatusCode)(r),
+            (wk.WKURLResponseIsAttachment)(r),
+            &wk.take_string((wk.WKURLResponseCopyMIMEType)(r)),
+            (wk.WKNavigationResponseCanShowMIMEType)(response),
+            &wk.take_url((wk.WKURLResponseCopyURL)(r)),
+        );
+        wk.release(r);
+        match answer {
+            Answer::Show => (wk.WKFramePolicyListenerUse)(listener),
+            Answer::Save => (wk.WKFramePolicyListenerDownload)(listener),
+            Answer::Nothing => (wk.WKFramePolicyListenerIgnore)(listener),
+        }
+    }
+}
+
+/// A navigation in this tab turned into a download.
+unsafe extern "C" fn on_download(_page: Ref, _from: Ref, download: Ref, info: *const c_void) {
+    let id = info as usize;
+    let (opened_for_it, left_empty) = with_tab(id, |t| (!t.committed && t.from_click, !t.committed && (t.from_click || t.opener.is_some()))).unwrap_or_default();
+    // SAFETY: download is live for this callback.
+    downloads::adopt(download, id, opened_for_it || unsafe { (wk().WKDownloadGetWasUserInitiated)(download) });
+    if left_empty {
+        // SAFETY: posting to our own window; the tab id travels in wParam.
+        unsafe { PostMessageW(main_hwnd(), WM_TAB_CLOSE, id, 0) };
+    }
+}
+
+/// "Save link as..." or "Save picture as..." from the right-click menu.
+unsafe extern "C" fn on_menu_download(_page: Ref, download: Ref, info: *const c_void) {
+    downloads::adopt(download, info as usize, true);
+}
+
+fn with_tab<R>(id: usize, f: impl FnOnce(&mut Tab) -> R) -> Option<R> {
+    with_app(|a| a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get_mut(i)).map(f)).flatten()
+}
+
+pub fn profile() -> PathBuf {
+    with_app(|a| a.profile.clone()).unwrap_or_default()
+}
+
+pub fn downloads_declined(tab: usize) -> bool {
+    with_tab(tab, |t| t.no_downloads).unwrap_or(false)
+}
+
+/// After a Cancel: the page may not start another download until something else loads.
+pub fn decline_downloads(tab: usize) {
+    with_tab(tab, |t| t.no_downloads = true);
+}
+
+/// The right-click menu for what was clicked, built from the entries Crisp knows (menu.rs).
+unsafe extern "C" fn on_menu(page: Ref, proposed: Ref, out: *mut Ref, hit: Ref, _user_data: Ref, info: *const c_void) {
+    let wk = wk();
+    // SAFETY: proposed and hit are live for this callback, `out` is WebKit's variable for the
+    // new menu (+1). The array takes over the items' references.
+    unsafe {
+        let offered: Vec<(u32, bool)> = (0..(wk.WKArrayGetSize)(proposed))
+            .map(|i| (wk.WKArrayGetItemAtIndex)(proposed, i))
+            .map(|item| ((wk.WKContextMenuItemGetTag)(item), (wk.WKContextMenuItemGetEnabled)(item)))
+            .collect();
+        let link = wk.take_url((wk.WKHitTestResultCopyAbsoluteLinkURL)(hit));
+        let image = wk.take_url((wk.WKHitTestResultCopyAbsoluteImageURL)(hit));
+        let shown = wk.take_url((wk.WKPageCopyActiveURL)(page));
+        let tags: Vec<u32> = offered.iter().map(|o| o.0).collect();
+        let items: Vec<Ref> = menu::build(&tags, &link, &image, &shown)
+            .into_iter()
+            .map(|e| match e {
+                menu::Entry::Separator => (wk.WKRetain)((wk.WKContextMenuItemSeparatorItem)()),
+                menu::Entry::Item(tag, title) => {
+                    let title = wk.string(title);
+                    let enabled = offered.iter().find(|o| o.0 == tag).is_none_or(|o| o.1);
+                    let item = (wk.WKContextMenuItemCreateAsAction)(tag, title, enabled);
+                    wk.release(title);
+                    item
+                }
+            })
+            .collect();
+        *out = (wk.WKArrayCreateAdoptingValues)(items.as_ptr(), items.len());
+        with_app(|a| a.menu = (info as usize, link, image));
+    }
+}
+
+/// One of Crisp's own entries was chosen.
+unsafe extern "C" fn on_menu_item(_page: Ref, item: Ref, info: *const c_void) {
+    // SAFETY: item is live for this callback; posting to our own window.
+    unsafe { PostMessageW(main_hwnd(), WM_MENU_ITEM, info as usize, (wk().WKContextMenuItemGetTag)(item) as isize) };
+}
+
+fn menu_item(id: usize, tag: u32) {
+    let Some((tab, link, image)) = with_app(|a| std::mem::take(&mut a.menu)) else { return };
+    match tag {
+        menu::tag::FIND => open_find(),
+        menu::tag::OPEN_LINK if tab == id => open_behind(&link),
+        menu::tag::OPEN_IMAGE if tab == id => open_behind(&image),
+        _ => {}
+    }
+}
+
+/// Opens an address from the right-click menu in a new tab behind this one.
+fn open_behind(url: &str) {
+    if open_tab(None, None, Some(url), false).is_null() {
+        return;
+    }
+    with_app(|a| {
+        let last = a.tabs.iter().count() - 1;
+        if let Some(t) = a.tabs.get_mut(last) {
+            t.from_click = true;
+        }
+    });
+}
+
+unsafe extern "C" fn on_found(_page: Ref, text: Ref, count: u32, info: *const c_void) {
+    let note = match count {
+        1 => "1 match".to_string(),
+        n if n > MAX_MATCHES => format!("More than {MAX_MATCHES} matches"),
+        n => format!("{n} matches"),
+    };
+    found(info as usize, &wk().read_string(text), &note);
+}
+
+unsafe extern "C" fn on_not_found(_page: Ref, text: Ref, info: *const c_void) {
+    found(info as usize, &wk().read_string(text), "Not found");
+}
+
+/// Shows a search result unless it is an old one (another tab, or the text has changed since).
+fn found(id: usize, text: &str, note: &str) {
+    with_app(|a| {
+        let shown = a.tabs.get(a.tabs.active()).is_some_and(|t| t.id == id);
+        if shown && a.finding && window_text(a.c.find.text) == text {
+            set_text(a.c.find.count, note);
+        }
+    });
+}
+
+/// Searches the page shown. `backwards` goes to the match before; typing more letters stays at
+/// the same match while it still fits.
+fn find(backwards: bool) {
+    use webkit::find::*;
+    let Some((page, text, count)) = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| (t.page, window_text(a.c.find.text), a.c.find.count))).flatten() else {
+        return;
+    };
+    let wk = wk();
+    if text.is_empty() {
+        set_text(count, "");
+        // SAFETY: page is the live active page.
+        unsafe { (wk.WKPageHideFindUI)(page) };
+        return;
+    }
+    let options = CASE_INSENSITIVE | WRAP_AROUND | SHOW_HIGHLIGHT | if backwards { BACKWARDS } else { 0 };
+    let s = wk.string(&text);
+    // SAFETY: as above; WebKit copies the string.
+    unsafe { (wk.WKPageFindString)(page, s, options, MAX_MATCHES) };
+    wk.release(s);
+}
+
+/// Shows the find bar with its text selected.
+fn open_find() {
+    let Some(bar) = with_app(|a| {
+        a.finding = true;
+        a.c.find
+    }) else {
+        return;
+    };
+    layout();
+    // SAFETY: live edit control.
+    unsafe {
+        SetFocus(bar.text);
+        SendMessageW(bar.text, EM_SETSEL, 0, -1);
+    }
+}
+
+/// F3: the next match, opening the bar when it is closed.
+fn find_again(backwards: bool) {
+    if with_app(|a| a.finding) != Some(true) {
+        open_find();
+    }
+    find(backwards);
+}
+
+/// Hides the find bar and the marks in the page.
+fn close_find() {
+    let was_open = with_app(|a| {
+        set_text(a.c.find.count, "");
+        std::mem::replace(&mut a.finding, false)
+    });
+    if was_open != Some(true) {
+        return;
+    }
+    if let Some((page, hwnd)) = active_page().filter(|p| !p.0.is_null()) {
+        // SAFETY: live page and view window.
+        unsafe {
+            (wk().WKPageHideFindUI)(page);
+            SetFocus(hwnd);
+        }
+    }
+    layout();
+}
+
+/// Zooms the page shown: one level up or down, or back to 100%.
+fn zoom(up: Option<bool>) {
+    let Some((page, percent)) = with_app(|a| {
+        let i = a.tabs.active();
+        let t = a.tabs.get_mut(i)?;
+        t.zoom = up.map_or(100, |up| keys::zoom_step(t.zoom, up));
+        Some((t.page, t.zoom))
+    })
+    .flatten() else {
+        return;
+    };
+    // SAFETY: page is the live active page.
+    unsafe { (wk().WKPageSetPageZoomFactor)(page, percent as f64 / 100.0) };
+    update_chrome();
+}
+
+/// The Menu button's list. Choosing an entry sends its WM_COMMAND, as a button would.
+fn show_menu() {
+    const TPM_RIGHTALIGN: u32 = 8;
+    let Some((hwnd, button)) = with_app(|a| (a.hwnd, a.c.menu)) else { return };
+    let entries: [(u16, &str); 13] = [
+        (ID_NEW_TAB, "New tab\tCtrl+T"),
+        (ID_CLOSE_TAB, "Close tab\tCtrl+W"),
+        (0, ""),
+        (ID_FIND, "Find in page...\tCtrl+F"),
+        (0, ""),
+        (ID_ZOOM_IN, "Zoom in\tCtrl++"),
+        (ID_ZOOM_OUT, "Zoom out\tCtrl+-"),
+        (ID_ZOOM_RESET, "Actual size\tCtrl+0"),
+        (0, ""),
+        (ID_DOWNLOADS, "Downloads\tCtrl+J"),
+        (ID_PRIVACY, "Privacy dashboard\tCtrl+Shift+D"),
+        (0, ""),
+        (ID_RELOAD, "Reload or stop\tF5"),
+    ];
+    let mut rc = RECT::default();
+    // SAFETY: the menu is created, shown and destroyed here; its texts outlive AppendMenuW.
+    unsafe {
+        let m = CreatePopupMenu();
+        for (id, text) in entries {
+            let text = wide(text);
+            AppendMenuW(m, if id == 0 { MF_SEPARATOR } else { MF_STRING }, id as usize, text.as_ptr());
+        }
+        GetWindowRect(button, &mut rc);
+        TrackPopupMenu(m, TPM_RIGHTALIGN, rc.right, rc.bottom, 0, hwnd, std::ptr::null());
+        DestroyMenu(m);
+    }
+}
+
+fn open_downloads() {
+    if let Some(scale) = with_app(|a| a.scale) {
+        downloads::open(scale);
+    }
+}
+
+/// Refreshes what shows downloads, and keeps doing so while there is something to show.
+fn downloads_changed() {
+    let busy = downloads::status_note().is_some();
+    // SAFETY: our own live window.
+    unsafe {
+        if busy {
+            SetTimer(main_hwnd(), TIMER_DOWNLOADS, 500, std::ptr::null());
+        } else {
+            KillTimer(main_hwnd(), TIMER_DOWNLOADS);
+        }
+    }
+    downloads::refresh();
+    update_chrome();
 }
 
 /// A page failed before anything was shown (refused certificate, unknown host, no answer):
@@ -772,6 +1145,12 @@ unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, in
     with_app(|a| {
         if let Some(t) = a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get_mut(i)) {
             t.error = std::mem::take(&mut t.error_pending);
+            t.committed = true;
+            t.no_downloads = false;
+        }
+        // The matches counted were on the page that is gone.
+        if a.tabs.get(a.tabs.active()).is_some_and(|t| t.id == id) {
+            set_text(a.c.find.count, "");
         }
     });
     // SAFETY: posting to our own window; the tab id travels in wParam.
@@ -798,11 +1177,18 @@ unsafe extern "C" fn on_close(_page: Ref, info: *const c_void) {
 
 /// window.open and target=_blank links: open a tab with WebKit's configuration and return
 /// the new page with a +1 reference, as WebKit expects.
-unsafe extern "C" fn on_create_page(_page: Ref, config: Ref, _action: Ref, _features: Ref, info: *const c_void) -> Ref {
+unsafe extern "C" fn on_create_page(_page: Ref, config: Ref, action: Ref, _features: Ref, info: *const c_void) -> Ref {
+    // SAFETY: action is live for this callback.
+    let clicked = unsafe { (wk().WKNavigationActionHasUnconsumedUserGesture)(action) };
     let page = open_tab(Some(config), Some(info as usize), None, true);
     if page.is_null() {
         return page;
     }
+    with_app(|a| {
+        if let Some(t) = a.tabs.position(|t| t.page == page).and_then(|i| a.tabs.get_mut(i)) {
+            t.from_click = clicked;
+        }
+    });
     // SAFETY: page is live; WebKit takes ownership of this reference.
     unsafe { (wk().WKRetain)(page) }
 }
@@ -833,6 +1219,7 @@ fn active_page() -> Option<(Ref, HWND)> {
 
 fn select_tab(i: usize) {
     let wk = wk();
+    close_find();
     wake_tab(i);
     let Some((old, new)) = with_app(|a| {
         let was = a.tabs.active();
@@ -873,6 +1260,9 @@ fn select_tab(i: usize) {
 
 fn close_tab(i: usize) {
     let wk = wk();
+    if with_app(|a| a.tabs.active()) == Some(i) {
+        close_find();
+    }
     let Some((tab, now_empty, active)) = with_app(|a| {
         let tab = a.tabs.close(i)?;
         // SAFETY: tab control is live.
@@ -944,11 +1334,11 @@ fn layout() {
                 MoveWindow(hw, x, top, px(width), bh, 1);
                 x += px(width) + pad;
             }
-            let right_w = px(36.0) + px(68.0) + px(72.0) + px(58.0) + pad * 4;
+            let right_w = px(36.0) + px(68.0) + px(72.0) + px(58.0) + px(50.0) + pad * 5;
             let addr_w = (w - x - right_w - pad).max(px(80.0));
             MoveWindow(a.c.address, x, top, addr_w, bh, 1);
             x += addr_w + pad;
-            for (hw, width) in [(a.c.go, 36.0), (a.c.new_tab, 68.0), (a.c.close_tab, 72.0), (a.c.privacy, 58.0)] {
+            for (hw, width) in [(a.c.go, 36.0), (a.c.new_tab, 68.0), (a.c.close_tab, 72.0), (a.c.privacy, 58.0), (a.c.menu, 50.0)] {
                 MoveWindow(hw, x, top, px(width), bh, 1);
                 x += px(width) + pad;
             }
@@ -956,7 +1346,17 @@ fn layout() {
             let tabs_h = px(24.0);
             MoveWindow(a.c.tabs, 0, tabs_y, w, tabs_h, 1);
             let view_y = tabs_y + tabs_h;
-            let view_h = (h - view_y - status_h).max(0);
+            let find_h = if a.finding { bh + 2 * pad } else { 0 };
+            let view_h = (h - view_y - status_h - find_h).max(0);
+            let (mut x, y) = (pad, view_y + view_h + pad);
+            let b = a.c.find;
+            for (hw, width, text) in [(b.label, 30.0, true), (b.text, 240.0, false), (b.next, 52.0, false), (b.previous, 64.0, false), (b.count, 170.0, true), (b.close, 52.0, false)] {
+                // Text sits lower than a button of the same height draws it.
+                let drop = if text { px(5.0) } else { 0 };
+                MoveWindow(hw, x, y + drop, px(width), bh - drop, 1);
+                ShowWindow(hw, if a.finding { SW_SHOW } else { SW_HIDE });
+                x += px(width) + pad;
+            }
             if let Some(t) = a.tabs.get(a.tabs.active()) {
                 MoveWindow(t.hwnd, 0, view_y, w, view_h, 1);
             }
@@ -983,6 +1383,13 @@ fn update_chrome() {
             } else {
                 "Done".to_string()
             };
+            if t.zoom != 100 {
+                status.push_str(&format!("    Zoom {}%", t.zoom));
+            }
+            if let Some(note) = downloads::status_note() {
+                status.push_str("    ");
+                status.push_str(&note);
+            }
             if a.block.ready && !a.block.note.is_empty() {
                 status.push_str("    ");
                 status.push_str(&a.block.note);
@@ -1075,6 +1482,7 @@ fn navigate_from_address() {
         let i = a.tabs.active();
         if let Some(t) = a.tabs.get_mut(i) {
             t.url = url;
+            t.no_downloads = false;
         }
     });
     update_chrome();
@@ -1201,6 +1609,7 @@ fn set_ram_cap(mb: u64) {
 /// key was used.
 fn handle_key(msg: &MSG) -> bool {
     let address = with_app(|a| a.c.address).unwrap_or(null_mut());
+    let find_box = with_app(|a| a.c.find.text).unwrap_or(null_mut());
     let tabs_ctl = with_app(|a| a.c.tabs).unwrap_or(null_mut());
     if msg.message == WM_MBUTTONUP && msg.hwnd == tabs_ctl {
         #[repr(C)]
@@ -1219,6 +1628,9 @@ fn handle_key(msg: &MSG) -> bool {
         }
         return true;
     }
+    if msg.message == WM_MOUSEWHEEL {
+        return zoom_with_wheel(msg);
+    }
     let vk = msg.wParam as u16;
     let ctrl = key_down(VK_CONTROL);
     let shift = key_down(VK_SHIFT);
@@ -1236,7 +1648,10 @@ fn handle_key(msg: &MSG) -> bool {
     }
     if msg.hwnd == address && !ctrl {
         match vk {
-            VK_RETURN => navigate_from_address(),
+            VK_RETURN => {
+                navigate_from_address();
+                return true;
+            }
             VK_ESCAPE => {
                 with_app(|a| {
                     if let Some(t) = a.tabs.get(a.tabs.active()) {
@@ -1247,23 +1662,67 @@ fn handle_key(msg: &MSG) -> bool {
                     // SAFETY: live view window.
                     unsafe { SetFocus(hwnd) };
                 }
+                return true;
             }
-            _ => return false,
+            _ => {}
         }
-        return true;
     }
-    match (ctrl, vk) {
-        (true, 0x44) if shift => open_dashboard(), // Ctrl+Shift+D
-        (true, 0x54) => new_blank_tab(),            // Ctrl+T
-        (true, 0x57) | (true, VK_F4) => close_active(), // Ctrl+W, Ctrl+F4
-        (true, 0x4C) | (false, VK_F6) => focus_address(), // Ctrl+L, F6
-        (true, 0x52) | (false, VK_F5) => page_action(|wk, p| unsafe { (wk.WKPageReload)(p) }), // Ctrl+R, F5
-        (true, VK_TAB) => {
-            if let Some(next) = with_app(|a| a.tabs.cycle(!shift)) {
+    if msg.hwnd == find_box && !ctrl {
+        match vk {
+            VK_RETURN => {
+                find(shift);
+                return true;
+            }
+            VK_ESCAPE => {
+                close_find();
+                return true;
+            }
+            _ => {}
+        }
+    }
+    let Some(action) = keys::shortcut(ctrl, shift, key_down(VK_MENU), vk) else { return false };
+    match action {
+        Action::Dashboard => open_dashboard(),
+        Action::Downloads => open_downloads(),
+        Action::NewTab => new_blank_tab(),
+        Action::CloseTab => close_active(),
+        Action::FocusAddress => focus_address(),
+        // SAFETY: page is the live active page.
+        Action::Reload => page_action(|wk, p| unsafe { (wk.WKPageReload)(p) }),
+        Action::NextTab | Action::PreviousTab => {
+            if let Some(next) = with_app(|a| a.tabs.cycle(action == Action::NextTab)) {
                 select_tab(next);
             }
         }
-        _ => return false,
+        Action::Find => open_find(),
+        Action::FindNext => find_again(false),
+        Action::FindPrevious => find_again(true),
+        Action::ZoomIn => zoom(Some(true)),
+        Action::ZoomOut => zoom(Some(false)),
+        Action::ZoomReset => zoom(None),
+    }
+    true
+}
+
+/// Ctrl and the mouse wheel over the page zooms it. Touchpads send many small movements, which
+/// are added up to whole wheel steps.
+fn zoom_with_wheel(msg: &MSG) -> bool {
+    const MK_CONTROL: usize = 8;
+    const STEP: i32 = 120;
+    let over_page = active_page().is_some_and(|(_, view)| msg.hwnd == view);
+    if msg.wParam & MK_CONTROL == 0 || !over_page {
+        return false;
+    }
+    let delta = (msg.wParam >> 16) as u16 as i16 as i32;
+    let steps = with_app(|a| {
+        a.wheel += delta;
+        let steps = a.wheel / STEP;
+        a.wheel %= STEP;
+        steps
+    })
+    .unwrap_or(0);
+    for _ in 0..steps.abs().min(5) {
+        zoom(Some(steps > 0));
     }
     true
 }
@@ -1285,8 +1744,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ID_NEW_TAB => new_blank_tab(),
             ID_CLOSE_TAB => close_active(),
             ID_PRIVACY => open_dashboard(),
+            ID_MENU => show_menu(),
+            ID_FIND => open_find(),
+            ID_FIND_NEXT => find_again(false),
+            ID_FIND_PREVIOUS => find_again(true),
+            ID_FIND_CLOSE => close_find(),
+            ID_ZOOM_IN => zoom(Some(true)),
+            ID_ZOOM_OUT => zoom(Some(false)),
+            ID_ZOOM_RESET => zoom(None),
+            ID_DOWNLOADS => open_downloads(),
             _ => {}
         },
+        WM_COMMAND if wp as u16 == ID_FIND_BOX && (wp >> 16) as u16 == EN_CHANGE => find(false),
         WM_NOTIFY => {
             // SAFETY: WM_NOTIFY's lParam points at an NMHDR.
             let hdr = unsafe { &*(lp as *const NMHDR) };
@@ -1301,6 +1770,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_TAB_STATE => refresh_tab(wp, lp == LOADING_TOGGLED),
         WM_TIMER if wp == TIMER_SLEEP => check_memory(),
+        WM_TIMER if wp == TIMER_DOWNLOADS => downloads_changed(),
+        downloads::WM_DOWNLOADS => downloads_changed(),
+        WM_MENU_ITEM => menu_item(wp, lp as u32),
         WM_TAB_CLOSE => {
             if let Some(i) = with_app(|a| a.tabs.position(|t| t.id == wp)).flatten() {
                 close_tab(i);
@@ -1324,6 +1796,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         dashboard::WM_SET_RAM_CAP => set_ram_cap(wp as u64),
         crate::update::WM_UPDATE => dashboard::show_update(),
+        crate::update::WM_RESTART if !downloads::may_close() => {}
         crate::update::WM_RESTART => {
             let page = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.url.clone())).flatten();
             match crate::update::apply_now().and_then(|_| crate::update::restart(page.as_deref())) {
@@ -1355,7 +1828,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             layout();
         }
+        WM_CLOSE if !downloads::may_close() => {
+            // The last tab may have been closed to get here.
+            if with_app(|a| a.tabs.is_empty()) == Some(true) {
+                new_blank_tab();
+            }
+        }
+        // Windows is shutting down: leave no incomplete files behind.
+        WM_ENDSESSION if wp != 0 => downloads::stop_all(),
         WM_DESTROY => {
+            downloads::stop_all();
+            downloads::close();
             dashboard::close();
             // An update that was downloaded and checked goes in as the old browser closes (after
             // Restart now it is already in, and this does nothing).

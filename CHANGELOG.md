@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## 0.16.0 - 2026-12-20
+
+- Downloads. Crisp asks where to save each file, shows progress in the status bar and lists downloads
+  in their own window (Ctrl+J), where you can stop one or show it in its folder. Or tick "Save
+  without asking" there. Until now, links to files did nothing.
+- Crisp never opens a downloaded file by itself. It marks each file as coming from the internet, so
+  Windows can warn before running it, without writing down the address. An incomplete file ends in
+  `.crisp-part` and is deleted when the download fails or is stopped. A name suggested by a site cannot
+  leave the folder you chose, and shortcuts (`.lnk`, `.url` and similar) get an extra ending.
+- A page that starts a download without a click is always asked about, and gets no second try after
+  you press Cancel. A site whose certificate is refused cannot deliver a file either.
+- The network process still cannot open your files: the browser process creates the file and hands over
+  permission to write to that one file. It stays blocked from 6 of 7 sandbox checks.
+- Find in page: Ctrl+F, with all matches marked and counted. F3 or Enter goes to the next one and
+  Shift+F3 or Shift+Enter to the previous one.
+- Zoom from 25% to 500%: Ctrl and plus, minus, 0 or the mouse wheel. Each tab keeps its own level, also
+  after it slept.
+- The right-click menu is now Crisp's own: open a link or picture in a new tab, save it, copy, cut,
+  paste, back, forward, reload and find.
+- **Privacy fix:** the menu built into WebKit, which every version up to 0.15.0 showed, had "Search the
+  Web" on selected text. It sent that text to Google. The entry is gone.
+- **Security fix:** that menu also let you open a web page's link to a file on your PC. Crisp's menu only
+  offers to copy such a link.
+- A Menu button lists these features with their keys.
+- Sizes in the update text are now given the way this file gives them (the list of revoked
+  certificates was shown as 24.3 MB, here as 25.5 MB).
+- Speed shows no difference from 0.15.0: JavaScript 75 to 81 ms against 81 to 83, DOM 212 to 214 ms
+  against 214 to 216 (2 runs each). All 30 sites of the site list pass the automatic checks (29 in
+  0.15.0, where excalidraw.com failed; that one comes and goes). PayPal counts as
+  a pass but showed its "Confirm you're human" page instead of the sign-in form, as in 0.10.0. The
+  download stays at 89.6 MB.
+- Not yet: file uploads, printing, saving a whole page, and resuming a download.
+- For developers: WebKit patch 0028; `trial\page-shell.ps1` (20 checks, 2 of them passed on 0.15.0) and
+  `trial\downloads-shell.ps1` (28 checks; 2 of the first 25 passed on 0.15.0).
+
 ## 0.15.0 - 2026-12-20
 
 - Crisp now refuses sites whose security certificate has been revoked, for example because its key

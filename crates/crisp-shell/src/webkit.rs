@@ -103,6 +103,35 @@ webkit_api! {
     WKPageRestoreFromSessionState: fn(Ref, Ref);
     WKPageGetProcessIdentifier: fn(Ref) -> i32;
     WKPageIsPlayingAudio: fn(Ref) -> bool;
+    WKPageSetPageZoomFactor: fn(Ref, f64);
+    WKPageFindString: fn(Ref, Ref, u32, u32);
+    WKPageHideFindUI: fn(Ref);
+    WKPageSetPageFindClient: fn(Ref, *const c_void);
+    WKPageSetPageContextMenuClient: fn(Ref, *const c_void);
+    WKArrayGetSize: fn(Ref) -> usize;
+    WKArrayGetItemAtIndex: fn(Ref, usize) -> Ref;
+    WKArrayCreateAdoptingValues: fn(*const Ref, usize) -> Ref;
+    WKContextMenuItemCreateAsAction: fn(u32, Ref, bool) -> Ref;
+    WKContextMenuItemSeparatorItem: fn() -> Ref;
+    WKContextMenuItemGetTag: fn(Ref) -> u32;
+    WKContextMenuItemGetEnabled: fn(Ref) -> bool;
+    WKHitTestResultCopyAbsoluteLinkURL: fn(Ref) -> Ref;
+    WKHitTestResultCopyAbsoluteImageURL: fn(Ref) -> Ref;
+    // Downloads.
+    WKNavigationActionShouldPerformDownload: fn(Ref) -> bool;
+    WKNavigationActionHasUnconsumedUserGesture: fn(Ref) -> bool;
+    WKNavigationResponseCanShowMIMEType: fn(Ref) -> bool;
+    WKNavigationResponseCopyResponse: fn(Ref) -> Ref;
+    WKURLResponseIsAttachment: fn(Ref) -> bool;
+    WKURLResponseHTTPStatusCode: fn(Ref) -> i32;
+    WKURLResponseCopyMIMEType: fn(Ref) -> Ref;
+    WKURLResponseCopyURL: fn(Ref) -> Ref;
+    WKFramePolicyListenerUse: fn(Ref);
+    WKFramePolicyListenerDownload: fn(Ref);
+    WKFramePolicyListenerIgnore: fn(Ref);
+    WKDownloadSetClient: fn(Ref, *const c_void);
+    WKDownloadGetWasUserInitiated: fn(Ref) -> bool;
+    WKDownloadCancel: fn(Ref, *const c_void, unsafe extern "C" fn(Ref, *const c_void));
 }
 
 /// Finds the folder holding WebKit2.dll: `CRISP_WEBKIT_BIN`, then next to crisp.exe, then
@@ -246,19 +275,65 @@ pub mod ui {
     pub const RUN_JAVASCRIPT_PROMPT: usize = 60;
 }
 
-/// WKPageNavigationClientV0: version, clientInfo, then 21 callbacks (see
+/// WKPageNavigationClientV3: version, clientInfo, then 27 callbacks (see
 /// WKPageNavigationClient.h). Unset callbacks keep WebKit's defaults (allow the navigation).
 #[repr(C)]
-pub struct NavigationClientV0 {
+pub struct NavigationClientV3 {
     pub version: i32,
     pub client_info: *const c_void,
-    pub slots: [*const c_void; 21],
+    pub slots: [*const c_void; 27],
 }
 
-/// Slots in WKPageNavigationClientV0.
+/// Slots in WKPageNavigationClientV3.
 pub mod nav {
+    pub const DECIDE_POLICY_FOR_ACTION: usize = 0;
+    pub const DECIDE_POLICY_FOR_RESPONSE: usize = 1;
     pub const DID_FAIL_PROVISIONAL_NAVIGATION: usize = 5;
     pub const DID_COMMIT_NAVIGATION: usize = 6;
+    pub const ACTION_BECAME_DOWNLOAD: usize = 24;
+    pub const RESPONSE_BECAME_DOWNLOAD: usize = 25;
+    pub const CONTEXT_MENU_CREATED_DOWNLOAD: usize = 26;
+}
+
+/// WKDownloadClientV0: version, clientInfo, then 6 callbacks (see WKDownloadClient.h). Without
+/// the authentication callback a certificate that cannot be verified ends the download.
+#[repr(C)]
+pub struct DownloadClientV0 {
+    pub version: i32,
+    pub client_info: *const c_void,
+    pub slots: [*const c_void; 6],
+}
+
+/// Slots in WKDownloadClientV0.
+pub mod download {
+    pub const DECIDE_DESTINATION: usize = 2;
+    pub const DID_WRITE_DATA: usize = 3;
+    pub const DID_FINISH: usize = 4;
+    pub const DID_FAIL: usize = 5;
+}
+
+/// WKPageFindClientV0: found (with the number of matches), not found, counted.
+#[repr(C)]
+pub struct FindClientV0 {
+    pub version: i32,
+    pub client_info: *const c_void,
+    pub slots: [*const c_void; 3],
+}
+
+/// WKPageContextMenuClientV2: deprecated, custom item chosen, dismissed, menu wanted.
+#[repr(C)]
+pub struct ContextMenuClientV2 {
+    pub version: i32,
+    pub client_info: *const c_void,
+    pub slots: [*const c_void; 4],
+}
+
+/// WKFindOptions.
+pub mod find {
+    pub const CASE_INSENSITIVE: u32 = 1;
+    pub const BACKWARDS: u32 = 8;
+    pub const WRAP_AROUND: u32 = 16;
+    pub const SHOW_HIGHLIGHT: u32 = 128;
 }
 
 #[cfg(test)]
@@ -273,8 +348,11 @@ mod tests {
         assert_eq!(std::mem::offset_of!(UiClientV13, slots), 16);
         assert_eq!(std::mem::size_of::<UiClientV13>(), 16 + 72 * 8);
         const { assert!(ui::RUN_JAVASCRIPT_PROMPT < 72) };
-        assert_eq!(std::mem::offset_of!(NavigationClientV0, slots), 16);
-        assert_eq!(std::mem::size_of::<NavigationClientV0>(), 16 + 21 * 8);
+        assert_eq!(std::mem::offset_of!(NavigationClientV3, slots), 16);
+        assert_eq!(std::mem::size_of::<NavigationClientV3>(), 16 + 27 * 8);
+        assert_eq!(std::mem::size_of::<DownloadClientV0>(), 16 + 6 * 8);
+        assert_eq!(std::mem::size_of::<FindClientV0>(), 16 + 3 * 8);
+        assert_eq!(std::mem::size_of::<ContextMenuClientV2>(), 16 + 4 * 8);
     }
 
     #[test]

@@ -27,6 +27,8 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
+use crate::downloads::megabytes;
+
 pub const MANIFEST_URL: &str = "https://github.com/crisptech/crisp-browser/releases/latest/download/crisp-update.txt";
 pub const SIGNATURE_URL: &str = "https://github.com/crisptech/crisp-browser/releases/latest/download/crisp-update.sig";
 /// The list of revoked certificates has a release of its own (marked as a pre-release, so it is never
@@ -968,16 +970,16 @@ pub fn describe(s: &State, has_key: bool, installable: bool, list: Option<u64>) 
         State::Checking => (format!("{me} Asking github.com for the newest version..."), None),
         State::UpToDate(list) => (format!("Crisp {} is the newest version. {list}", current_version()), Some("Check again")),
         State::ListAvailable(m) if installable => (
-            format!("Crisp {} is the newest version. A newer list of revoked certificates is available ({}, {:.1} MB, signature checked).", current_version(), date(m.made), m.size as f64 / 1_048_576.0),
+            format!("Crisp {} is the newest version. A newer list of revoked certificates is available ({}, {}, signature checked).", current_version(), date(m.made), megabytes(m.size)),
             Some("Download and install"),
         ),
         State::ListAvailable(m) => (format!("A newer list of revoked certificates is available ({}). This copy runs from a build folder: run scripts\\revoked-list.py instead.", date(m.made)), Some("Check again")),
         State::Available(m) if installable => {
-            (format!("Crisp {} is available ({:.1} MB, signature checked). You have {}.", m.version, m.size as f64 / 1_048_576.0, current_version()), Some("Download and install"))
+            (format!("Crisp {} is available ({}, signature checked). You have {}.", m.version, megabytes(m.size), current_version()), Some("Download and install"))
         }
         State::Available(m) => (format!("Crisp {} is available. This copy runs from a build folder: unpack the new zip instead.", m.version), Some("Check again")),
         State::Downloading { got, total, what } => (
-            format!("Downloading {what}: {:.1} of {:.1} MB...", *got as f64 / 1_048_576.0, *total as f64 / 1_048_576.0),
+            format!("Downloading {what}: {} of {}...", megabytes(*got), megabytes(*total)),
             None,
         ),
         State::Installed(v) => (format!("Crisp {v} is downloaded and checked. It goes in when you restart or close Crisp."), Some("Restart now")),
@@ -1148,8 +1150,8 @@ mod tests {
         assert_eq!(describe(&State::Idle, true, true, None).1, Some("Check for updates"));
         assert_eq!(describe(&State::Available(m.clone()), true, true, None).1, Some("Download and install"));
         assert!(describe(&State::Available(m), true, false, None).0.contains("unpack the new zip"));
-        let d = describe(&State::Downloading { got: 3 << 20, total: 65 << 20, what: "Crisp 99.0.0".into() }, true, true, None);
-        assert_eq!((d.0.as_str(), d.1), ("Downloading Crisp 99.0.0: 3.0 of 65.0 MB...", None));
+        let d = describe(&State::Downloading { got: 3_000_000, total: 25_508_596, what: "Crisp 99.0.0".into() }, true, true, None);
+        assert_eq!((d.0.as_str(), d.1), ("Downloading Crisp 99.0.0: 3.0 MB of 25.5 MB...", None));
         assert_eq!(describe(&State::Installed("99.0.0".into()), true, true, None).1, Some("Restart now"));
         assert_eq!(describe(&State::Failed("x".into()), true, true, None).0, "Update failed: x");
         assert!(describe(&State::Idle, true, true, None).0.contains("No list of revoked certificates."));

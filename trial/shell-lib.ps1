@@ -1,0 +1,104 @@
+# Shared by page-shell.ps1 and downloads-shell.ps1: starts crisp.exe with a throwaway profile and
+# drives it with window messages only (no real mouse or keyboard). Run those scripts through quiet.ps1.
+. (Join-Path $PSScriptRoot 'window.ps1')
+Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System; using System.Collections.Generic; using System.Text; using System.Runtime.InteropServices;
+public static class U {
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint tid, Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, StringBuilder l, uint flags, uint ms, out IntPtr r);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint ms, out IntPtr r);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr r);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr m);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetMenuStringW(IntPtr m, uint i, StringBuilder sb, int n, uint flags);
+  public static string Class(IntPtr h) { var sb = new StringBuilder(128); GetClassName(h, sb, 128); return sb.ToString(); }
+  public static long Send(IntPtr h, uint msg, long w, long l) { IntPtr r; SendMessageTimeoutW(h, msg, (IntPtr)w, (IntPtr)l, 2, 5000, out r); return (long)r; }
+  public static string Text(IntPtr h) { var sb = new StringBuilder(2048); IntPtr r; SendMessageTimeoutW(h, 0x000D, (IntPtr)2048, sb, 2, 5000, out r); return sb.ToString(); }
+  public static void SetText(IntPtr h, string s) { IntPtr r; SendMessageTimeoutW(h, 0x000C, IntPtr.Zero, s, 2, 5000, out r); }
+  // Top-level windows of the browser's window thread, by class (menus and dialogs included).
+  public static IntPtr Top(IntPtr main, string cls, string title) {
+    uint pid; uint tid = GetWindowThreadProcessId(main, out pid); IntPtr found = IntPtr.Zero;
+    EnumThreadWindows(tid, (h, l) => { if (h != main && IsWindowVisible(h) && Class(h) == cls && (string.IsNullOrEmpty(title) || Text(h) == title)) { found = h; return false; } return true; }, IntPtr.Zero);
+    return found;
+  }
+  public static IntPtr Under(IntPtr h, string cls) { IntPtr found = IntPtr.Zero; EnumChildWindows(h, (c, l) => { if (IsWindowVisible(c) && Class(c) == cls) { found = c; return false; } return true; }, IntPtr.Zero); return found; }
+  public static string[] Menu(IntPtr w) {
+    IntPtr m = (IntPtr)Send(w, 0x01E1, 0, 0); var o = new List<string>();
+    for (uint i = 0; i < GetMenuItemCount(m); i++) { var sb = new StringBuilder(256); GetMenuStringW(m, i, sb, 256, 0x400); o.Add(sb.Length == 0 ? "-" : sb.ToString()); }
+    return o.ToArray();
+  }
+}
+'@
+[U]::SetProcessDPIAware() | Out-Null
+
+$results = [ordered]@{}
+function Check($name, $ok, $detail) { $results[$name] = [bool]$ok; "{0,-5} {1}  ({2})" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $detail }
+# Waits until the block gives something true (or the time is up) and returns what it gave last.
+function Wait([scriptblock]$what, [int]$seconds = 10) {
+  $t = Get-Date
+  while ($true) { $v = & $what; if ($v -or ((Get-Date) - $t).TotalSeconds -gt $seconds) { return $v }; Start-Sleep -Milliseconds 100 }
+}
+# `private` ones show folder names of this PC and go to profiles\, which git ignores.
+function Shot($h, $name, [switch]$private) {
+  if (-not $h -or $h -eq [IntPtr]::Zero) { return }
+  $r = New-Object U+R; [U]::GetWindowRect($h, [ref]$r) | Out-Null
+  if ($r.Rt -le $r.L -or $r.B -le $r.T) { return }
+  $bmp = New-Object Drawing.Bitmap ($r.Rt - $r.L), ($r.B - $r.T)
+  $g = [Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
+  [U]::PrintWindow($h, $dc, 2) | Out-Null   # this window only
+  $g.ReleaseHdc($dc); $g.Dispose()
+  $bmp.Save((Join-Path $PSScriptRoot "$(if ($private) { 'profiles' } else { 'results' })\$name.png")); $bmp.Dispose()
+}
+function Window($cls, $title = $null, $seconds = 10) { $h = Wait { $w = [U]::Top($script:main, $cls, $title); if ($w -ne [IntPtr]::Zero) { $w } } $seconds; if ($h) { $h } else { [IntPtr]::Zero } }
+function View { [U]::Under($script:main, 'WebKit2WebViewWindowClass') }
+function Title { [U]::Text($script:main) }
+function TabCount { [int][U]::Send([U]::Under($script:main, 'SysTabControl32'), 0x1304, 0, 0) }
+function Command($id) { [U]::PostMessage($script:main, 0x0111, [IntPtr]$id, [IntPtr]::Zero) | Out-Null }
+function Post($h, $msg, $w, $x, $y) { [U]::PostMessage($h, $msg, [IntPtr]$w, [IntPtr](($y -shl 16) -bor $x)) | Out-Null; Start-Sleep -Milliseconds 60 }
+function Click($x, $y) { $v = View; Post $v 0x0200 0 $x $y; Post $v 0x0201 1 $x $y; Post $v 0x0202 0 $x $y }
+function RightClick($x, $y) { $v = View; Post $v 0x0200 0 $x $y; Post $v 0x0204 2 $x $y; Post $v 0x0205 0 $x $y }
+function Key($h, $vk) { [U]::PostMessage($h, 0x0100, [IntPtr]$vk, [IntPtr]1) | Out-Null; Start-Sleep -Milliseconds 60 }
+# Opens an address in the active tab through the address bar.
+function Go($url) { [U]::SetText([U]::GetDlgItem($script:main, 110), $url); Command 104 }
+# Picks an entry of the open menu with the arrow keys and Enter.
+function Pick($menu, $entry) {
+  $items = @([U]::Menu($menu) | Where-Object { $_ -ne '-' })
+  $at = [array]::IndexOf($items, $entry)
+  if ($at -lt 0) { Key $menu 0x1B; return $false }
+  for ($i = 0; $i -le $at; $i++) { Key $menu 0x28 }
+  Key $menu 0x0D
+  $true
+}
+function Start-Crisp($exe, $url, $profile, $more = '') {
+  New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp" | Out-Null
+  $psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "`"$url`" --profile `"$profile\Crisp`" --no-block $more"
+  $psi.UseShellExecute = $false
+  $psi.EnvironmentVariables['USERPROFILE'] = $profile
+  $psi.EnvironmentVariables['LOCALAPPDATA'] = "$profile\AppData\Local"
+  $psi.EnvironmentVariables['APPDATA'] = "$profile\AppData\Roaming"
+  $psi.EnvironmentVariables['TEMP'] = "$profile\Temp"; $psi.EnvironmentVariables['TMP'] = "$profile\Temp"
+  $script:p = [Diagnostics.Process]::Start($psi)
+  Wait { Test-BrowserWindow $script:p } 30 | Out-Null
+  $script:main = $script:p.MainWindowHandle
+}
+function Start-Node($script, $arguments) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo 'node', "`"$(Join-Path $PSScriptRoot $script)`" $arguments"
+  $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true
+  [Diagnostics.Process]::Start($psi)
+}
+function Stop-All($server) {
+  if (-not $script:p.HasExited) { taskkill /PID $script:p.Id /T /F | Out-Null }
+  $server.StandardInput.Close(); if (-not $server.WaitForExit(3000)) { $server.Kill() }
+}

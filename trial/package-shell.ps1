@@ -127,11 +127,15 @@ $checks.nothing_loaded_from_the_build = $wrong.Count -eq 0 -and $fromApp -gt 0
 if ($wrong) { "loaded from the wrong place: $($wrong -join '; ')" }
 Stop-Packaged $p
 
-# A site whose certificate was revoked.
-$p = Start-Packaged 'https://revoked.badssl.com/'
-$facts.revokedSite = Wait-Title $p '\w.* - Crisp$' 35
+# A site whose certificate was revoked. The test site is sometimes too slow to answer: one retry.
+foreach ($attempt in 1, 2) {
+  $p = Start-Packaged 'https://revoked.badssl.com/'
+  $facts.revokedSite = Wait-Title $p '\w.* - Crisp$' 35
+  $facts.revokedSiteAttempts = $attempt
+  Stop-Packaged $p
+  if ($facts.revokedSite -ne 'Not loaded: no answer - Crisp') { break }
+}
 $checks.revoked_site_refused = $facts.revokedSite -eq 'Not loaded: certificate revoked - Crisp'
-Stop-Packaged $p
 
 # Run 2: a local MP4 (served on 127.0.0.1), second start of the same profile.
 $site = Join-Path $work 'site'

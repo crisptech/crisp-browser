@@ -1,0 +1,277 @@
+diff --git a/Source/WebKit/NetworkProcess/NetworkDataTask.cpp b/Source/WebKit/NetworkProcess/NetworkDataTask.cpp
+index 7738159f45..39ad358398 100644
+--- a/Source/WebKit/NetworkProcess/NetworkDataTask.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkDataTask.cpp
+@@ -37,6 +37,7 @@
+ #include <WebCore/ResourceError.h>
+ #include <WebCore/ResourceRequest.h>
+ #include <WebCore/ResourceResponse.h>
++#include <wtf/FileSystem.h>
+ #include <wtf/RunLoop.h>
+ #include <wtf/text/MakeString.h>
+ 
+@@ -250,6 +251,17 @@ void NetworkDataTask::setPendingDownload(PendingDownload& pendingDownload)
+     m_pendingDownload = { pendingDownload };
+ }
+ 
++FileSystem::FileHandle NetworkDataTask::openPendingDownloadFile(bool allowOverwrite)
++{
++#if PLATFORM(WIN)
++    // This process is sandboxed: it can only write to the file the browser process opened.
++    UNUSED_PARAM(allowOverwrite);
++    return std::exchange(m_pendingDownloadFile, { });
++#else
++    return FileSystem::openFile(m_pendingDownloadLocation.impl(), FileSystem::FileOpenMode::Truncate, FileSystem::FileAccessPermission::All, { }, !allowOverwrite);
++#endif
++}
++
+ PendingDownload* NetworkDataTask::pendingDownload() const
+ {
+     return m_pendingDownload.get();
+diff --git a/Source/WebKit/NetworkProcess/NetworkDataTask.h b/Source/WebKit/NetworkProcess/NetworkDataTask.h
+index 64bdbbc749..86ba23c7dc 100644
+--- a/Source/WebKit/NetworkProcess/NetworkDataTask.h
++++ b/Source/WebKit/NetworkProcess/NetworkDataTask.h
+@@ -40,6 +40,7 @@
+ #include <wtf/AbstractRefCountedAndCanMakeWeakPtr.h>
+ #include <wtf/CheckedPtr.h>
+ #include <wtf/CompletionHandler.h>
++#include <wtf/FileHandle.h>
+ #include <wtf/ThreadSafeWeakPtr.h>
+ #include <wtf/text/WTFString.h>
+ 
+@@ -133,6 +134,9 @@ public:
+ 
+     virtual void setPendingDownloadLocation(const String& filename, SandboxExtension::Handle&&, bool /*allowOverwrite*/) { m_pendingDownloadLocation = filename; }
+     const String& pendingDownloadLocation() const LIFETIME_BOUND { return m_pendingDownloadLocation; }
++#if PLATFORM(WIN)
++    void setPendingDownloadFile(FileSystem::FileHandle&& file) { m_pendingDownloadFile = WTF::move(file); }
++#endif
+     bool isDownload() const { return !!m_pendingDownloadID; }
+ 
+     const WebCore::ResourceRequest& firstRequest() const LIFETIME_BOUND { return m_firstRequest; }
+@@ -178,6 +182,7 @@ protected:
+ 
+     void restrictRequestReferrerToOriginIfNeeded(WebCore::ResourceRequest&);
+     void setBytesTransferredOverNetwork(size_t bytes) { m_bytesTransferredOverNetwork = bytes; }
++    FileSystem::FileHandle openPendingDownloadFile(bool allowOverwrite);
+ 
+     const WeakPtr<NetworkSession> m_session;
+     WeakPtr<NetworkDataTaskClient> m_client;
+@@ -190,6 +195,9 @@ protected:
+     WebCore::StoredCredentialsPolicy m_storedCredentialsPolicy { WebCore::StoredCredentialsPolicy::DoNotUse };
+     String m_lastHTTPMethod;
+     String m_pendingDownloadLocation;
++#if PLATFORM(WIN)
++    FileSystem::FileHandle m_pendingDownloadFile; // Opened by the browser process.
++#endif
+     WebCore::ResourceRequest m_firstRequest;
+     WebCore::ResourceRequest m_previousRequest;
+     String m_suggestedFilename;
+diff --git a/Source/WebKit/NetworkProcess/NetworkDataTaskBlob.cpp b/Source/WebKit/NetworkProcess/NetworkDataTaskBlob.cpp
+index 379dc0be48..c61c8fbed2 100644
+--- a/Source/WebKit/NetworkProcess/NetworkDataTaskBlob.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkDataTaskBlob.cpp
+@@ -202,7 +202,11 @@ void NetworkDataTaskBlob::download()
+ 
+     LOG_WITH_STREAM(NetworkSession, stream << this << " - NetworkDataTaskBlob::download to "_s << m_pendingDownloadLocation);
+ 
++#if PLATFORM(WIN)
++    m_downloadFile = openPendingDownloadFile(false);
++#else
+     m_downloadFile = FileSystem::openFile(m_pendingDownloadLocation.impl(), FileSystem::FileOpenMode::Truncate);
++#endif
+     if (!m_downloadFile) {
+         didFailDownload(cancelledError(m_firstRequest));
+         return;
+diff --git a/Source/WebKit/NetworkProcess/NetworkDataTaskDataURL.cpp b/Source/WebKit/NetworkProcess/NetworkDataTaskDataURL.cpp
+index 343f6ea9f9..808cda9ce1 100644
+--- a/Source/WebKit/NetworkProcess/NetworkDataTaskDataURL.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkDataTaskDataURL.cpp
+@@ -159,7 +159,7 @@ void NetworkDataTaskDataURL::didDecodeDataURL(std::optional<WebCore::DataURLDeco
+ 
+ void NetworkDataTaskDataURL::downloadDecodedData(Vector<uint8_t>&& data)
+ {
+-    auto downloadDestinationFile = FileSystem::openFile(m_pendingDownloadLocation.impl(), FileSystem::FileOpenMode::Truncate, FileSystem::FileAccessPermission::All, { }, !m_allowOverwriteDownload);
++    auto downloadDestinationFile = openPendingDownloadFile(m_allowOverwriteDownload);
+     if (!downloadDestinationFile) {
+ #if USE(CURL)
+         ResourceError error(CURLE_WRITE_ERROR, m_response.url());
+diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+index cb5d272d7e..7cff9a6f90 100644
+--- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+@@ -2863,18 +2863,33 @@ void NetworkProcess::findPendingDownloadLocation(NetworkDataTask& networkDataTas
+ #endif // HAVE(MODERN_DOWNLOADPROGRESS)
+ #endif // PLATFORM(COCOA)
+ 
+-        completionHandler(PolicyAction::Download);
+-        if (networkDataTask->state() == NetworkDataTask::State::Canceling || networkDataTask->state() == NetworkDataTask::State::Completed)
+-            return;
++        auto startDownload = [this, protectedThis = Ref { *this }, downloadID, completionHandler = WTF::move(completionHandler), networkDataTask] () mutable {
++            completionHandler(PolicyAction::Download);
++            if (networkDataTask->state() == NetworkDataTask::State::Canceling || networkDataTask->state() == NetworkDataTask::State::Completed)
++                return;
+ 
+-        CheckedRef downloadManager = this->downloadManager();
++            CheckedRef downloadManager = this->downloadManager();
+ 
+-        if (downloadManager->download(downloadID)) {
+-            // The completion handler already called dataTaskBecameDownloadTask().
++            if (downloadManager->download(downloadID)) {
++                // The completion handler already called dataTaskBecameDownloadTask().
++                return;
++            }
++
++            downloadManager->downloadDestinationDecided(downloadID, WTF::move(networkDataTask));
++        };
++
++#if PLATFORM(WIN)
++        // Without a connection or a handle the task fails to open its file and reports that.
++        if (RefPtr connection = downloadProxyConnection()) {
++            connection->sendWithAsyncReply(Messages::DownloadProxy::OpenDestinationFile(), [networkDataTask, startDownload = WTF::move(startDownload)] (std::optional<Win32Handle>&& file) mutable {
++                if (file)
++                    networkDataTask->setPendingDownloadFile(FileSystem::FileHandle::adopt(file->leak()));
++                startDownload();
++            }, downloadID);
+             return;
+         }
+-
+-        downloadManager->downloadDestinationDecided(downloadID, WTF::move(networkDataTask));
++#endif
++        startDownload();
+     }, *networkDataTask.pendingDownloadID());
+ }
+ 
+diff --git a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp
+index 9198600b23..17e6168da0 100644
+--- a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp
++++ b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp
+@@ -206,7 +206,10 @@ void NetworkDataTaskCurl::curlDidReceiveData(CurlRequest&, Ref<SharedBuffer>&& b
+ 
+             bytesWritten += segment.segment->size();
+         }
+-        download->didReceiveData(bytesWritten, 0, 0);
++        // The total is only known when the server says it and curl does not unpack the data.
++        m_downloadBytesWritten += bytesWritten;
++        auto expected = m_response.httpHeaderField(HTTPHeaderName::ContentEncoding).isEmpty() ? m_response.expectedContentLength() : 0;
++        download->didReceiveData(bytesWritten, m_downloadBytesWritten, expected > 0 ? expected : 0);
+         return;
+     }
+ 
+@@ -307,7 +310,7 @@ void NetworkDataTaskCurl::invokeDidReceiveResponse()
+             invalidateAndCancel();
+             break;
+         case PolicyAction::Download: {
+-            m_downloadDestinationFile = FileSystem::openFile(m_pendingDownloadLocation.impl(), FileSystem::FileOpenMode::Truncate, FileSystem::FileAccessPermission::All, { }, !m_allowOverwriteDownload);
++            m_downloadDestinationFile = openPendingDownloadFile(m_allowOverwriteDownload);
+             if (!m_downloadDestinationFile) {
+                 if (m_client)
+                     m_client->didCompleteWithError(ResourceError(CURLE_WRITE_ERROR, m_response.url()));
+diff --git a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.h b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.h
+index 34a4d1cd69..455a54ca62 100644
+--- a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.h
++++ b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.h
+@@ -112,6 +112,7 @@ private:
+     unsigned m_authFailureCount { 0 };
+ 
+     bool m_allowOverwriteDownload { false };
++    uint64_t m_downloadBytesWritten { 0 };
+     FileSystem::FileHandle m_downloadDestinationFile;
+ 
+     bool m_blockingCookies { false };
+diff --git a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
+index 380328669c..d314d05a66 100644
+--- a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
++++ b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
+@@ -494,6 +494,10 @@
+     # the web process the load is for may read it. The handle can only read.
+     [NotSentFromWebContent] MessageParamReply NetworkProcessProxy.OpenLocalFile file
+ 
++    # Windows: the file a download goes to, which the browser process chose and opened for the
++    # network process. The handle can only write.
++    [NotSentFromWebContent] MessageParamReply DownloadProxy.OpenDestinationFile file
++
+     [NotSentFromWebContent] MessageParam VisitedLinkTableController.SetVisitedLinkTable handle
+     [NotSentFromWebContent] MessageParam WebSWClientConnection.SetSWOriginTableSharedMemory handle
+     [NotSentFromWebContent] MessageParam RemoteVideoFrameObjectHeapProxyProcessor.SetSharedVideoFrameMemory storageHandle
+diff --git a/Source/WebKit/UIProcess/Downloads/DownloadProxy.cpp b/Source/WebKit/UIProcess/Downloads/DownloadProxy.cpp
+index 4a6626a969..f7cb027e4c 100644
+--- a/Source/WebKit/UIProcess/Downloads/DownloadProxy.cpp
++++ b/Source/WebKit/UIProcess/Downloads/DownloadProxy.cpp
+@@ -234,6 +234,26 @@ void DownloadProxy::decideDestinationWithSuggestedFilename(const WebCore::Resour
+     });
+ }
+ 
++#if PLATFORM(WIN)
++// The sandboxed network process cannot open files, so it writes a download through a handle from
++// here. The message names no path: the file is the one the client decided on and has created, it
++// is opened once, and the handle can only write to it.
++void DownloadProxy::openDestinationFile(CompletionHandler<void(std::optional<Win32Handle>&&)>&& completionHandler)
++{
++    if (m_downloadIsCancelled || m_destinationFilename.isEmpty() || std::exchange(m_didOpenDestinationFile, true))
++        return completionHandler(std::nullopt);
++
++    std::optional<Win32Handle> file;
++    HANDLE handle = ::CreateFileW(m_destinationFilename.wideCharacters().span().data(), FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
++    if (handle != INVALID_HANDLE_VALUE) {
++        auto opened = Win32Handle::adopt(handle);
++        if (::GetFileType(opened.get()) == FILE_TYPE_DISK)
++            file = WTF::move(opened);
++    }
++    completionHandler(WTF::move(file));
++}
++#endif
++
+ void DownloadProxy::didCreateDestination(const String& path)
+ {
+     protect(client())->didCreateDestination(*this, path);
+diff --git a/Source/WebKit/UIProcess/Downloads/DownloadProxy.h b/Source/WebKit/UIProcess/Downloads/DownloadProxy.h
+index abdbaeba57..a763bff737 100644
+--- a/Source/WebKit/UIProcess/Downloads/DownloadProxy.h
++++ b/Source/WebKit/UIProcess/Downloads/DownloadProxy.h
+@@ -39,6 +39,10 @@
+ #include <wtf/Ref.h>
+ #include <wtf/WeakPtr.h>
+ 
++#if PLATFORM(WIN)
++#include <wtf/win/Win32Handle.h>
++#endif
++
+ OBJC_CLASS NSProgress;
+ 
+ namespace API {
+@@ -146,6 +150,9 @@ public:
+ #endif
+     void willSendRequest(WebCore::ResourceRequest&& redirectRequest, const WebCore::ResourceResponse& redirectResponse, CompletionHandler<void(WebCore::ResourceRequest&&)>&&);
+     void decideDestinationWithSuggestedFilename(const WebCore::ResourceResponse&, String&& suggestedFilename, DecideDestinationCallback&&);
++#if PLATFORM(WIN)
++    void openDestinationFile(CompletionHandler<void(std::optional<Win32Handle>&&)>&&);
++#endif
+ 
+ #if HAVE(MODERN_DOWNLOADPROGRESS)
+     static Vector<uint8_t> activityAccessToken();
+@@ -181,6 +188,9 @@ private:
+     Vector<URL> m_redirectChain;
+     bool m_wasUserInitiated { true };
+     bool m_downloadIsCancelled { false };
++#if PLATFORM(WIN)
++    bool m_didOpenDestinationFile { false };
++#endif
+     const Ref<API::FrameInfo> m_frameInfo;
+     CompletionHandler<void(DownloadProxy*)> m_didStartCallback;
+ #if PLATFORM(COCOA)
+diff --git a/Source/WebKit/UIProcess/Downloads/DownloadProxy.messages.in b/Source/WebKit/UIProcess/Downloads/DownloadProxy.messages.in
+index 59e89486f5..9b35ae7282 100644
+--- a/Source/WebKit/UIProcess/Downloads/DownloadProxy.messages.in
++++ b/Source/WebKit/UIProcess/Downloads/DownloadProxy.messages.in
+@@ -30,6 +30,9 @@ messages -> DownloadProxy {
+     DidReceiveAuthenticationChallenge(WebCore::AuthenticationChallenge challenge, WebKit::AuthenticationChallengeIdentifier challengeID)
+     WillSendRequest(WebCore::ResourceRequest redirectRequest, WebCore::ResourceResponse redirectResponse) -> (WebCore::ResourceRequest newRequest)
+     DecideDestinationWithSuggestedFilename(WebCore::ResourceResponse response, String suggestedFilename) -> (String filename, WebKit::SandboxExtensionHandle handle, enum:bool WebKit::AllowOverwrite allowOverwrite, enum:bool WebKit::UseDownloadPlaceholder useDownloadPlaceholder, URL alternatePlaceholderURL, WebKit::SandboxExtensionHandle placeholderSandboxExtensionHandle, std::span<const uint8_t> placeholderBookmarkData, std::span<const uint8_t> activityAccessToken)
++#if PLATFORM(WIN)
++    OpenDestinationFile() -> (std::optional<Win32Handle> file)
++#endif
+     DidReceiveData(uint64_t bytesWritten, uint64_t totalBytesWritten, uint64_t totalBytesExpectedToWrite)
+     DidCreateDestination(String path)
+     DidFinish()
