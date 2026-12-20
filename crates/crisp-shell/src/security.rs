@@ -8,6 +8,8 @@
 pub enum Failure {
     /// The site's certificate failed verification (expired, wrong host, self-signed, untrusted).
     Certificate,
+    /// The site's certificate, or its certificate company's, was revoked.
+    Revoked,
     /// The secure connection could not be set up (old TLS version, weak cipher or key).
     SecureConnection,
     /// The site's name was not found (DNS).
@@ -49,7 +51,9 @@ pub fn classify(domain: &str, code: i32) -> Option<Failure> {
         "CurlErrorDomain" => Some(match code {
             0 | CURLE_ABORTED_BY_CALLBACK => return None,
             CURLE_PEER_FAILED_VERIFICATION | CURLE_SSL_CERTPROBLEM | CURLE_SSL_ISSUER_ERROR
-            | CURLE_SSL_PINNEDPUBKEYNOTMATCH | CURLE_SSL_INVALIDCERTSTATUS => Failure::Certificate,
+            | CURLE_SSL_PINNEDPUBKEYNOTMATCH => Failure::Certificate,
+            // Set by WebKit patch 0027 for a certificate on the list of revoked ones.
+            CURLE_SSL_INVALIDCERTSTATUS => Failure::Revoked,
             CURLE_SSL_CONNECT_ERROR | CURLE_SSL_CIPHER => Failure::SecureConnection,
             CURLE_COULDNT_RESOLVE_HOST | CURLE_COULDNT_RESOLVE_PROXY => Failure::NotFound,
             CURLE_COULDNT_CONNECT | CURLE_OPERATION_TIMEDOUT | CURLE_GOT_NOTHING | CURLE_SEND_ERROR
@@ -76,6 +80,13 @@ pub fn error_page(failure: Failure, url: &str, domain: &str, code: i32, detail: 
             "certificate refused",
             format!("Crisp refused the connection to <b>{}</b> because its security certificate could not be verified.", escape(&host)),
             "The certificate may be expired, made for a different site, or not issued by a trusted authority. \
+             Someone could be pretending to be this site, so Crisp stopped before sending anything to it. \
+             There is no way to continue to this page.",
+        ),
+        Failure::Revoked => (
+            "certificate revoked",
+            format!("Crisp refused the connection to <b>{}</b> because its security certificate has been revoked.", escape(&host)),
+            "The company that issued this certificate has withdrawn it, for example because its key was stolen. \
              Someone could be pretending to be this site, so Crisp stopped before sending anything to it. \
              There is no way to continue to this page.",
         ),
@@ -191,6 +202,7 @@ mod tests {
     #[test]
     fn certificate_and_handshake_errors_get_a_page() {
         assert_eq!(classify("CurlErrorDomain", 60), Some(Failure::Certificate));
+        assert_eq!(classify("CurlErrorDomain", 91), Some(Failure::Revoked));
         assert_eq!(classify("CurlErrorDomain", 35), Some(Failure::SecureConnection));
         assert_eq!(classify("CurlErrorDomain", 6), Some(Failure::NotFound));
         assert_eq!(classify("CurlErrorDomain", 7), Some(Failure::Unreachable));
@@ -214,6 +226,9 @@ mod tests {
         assert!(html.contains("SSL &lt;peer&gt; (CurlErrorDomain 60)"));
         assert!(!html.contains("<x>"));
         assert!(!html.to_lowercase().contains("continue to the site"));
+        let (title, html) = error_page(Failure::Revoked, "https://a.example/", "CurlErrorDomain", 91, "");
+        assert_eq!(title, "Not loaded: certificate revoked");
+        assert!(html.contains("has been revoked") && html.contains("no way to continue"));
     }
 
     #[test]

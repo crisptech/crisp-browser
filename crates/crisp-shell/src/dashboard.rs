@@ -469,7 +469,7 @@ fn apply() {
 pub fn show_update() {
     let installable = crate::update::app_dir().is_some();
     let has_key = crate::update::source().is_some();
-    let (text, button) = crate::update::describe(&crate::update::state(), has_key, installable);
+    let (text, button) = crate::update::describe(&crate::update::state(), has_key, installable, crate::revoked::active().map(|l| l.made));
     with_dash(|d| {
         set_text(d.update, &text);
         // SAFETY: live child windows.
@@ -504,10 +504,12 @@ fn layout() {
             y += cats_h + pad;
             let row_h = px(22.0);
             let bottom_y = h - pad - row_h;
-            let update_y = bottom_y - pad - row_h;
+            // The update text can take two lines.
+            let update_h = px(30.0);
+            let update_y = bottom_y - pad - update_h;
             let btn_w = px(150.0);
-            MoveWindow(d.update, pad, update_y + px(4.0), (inner - btn_w - pad).max(px(50.0)), label_h, 1);
-            MoveWindow(d.update_btn, pad + inner - btn_w, update_y, btn_w, row_h, 1);
+            MoveWindow(d.update, pad, update_y, (inner - btn_w - pad).max(px(50.0)), update_h, 1);
+            MoveWindow(d.update_btn, pad + inner - btn_w, update_y + (update_h - row_h) / 2, btn_w, row_h, 1);
             let rest = (update_y - pad - y - 2 * (label_h + px(2.0))).max(px(60.0));
             for i in 1..3 {
                 MoveWindow(d.labels[i], pad, y, inner, label_h, 1);

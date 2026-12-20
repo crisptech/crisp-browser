@@ -7,7 +7,8 @@
 #  5. every DLL the browser's processes loaded came from the unpacked folder or from Windows,
 #     never from this repo or its WebKit build;
 #  6. a local MP4 plays and its frames reach the page (second start, rules reused);
-#  7. the profile went to the default place, %LOCALAPPDATA%\Crisp\Profile (a throwaway one).
+#  7. the profile went to the default place, %LOCALAPPDATA%\Crisp\Profile (a throwaway one);
+#  8. the bundled list of revoked certificates is used: revoked.badssl.com is refused.
 # Writes results\package-shell.json. The temporary folder is removed at the end.
 param([string]$Zip = '')
 
@@ -124,6 +125,12 @@ foreach ($proc in Get-Tree $p) {
 $facts.modules = [ordered]@{ fromZip = $fromApp; fromWindows = $fromWindows; fromBuildOrWrongPlace = $wrong.Count; otherSoftware = @($other | Sort-Object -Unique); unreadable = @($unreadable | Sort-Object -Unique) }
 $checks.nothing_loaded_from_the_build = $wrong.Count -eq 0 -and $fromApp -gt 0
 if ($wrong) { "loaded from the wrong place: $($wrong -join '; ')" }
+Stop-Packaged $p
+
+# A site whose certificate was revoked.
+$p = Start-Packaged 'https://revoked.badssl.com/'
+$facts.revokedSite = Wait-Title $p '\w.* - Crisp$' 35
+$checks.revoked_site_refused = $facts.revokedSite -eq 'Not loaded: certificate revoked - Crisp'
 Stop-Packaged $p
 
 # Run 2: a local MP4 (served on 127.0.0.1), second start of the same profile.

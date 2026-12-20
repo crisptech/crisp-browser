@@ -1,0 +1,278 @@
+diff --git a/Source/WebCore/platform/network/curl/CurlRequest.cpp b/Source/WebCore/platform/network/curl/CurlRequest.cpp
+index 6f34cfb3d6..2bb11e8da6 100644
+--- a/Source/WebCore/platform/network/curl/CurlRequest.cpp
++++ b/Source/WebCore/platform/network/curl/CurlRequest.cpp
+@@ -36,6 +36,7 @@
+ #include "NetworkLoadMetrics.h"
+ #include "ResourceError.h"
+ #include "SharedBuffer.h"
++#include <openssl/x509_vfy.h>
+ #include <wtf/CrossThreadCopier.h>
+ #include <wtf/Language.h>
+ #include <wtf/MainThread.h>
+@@ -487,6 +488,12 @@ void CurlRequest::didCompleteTransfer(CURLcode result)
+         });
+     } else {
+         auto type = (result == CURLE_OPERATION_TIMEDOUT && timeoutInterval()) ? ResourceError::Type::Timeout : ResourceError::Type::General;
++#if OS(WINDOWS)
++        // A revoked certificate gets curl's code for that, so the browser can say so. Unlike other
++        // certificate errors, it is not put to the client as a question.
++        if (result == CURLE_PEER_FAILED_VERIFICATION && m_curlHandle && m_curlHandle->getSSLVerifyResult() == X509_V_ERR_CERT_REVOKED)
++            result = CURLE_SSL_INVALIDCERTSTATUS;
++#endif
+         auto resourceError = ResourceError(result, m_request.url(), type);
+ 
+         CertificateInfo certificateInfo;
+diff --git a/Source/WebCore/platform/network/curl/CurlSSLVerifier.cpp b/Source/WebCore/platform/network/curl/CurlSSLVerifier.cpp
+index d6d5147a8a..8522dfc26f 100644
+--- a/Source/WebCore/platform/network/curl/CurlSSLVerifier.cpp
++++ b/Source/WebCore/platform/network/curl/CurlSSLVerifier.cpp
+@@ -32,6 +32,17 @@
+ #include "CurlContext.h"
+ #include "CurlSSLHandle.h"
+ 
++#if OS(WINDOWS)
++#include "RevokedCertificateList.h"
++#include <array>
++#include <mutex>
++#include <openssl/sha.h>
++#include <windows.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/Vector.h>
++#include <wtf/win/Win32Handle.h>
++#endif
++
+ namespace WebCore {
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(x);
+@@ -69,6 +80,82 @@ void CurlSSLVerifier::collectInfo(X509_STORE_CTX* ctx)
+     m_certificateChain = OpenSSL::createCertificateChain(ctx);
+ }
+ 
++#if OS(WINDOWS)
++// The list the browser process names in CRISP_REVOKED_LIST, mapped once and kept until the process
++// ends. Without a list (or with a damaged one) no certificate counts as revoked.
++static const std::optional<RevokedCertificateList>& revokedCertificates()
++{
++    static NeverDestroyed<std::optional<RevokedCertificateList>> list;
++    static std::once_flag once;
++    std::call_once(once, [] {
++        Vector<WCHAR> path(32768);
++        DWORD length = ::GetEnvironmentVariableW(L"CRISP_REVOKED_LIST", path.mutableSpan().data(), path.size());
++        if (!length || length >= path.size())
++            return;
++        // Shared for deletion, so an update can move the file away while it is in use.
++        HANDLE opened = ::CreateFileW(path.span().data(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
++        if (opened == INVALID_HANDLE_VALUE)
++            return;
++        auto file = Win32Handle::adopt(opened);
++        LARGE_INTEGER size { };
++        if (!::GetFileSizeEx(file.get(), &size) || size.QuadPart <= 0 || size.QuadPart > 1024 * 1024 * 1024)
++            return;
++        auto mapping = Win32Handle::adopt(::CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0, nullptr));
++        if (!mapping)
++            return;
++        auto* data = static_cast<const uint8_t*>(::MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, 0));
++        if (!data)
++            return;
++        list.get() = RevokedCertificateList::create(unsafeMakeSpan(data, static_cast<size_t>(size.QuadPart)));
++        if (!list.get())
++            ::UnmapViewOfFile(data);
++    });
++    return list.get();
++}
++
++// SHA-256(SHA-256(issuer's public key) + serial number), first 8 bytes; see scripts/revoked-list.py.
++static std::optional<uint64_t> revocationHash(X509* certificate, X509* issuer)
++{
++    unsigned char* encodedKey = nullptr;
++    int keyLength = i2d_X509_PUBKEY(X509_get_X509_PUBKEY(issuer), &encodedKey);
++    if (keyLength <= 0)
++        return std::nullopt;
++    Vector<uint8_t, 64> input(SHA256_DIGEST_LENGTH);
++    SHA256(encodedKey, keyLength, input.mutableSpan().data());
++    OPENSSL_free(encodedKey);
++
++    const auto* serial = X509_get0_serialNumber(certificate);
++    auto serialBytes = unsafeMakeSpan(static_cast<const uint8_t*>(ASN1_STRING_get0_data(serial)), static_cast<size_t>(std::max(ASN1_STRING_length(serial), 0)));
++    while (!serialBytes.empty() && !serialBytes.front())
++        serialBytes = serialBytes.subspan(1);
++    input.append(serialBytes);
++
++    std::array<uint8_t, SHA256_DIGEST_LENGTH> digest;
++    SHA256(input.span().data(), input.size(), digest.data());
++    uint64_t hash = 0;
++    for (size_t i = 0; i < 8; ++i)
++        hash = hash << 8 | digest[i];
++    return hash;
++}
++
++// Looks at the path that was verified, not at everything the site sent. The site's own certificate
++// is refused whatever the reason it was revoked for. A certificate company's is refused only when its key
++// was stolen: companies also revoke certificates they merely replaced, and working sites still send those.
++static bool isRevoked(X509_STORE_CTX* ctx)
++{
++    const auto& list = revokedCertificates();
++    if (!list)
++        return false;
++    auto* chain = X509_STORE_CTX_get0_chain(ctx);
++    for (int i = 0; i + 1 < sk_X509_num(chain); ++i) {
++        auto hash = revocationHash(sk_X509_value(chain, i), sk_X509_value(chain, i + 1));
++        if (hash && (i ? list->containsCompromisedCompany(*hash) : list->contains(*hash)))
++            return true;
++    }
++    return false;
++}
++#endif
++
+ int CurlSSLVerifier::verifyCallback(int preverified, X509_STORE_CTX* ctx)
+ {
+     auto ssl = static_cast<SSL*>(X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx()));
+@@ -76,6 +163,13 @@ int CurlSSLVerifier::verifyCallback(int preverified, X509_STORE_CTX* ctx)
+     auto verifier = static_cast<CurlSSLVerifier*>(SSL_CTX_get_app_data(sslCtx));
+ 
+     verifier->collectInfo(ctx);
++#if OS(WINDOWS)
++    // Called for each certificate from the root down: at the site's own, the path is complete.
++    if (preverified && !X509_STORE_CTX_get_error_depth(ctx) && isRevoked(ctx)) {
++        X509_STORE_CTX_set_error(ctx, X509_V_ERR_CERT_REVOKED);
++        return 0;
++    }
++#endif
+     // whether the verification of the certificate in question was passed (preverified=1) or not (preverified=0)
+     return preverified;
+ }
+diff --git a/Source/WebCore/platform/network/curl/RevokedCertificateList.h b/Source/WebCore/platform/network/curl/RevokedCertificateList.h
+new file mode 100644
+index 0000000000..3d32a2e68a
+--- /dev/null
++++ b/Source/WebCore/platform/network/curl/RevokedCertificateList.h
+@@ -0,0 +1,128 @@
++/*
++ * Copyright (C) 2026 Crisp Tech.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <algorithm>
++#include <cstdint>
++#include <cstring>
++#include <optional>
++#include <span>
++
++namespace WebCore {
++
++// Reads Crisp's list of revoked certificates (crisp-revoked.bin, made and described by
++// scripts/revoked-list.py): sorted hashes of (issuer key, serial number) with the gaps Rice coded.
++// Every read is checked against the file's size, so a damaged file can only give wrong answers.
++class RevokedCertificateList {
++public:
++    static std::optional<RevokedCertificateList> create(std::span<const uint8_t> file)
++    {
++        static constexpr uint8_t magic[] = { 'C', 'R', 'I', 'S', 'P', 'R', 'E', 'V' };
++        if (file.size() < headerSize || !std::equal(std::begin(magic), std::end(magic), file.begin()) || load<uint32_t>(file, 8) != 1)
++            return std::nullopt;
++        RevokedCertificateList list;
++        list.m_bits = load<uint32_t>(file, 12);
++        auto companies = load<uint32_t>(file, 32);
++        list.m_bucketBits = load<uint32_t>(file, 36);
++        list.m_lowBits = load<uint32_t>(file, 40);
++        uint64_t streamSize = load<uint32_t>(file, 44);
++        if (list.m_bits > 60 || list.m_bucketBits > 16 || list.m_bucketBits >= list.m_bits || !list.m_lowBits || list.m_lowBits > 40)
++            return std::nullopt;
++        uint64_t indexSize = 4 * ((uint64_t { 1 } << list.m_bucketBits) + 1);
++        if (headerSize + indexSize + uint64_t { 8 } * companies + streamSize != file.size())
++            return std::nullopt;
++        list.m_index = file.subspan(headerSize, indexSize);
++        list.m_companies = file.subspan(headerSize + indexSize, size_t { 8 } * companies);
++        list.m_stream = file.last(streamSize);
++        return list;
++    }
++
++    // The certificate was revoked, for whatever reason.
++    bool contains(uint64_t hash) const
++    {
++        uint64_t value = hash >> (64 - m_bits);
++        unsigned restBits = m_bits - m_bucketBits;
++        size_t bucket = value >> restBits;
++        uint64_t target = value & ((uint64_t { 1 } << restBits) - 1);
++        uint64_t position = load<uint32_t>(m_index, 4 * bucket);
++        uint64_t end = std::min<uint64_t>(load<uint32_t>(m_index, 4 * bucket + 4), uint64_t { 8 } * m_stream.size());
++        uint64_t current = 0;
++        while (position < end) {
++            uint64_t high = 0;
++            while (position < end && !bit(position)) {
++                ++high;
++                ++position;
++            }
++            ++position;
++            if (position + m_lowBits > end)
++                return false;
++            uint64_t low = 0;
++            for (unsigned i = 0; i < m_lowBits;) {
++                unsigned offset = (position + i) & 7;
++                unsigned count = std::min(8 - offset, m_lowBits - i);
++                low |= uint64_t { (m_stream[(position + i) >> 3] >> offset) & ((1u << count) - 1) } << i;
++                i += count;
++            }
++            position += m_lowBits;
++            current += high << m_lowBits | low;
++            if (current >= target)
++                return current == target;
++        }
++        return false;
++    }
++
++    // The certificate belongs to a certificate company and was revoked because its key was stolen.
++    bool containsCompromisedCompany(uint64_t hash) const
++    {
++        for (size_t i = 0; i < m_companies.size(); i += 8) {
++            if (load<uint64_t>(m_companies, i) == hash)
++                return true;
++        }
++        return false;
++    }
++
++private:
++    static constexpr size_t headerSize = 48;
++
++    template<typename T> static T load(std::span<const uint8_t> data, size_t offset)
++    {
++        T value { };
++        if (offset + sizeof(T) <= data.size())
++            std::memcpy(&value, data.subspan(offset).data(), sizeof(T));
++        return value;
++    }
++
++    bool bit(uint64_t position) const { return m_stream[position >> 3] >> (position & 7) & 1; }
++
++    unsigned m_bits { 0 };
++    unsigned m_bucketBits { 0 };
++    unsigned m_lowBits { 0 };
++    std::span<const uint8_t> m_index;
++    std::span<const uint8_t> m_companies;
++    std::span<const uint8_t> m_stream;
++};
++
++} // namespace WebCore

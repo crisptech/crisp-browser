@@ -54,8 +54,21 @@ public static class Quiet {
     IntPtr p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return false;
     bool r; IsProcessInJob(p, job, out r); CloseHandle(p); return r;
   }
-  // Visible windows of the run on the desktop this script runs on.
-  static int Leaked() { int n = 0; EnumWindows(delegate(IntPtr h, IntPtr l) { if (IsWindowVisible(h) && Ours(h)) n++; return true; }, IntPtr.Zero); return n; }
+  // A visible window of the run on the desktop this script runs on.
+  // Returns what they are (class, program, size), or null.
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, int[] r);
+  static string Leaked() {
+    string found = null;
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      if (found == null && IsWindowVisible(h) && Ours(h)) {
+        var c = new StringBuilder(64); GetClassNameW(h, c, 64); uint pid; GetWindowThreadProcessId(h, out pid); var r = new int[4]; GetWindowRect(h, r);
+        if (r[2] <= r[0] || r[3] <= r[1]) return true; // Nothing to see: console programs have such a window.
+        string name = "?"; try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch (Exception) { }
+        found = c + " of " + name + ", " + (r[2] - r[0]) + "x" + (r[3] - r[1]);
+      }
+      return true; }, IntPtr.Zero);
+    return found;
+  }
 
   // On any desktop but the normal one, Windows puts input indicator windows (classes "UAC...") on
   // top of the active program. Scripts that look for a process's main window would find those.
@@ -101,7 +114,7 @@ public static class Quiet {
       var clock = System.Diagnostics.Stopwatch.StartNew(); double peak = 0; long lastCpu = 0; double lastAt = 0; int focus = 0; string end = "finished";
       while (WaitForSingleObject(pi.process, 50) != 0) {
         if (Ours(GetForegroundWindow())) focus++;
-        if (Leaked() > 0) { end = "ENDED: a test window appeared on the visible desktop"; break; }
+        string leak = Leaked(); if (leak != null) { end = "ENDED: a test window appeared on the visible desktop (" + leak + ")"; break; }
         if (clock.Elapsed.TotalSeconds > timeoutSeconds) { end = "ENDED: took longer than " + timeoutSeconds + " s"; break; }
         double now = clock.Elapsed.TotalSeconds;
         if (now - lastAt >= 2) {

@@ -5,11 +5,12 @@
 # table, starting from WebKit2.dll and WebKit's three process programs), the Visual C++ runtime
 # DLLs those import (copied from this machine's Visual Studio redistributable folder, which
 # Microsoft allows apps to ship), WebKit's page resources (media controls, icons, site quirks;
-# not the Web Inspector, which Crisp does not use), the filter lists in third_party\filters if
-# present, README, CHANGELOG, LICENSE and the licences of everything bundled.
+# not the Web Inspector, which Crisp does not use), the list of revoked certificates
+# (third_party\revoked, at most 7 days old), the filter lists in third_party\filters if present,
+# README, CHANGELOG, LICENSE and the licences of everything bundled.
 #
-# Usage: powershell -File scripts\package.ps1 [-NoFilters]
-param([switch]$NoFilters)
+# Usage: powershell -File scripts\package.ps1 [-NoFilters] [-NoRevokedList]
+param([switch]$NoFilters, [switch]$NoRevokedList)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -131,6 +132,17 @@ $res = Join-Path $stage 'WebKit.resources'
 New-Item -ItemType Directory -Force $res | Out-Null
 Get-ChildItem (Join-Path $bin 'WebKit.resources') -Directory | Where-Object Name -ne 'WebInspectorUI' | ForEach-Object { Copy-Item $_.FullName $res -Recurse }
 
+# The list of revoked certificates (scripts\revoked-list.py fetch, then build). It must be fresh: an
+# old one misses many of the revocations that matter most.
+$list = Join-Path $repo 'third_party\revoked\crisp-revoked.bin'
+if (-not $NoRevokedList) {
+    if (-not (Test-Path $list)) { throw 'no list of revoked certificates: run scripts\revoked-list.py fetch and build, or pass -NoRevokedList' }
+    $made = [DateTimeOffset]::FromUnixTimeSeconds([BitConverter]::ToInt64([IO.File]::ReadAllBytes($list), 16))
+    $age = ([DateTimeOffset]::UtcNow - $made).TotalDays
+    if ($age -gt 7) { throw "the list of revoked certificates is $([int]$age) days old: fetch and build a new one" }
+    Copy-Item $list $stage
+    "revoked certificates as of $($made.ToString('yyyy-MM-dd'))"
+}
 $filters = Get-ChildItem (Join-Path $repo 'third_party\filters') -Filter *.txt -ErrorAction SilentlyContinue
 if ($filters -and -not $NoFilters) {
     New-Item -ItemType Directory -Force (Join-Path $stage 'filters') | Out-Null
@@ -182,6 +194,15 @@ if ($filters -and -not $NoFilters) {
   (https://easylist.to/), unchanged, dual licensed under GPL 3.0 or later and Creative Commons
   Attribution-ShareAlike 3.0 or later (https://easylist.to/pages/licence.html). Crisp uses
   them under CC BY-SA. Versions: $(( $filters | ForEach-Object { $v = (Select-String -Path $_.FullName -Pattern '^! Version: (\d+)' | Select-Object -First 1).Matches[0].Groups[1].Value; "$($_.BaseName) $v" }) -join ', ').
+"@
+}
+if (-not $NoRevokedList) {
+    $notice += @"
+
+- crisp-revoked.bin: a list of revoked certificates computed by scripts\revoked-list.py from the
+  revocation lists certificate companies publish. Their addresses and certificates come from the
+  Common CA Database (CCADB, https://www.ccadb.org/), whose data is licensed under the Community
+  Data License Agreement, Permissive, Version 2.0 (https://cdla.dev/permissive-2-0/).
 "@
 }
 Set-Content -Encoding utf8 (Join-Path $stage 'THIRD-PARTY-NOTICES.txt') $notice

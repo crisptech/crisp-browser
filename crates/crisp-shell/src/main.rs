@@ -1,6 +1,7 @@
 //! crisp: the Crisp browser.
 //!
-//! Usage: `crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--compositing]`
+//! Usage: `crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB]
+//! [--revoked-list FILE] [--compositing]`
 //!
 //! - `URL`: page to open (anything the address bar accepts, including a search).
 //! - `--profile DIR`: where cookies, cache and site data are kept.
@@ -12,6 +13,8 @@
 //!   privacy dashboard, or 1000). Above it, the tabs used least recently go to sleep: their
 //!   pages close and load again, with history and scroll position, when selected.
 //!   `--ram-cap 0` keeps every tab awake.
+//! - `--revoked-list FILE`: list of revoked certificates (scripts\revoked-list.py). Default:
+//!   `crisp-revoked.bin` next to crisp.exe.
 //! - `--compositing`: turn GPU compositing on (it renders a black page in the current
 //!   WebKit Cairo build, so it is off by default).
 //!
@@ -27,6 +30,7 @@ mod blocking;
 mod lowlabel;
 mod browser;
 mod dashboard;
+mod revoked;
 mod security;
 mod settings;
 mod sleep;
@@ -44,6 +48,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     let mut filters = Vec::new();
     let mut no_block = false;
     let mut ram_cap_mb = None;
+    let mut revoked_list = None;
     let mut after_pid = None;
     let mut args = args.peekable();
     while let Some(a) = args.next() {
@@ -52,6 +57,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
             "--compositing" => compositing = true,
             "--filters" => filters.push(PathBuf::from(args.next().ok_or("--filters needs a file")?)),
             "--no-block" => no_block = true,
+            "--revoked-list" => revoked_list = Some(PathBuf::from(args.next().ok_or("--revoked-list needs a file")?)),
             "--ram-cap" => {
                 let v = args.next().ok_or("--ram-cap needs a size in MB")?;
                 ram_cap_mb = Some(v.parse().map_err(|_| format!("--ram-cap needs a size in MB, not {v}"))?);
@@ -70,11 +76,12 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     if let Some(pid) = after_pid {
         update::wait_for(pid);
     }
-    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), compositing, filters, ram_cap_mb })
+    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), compositing, filters, ram_cap_mb, revoked_list })
 }
 
 fn main() {
-    let opts = match parse_args(std::env::args().skip(1)) {
+    let opts = parse_args(std::env::args().skip(1)).and_then(|o| revoked::use_list(o.revoked_list.clone()).map(|_| o));
+    let opts = match opts {
         Ok(o) => o,
         Err(e) => {
             win32::message_box(std::ptr::null_mut(), &e, "Crisp", win32::MB_OK | win32::MB_ICONERROR);
@@ -137,6 +144,7 @@ mod tests {
     fn rejects_bad_options() {
         assert!(parse(&["--filters"]).is_err());
         assert!(parse(&["--profile"]).is_err());
+        assert!(parse(&["--revoked-list"]).is_err());
         assert!(parse(&["--nope"]).is_err());
     }
 }

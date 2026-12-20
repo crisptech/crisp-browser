@@ -9,7 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROOT, '..');
-const CRISP_EXE = path.join(REPO, 'target', 'automation', 'release', 'crisp.exe');
+// TRIAL_CRISP_EXE runs another such build, for comparisons (it uses the WebKit next to it).
+const CRISP_EXE = process.env.TRIAL_CRISP_EXE || path.join(REPO, 'target', 'automation', 'release', 'crisp.exe');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 

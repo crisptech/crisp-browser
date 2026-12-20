@@ -1,0 +1,46 @@
+﻿{
+    "passed":  8,
+    "of":  8,
+    "checks":  [
+                   {
+                       "name":  "revoked site, list does not name it",
+                       "pass":  true,
+                       "title":  "revoked.badssl.com - Crisp"
+                   },
+                   {
+                       "name":  "revoked site, real list",
+                       "pass":  true,
+                       "title":  "Not loaded: certificate revoked - Crisp"
+                   },
+                   {
+                       "name":  "revoked site inside a page",
+                       "pass":  true,
+                       "title":  "revoked refused, good loaded - Crisp"
+                   },
+                   {
+                       "name":  "good site, real list (example.com)",
+                       "pass":  true,
+                       "title":  "Example Domain - Crisp"
+                   },
+                   {
+                       "name":  "good site, real list (wikipedia.org)",
+                       "pass":  true,
+                       "title":  "Web browser - Wikipedia - Crisp"
+                   },
+                   {
+                       "name":  "own certificate on the list",
+                       "pass":  true,
+                       "title":  "Not loaded: certificate revoked - Crisp"
+                   },
+                   {
+                       "name":  "company\u0027s certificate stolen",
+                       "pass":  true,
+                       "title":  "Not loaded: certificate revoked - Crisp"
+                   },
+                   {
+                       "name":  "company\u0027s certificate replaced",
+                       "pass":  true,
+                       "title":  "Web browser - Wikipedia - Crisp"
+                   }
+               ]
+}

@@ -11,7 +11,11 @@
 #  6. "Restart now" puts it in (new crisp.exe, a filter list the user added kept) and starts the
 #     new version (its dashboard says 99.0.0) on the page shown before;
 #  7. the old files are removed once the old version has ended;
-#  8. a downloaded update (99.0.1) also goes in when Crisp is simply closed.
+#  8. a downloaded update (99.0.1) also goes in when Crisp is simply closed;
+#  9. with the newest Crisp, the button asks for the list of revoked certificates: an older list is
+#     not offered, a list file changed after signing is refused;
+# 10. a list that does not match its signed SHA-256 is refused and the installed one stays;
+# 11. a newer list goes in while Crisp runs, and the restarted Crisp uses it.
 # The "new version" is this crisp.exe built with CRISP_VERSION_OVERRIDE=99.0.0 (in
 # target\update-test), packed like a release. Updates are signed with a throwaway key made by
 # scripts\update-key.ps1 in the temporary folder and given to Crisp through
@@ -76,14 +80,14 @@ function New-Zip([string]$stage, [string]$zip, [hashtable]$extra = @{}) {
   } finally { $a.Dispose(); $out.Dispose() }
 }
 # Signs text with the throwaway key (as scripts\sign-update.ps1 does) into crisp-update.txt/.sig.
-function Write-Signed([string]$text) {
+function Write-Signed([string]$text, [string]$name = 'crisp-update') {
   $entropy = [Text.Encoding]::ASCII.GetBytes('Crisp update key 1')
   $blob = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes("$work\key\k.key"), $entropy, 'CurrentUser')
   $s = New-Object Security.Cryptography.ECDsaCng ([Security.Cryptography.CngKey]::Import($blob, [Security.Cryptography.CngKeyBlobFormat]::EccPrivateBlob))
   $s.HashAlgorithm = [Security.Cryptography.CngAlgorithm]::Sha256
   $bytes = [Text.Encoding]::UTF8.GetBytes($text)
-  [IO.File]::WriteAllBytes("$work\srv\crisp-update.txt", $bytes)
-  [IO.File]::WriteAllText("$work\srv\crisp-update.sig", (-join ($s.SignData($bytes) | ForEach-Object { $_.ToString('x2') })))
+  [IO.File]::WriteAllBytes("$work\srv\$name.txt", $bytes)
+  [IO.File]::WriteAllText("$work\srv\$name.sig", (-join ($s.SignData($bytes) | ForEach-Object { $_.ToString('x2') })))
 }
 function Hash([string]$f) { (Get-FileHash $f -Algorithm SHA256).Hash }
 
@@ -186,7 +190,7 @@ try {
   $dash = Open-Dash $p.MainWindowHandle
   Start-Sleep -Seconds 3
   $facts.idleText = Get-UpdateText $dash
-  $checks.nothing_asked_before_the_button = (Requests).Count -eq 0 -and $facts.idleText -match '^Crisp 0\.\d+\.\d+, built \d{4}-\d\d-\d\d\. Crisp checks only when you press'
+  $checks.nothing_asked_before_the_button = (Requests).Count -eq 0 -and $facts.idleText -match '^Crisp 0\.\d+\.\d+, built \d{4}-\d\d-\d\d\. Revoked certificates as of \d{4}-\d\d-\d\d\. Crisp checks only when you press'
 
   # 2. An update file changed after signing.
   Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize $((Get-Item $goodZip).Length)`nsha256 $((Hash $goodZip).ToLower())`nfolder $newName`n"
@@ -274,6 +278,60 @@ try {
     $new.WaitForExit(20000) | Out-Null
     $checks.closing_installs_downloaded_update = $r.Text -match '99\.0\.1 is downloaded' -and -not $beforeClose -and $new.HasExited -and
       (Test-Path "$app\marker-99.0.1.txt") -and (Get-Content "$app\filters\mine.txt") -eq '||added-by-the-user.example^'
+
+    # 9 to 11. The list of revoked certificates. The app folder now holds the 99.0.0 crisp.exe.
+    function New-List([string]$path, [long]$made) {
+      $b = [IO.File]::ReadAllBytes("$app\crisp-revoked.bin"); [BitConverter]::GetBytes($made).CopyTo($b, 16); [IO.File]::WriteAllBytes($path, $b)
+    }
+    function Get-ListText([string]$path, [long]$made) { "crisp-revoked 1`nmade $made`nurl $base/crisp-revoked.bin`nsize $((Get-Item $path).Length)`nsha256 $((Hash $path).ToLower())`n" }
+    $installed = [BitConverter]::ToInt64([IO.File]::ReadAllBytes("$app\crisp-revoked.bin"), 16)
+    $listBefore = Hash "$app\crisp-revoked.bin"
+    Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize 1`nsha256 $((Hash $goodZip).ToLower())`nfolder $newName`n"
+    $p = Start-App "$base/page.html"
+    $dash = Open-Dash $p.MainWindowHandle
+    New-List "$work\srv\crisp-revoked.bin" ($installed - 86400)
+    Write-Signed (Get-ListText "$work\srv\crisp-revoked.bin" ($installed - 86400)) 'crisp-revoked'
+    Press $dash
+    $facts.olderList = (Wait-Text $dash 'is the newest version' 15).Text
+    New-List "$work\srv\crisp-revoked.bin" ($installed + 86400)
+    $listText = Get-ListText "$work\srv\crisp-revoked.bin" ($installed + 86400)
+    Write-Signed $listText 'crisp-revoked'
+    [IO.File]::WriteAllText("$work\srv\crisp-revoked.txt", $listText.Replace("made $($installed + 86400)", "made $($installed + 99999)"))
+    Press $dash
+    $facts.changedListFile = (Wait-Text $dash 'could not be checked|is available' 15).Text
+    $checks.older_or_changed_list_not_offered = $facts.olderList -match 'So is its list of revoked certificates' -and $facts.changedListFile -match 'signature is not valid' -and -not ((Requests) -match '\.bin$')
+
+    Write-Signed $listText 'crisp-revoked'
+    $b = [IO.File]::ReadAllBytes("$work\srv\crisp-revoked.bin"); $b[5000] = $b[5000] -bxor 1; [IO.File]::WriteAllBytes("$work\srv\crisp-revoked.bin", $b)
+    Press $dash
+    $facts.listOffered = (Wait-Text $dash 'is available' 15).Text
+    Press $dash
+    $facts.changedList = (Wait-Text $dash 'failed' 60).Text
+    $checks.changed_list_refused = $facts.listOffered -match 'newer list of revoked certificates' -and $facts.changedList -match 'does not match the signed size and SHA-256' -and
+      (Hash "$app\crisp-revoked.bin") -eq $listBefore -and -not (Test-Path "$app\.update")
+
+    New-List "$work\srv\crisp-revoked.bin" ($installed + 86400)
+    Press $dash
+    Wait-Text $dash 'is available' 15 | Out-Null
+    Press $dash
+    $r = Wait-Text $dash 'is in place|failed' 60
+    $facts.listInstalled = $r.Text; $facts.listInstallMs = $r.Ms
+    $listIn = (Hash "$app\crisp-revoked.bin") -eq (Hash "$work\srv\crisp-revoked.bin")
+    $oldPid = $p.Id
+    Press $dash
+    $p.WaitForExit(20000) | Out-Null
+    $new = $null
+    for ($i = 0; $i -lt 150 -and -not $new; $i++) {
+      Start-Sleep -Milliseconds 200
+      $new = Get-Process crisp -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $oldPid -and (Test-BrowserWindow $_) -and $_.Path -and $_.Path.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+    }
+    $dash = Open-Dash $new.MainWindowHandle
+    Start-Sleep -Milliseconds 300
+    $facts.listAfterRestart = Get-UpdateText $dash
+    $date = [DateTimeOffset]::FromUnixTimeSeconds($installed + 86400).ToString('yyyy-MM-dd')
+    $t3 = Get-Date
+    while ((Test-Path "$app\.old") -and ((Get-Date) - $t3).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 250 }
+    $checks.newer_list_goes_in = $listIn -and $facts.listAfterRestart -match "Revoked certificates as of $date" -and -not (Test-Path "$app\.old")
   } else {
     $checks.restart_installs_new_version = $false
     $checks.old_files_removed = $false

@@ -58,6 +58,8 @@ pub struct Options {
     pub compositing: bool,
     /// Filter list files for ad and tracker blocking; empty turns blocking off.
     pub filters: Vec<PathBuf>,
+    /// List of revoked certificates; None uses the one next to crisp.exe.
+    pub revoked_list: Option<PathBuf>,
     /// Memory cap for the whole browser in MB for this run; 0 keeps every tab awake. `None`
     /// uses the cap saved in the profile (set in the dashboard), or the default.
     pub ram_cap_mb: Option<u64>,
@@ -989,7 +991,9 @@ fn update_chrome() {
             if asleep > 0 {
                 status.push_str(&format!("    {asleep} {} asleep", if asleep == 1 { "tab" } else { "tabs" }));
             }
-            if let Some(note) = crate::update::age_note(crate::update::built_unix(), crate::update::now_unix()) {
+            let now = crate::update::now_unix();
+            let old_list = || crate::revoked::age_note(crate::revoked::active().map(|l| l.made), now);
+            if let Some(note) = crate::update::age_note(crate::update::built_unix(), now).or_else(old_list) {
                 status.push_str("    ");
                 status.push_str(&note);
             }

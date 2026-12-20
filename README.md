@@ -13,7 +13,8 @@ dashboard shows its gaps in red until they are fixed.
 details, or anything you would not want another program on your PC to read. Use it for
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
-process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026):
+process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
+revoked certificates on 2026-12-20 (patch 0027):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -22,19 +23,19 @@ process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001
 | GPU process sandboxed | **Yes.** WebKit's GPU process, which draws every page from the drawing commands page processes send it, runs in its own AppContainer with no capabilities, in a job that allows it no other processes. It is blocked from all 7 checks (0 before; `trial\probe-shell.ps1 -Process gpu`). Its AppContainer is not the page process's, so a page process cannot open it either (its access list names only your account, administrators, the system and its own AppContainer). WebGL and the 2D canvas still draw and read back (`trial\gpu-shell.ps1`, 4 of 4). If the AppContainer cannot be used, it falls back to Low integrity. | Sandboxed |
 | Exploit protections | 13 of 16 (8 in 0.1.0): DEP, ASLR and Control Flow Guard on in all 4 processes, Arbitrary Code Guard on in the network process. The WebKit processes also block legacy DLL injection points and DLLs from network shares or low-integrity files, and inherit only their IPC handle (`trial\security-shell.ps1`, `trial\mitigations-shell.ps1`). Arbitrary Code Guard cannot go on in the page process while it runs a JavaScript JIT. WebKit's third-party libraries (curl, LibreSSL, SQLite and others from vcpkg) are not built with Control Flow Guard yet. | 22 of 28 |
 | crisp-guard score | 96 of 100 with a 5-minute idle test (sandbox 30/30, protections 16.25/20, idle traffic 20/20, Google contact 15/15, memory 15/15; `trial\results\guard-idle-crisp-blankpage.json`), against 86 in 0.11.0 (GPU process not sandboxed) and 76 in 0.9.0 (network process not sandboxed either). Without the idle test: 95, against 83 in 0.11.0, 70 in 0.9.0, 58 in 0.2.0 and 50 in 0.1.0. | 66 of 100 (idle traffic 0/20) |
-| Broken HTTPS refused | 7 of 7 refused (expired, wrong host, self-signed, untrusted root, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
-| Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 8 of 8 refused pages explained (the 7 above plus an unknown site), against 0 in 0.1.0. | Warning page |
-| Revoked certificates | **Not checked.** revoked.badssl.com loads and is labelled "Secure (HTTPS)". | Partly checked |
+| Broken HTTPS refused | 8 of 8 refused (expired, wrong host, self-signed, untrusted root, revoked, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
+| Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 9 of 9 refused pages explained (the 8 above plus an unknown site), against 0 in 0.1.0. | Warning page |
+| Revoked certificates | **Checked on this PC, with gaps.** Crisp carries a list of 7,920,324 revoked certificates and looks every site up in it, so nobody is told which sites you visit. revoked.badssl.com is refused, with no way past it (it loaded up to 0.14.0). Of 153 test sites that certificate companies keep with a revoked certificate, the list catches 126; it flags none of their 157 test sites with a good one. **Gaps:** certificates issued by Google (YouTube, Discord and Notion use them) are not covered, because Crisp never contacts Google, and the list is only as new as your last update: 9% of its entries were less than a week old. See "Revoked certificates" below. | Partly checked |
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". It does not yet flag HTTPS pages that pull in plain HTTP parts. | Yes |
 | Phishing and malware warnings | **None** (Safe Browsing is a Google service; no replacement yet). | Yes |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
-| Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 9 of 9 on this PC). 0.9.0 is the first version with the signing key built in and the first published release; 0.8.0 and older cannot update themselves. 0.9.1 is the first update a copy can receive. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
+| Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 12 of 12 on this PC). 0.9.0 is the first version with the signing key built in and the first published release; 0.8.0 and older cannot update themselves. 0.9.1 is the first update a copy can receive. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
 What would change this verdict: above all security updates actually shipping through the new
 update path (the signing key and the first release exist since 0.9.0; WebKit is not yet kept
-current), then revocation checks.
+current).
 Crisp's 96 beats Brave's 66 on idle traffic (0 servers against 10) and on the sandbox (30 of 30
 against 20). The sandbox points count sandboxed processes, not what they can still do: Crisp's
 page and GPU processes pass all 7 probe checks and its network process 6.
@@ -54,23 +55,24 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.14.0: 115 files, 65.3 MB zipped, 176.8 MB unpacked): `crisp.exe`,
+- Contents (0.15.0: 116 files, 89.6 MB zipped, 201.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
-  and EasyPrivacy in `filters\` (when present in `third_party\filters`), README, CHANGELOG,
+  and EasyPrivacy in `filters\` (when present in `third_party\filters`), the list of revoked
+  certificates (`crisp-revoked.bin`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,620 places in 0.14.0), so the zip does not carry the builder's
+  path of the same length (3,620 places in 0.15.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
-Checked by `trial\package-shell.ps1` (7 of 7): the zip unpacks to a temporary folder outside
+Checked by `trial\package-shell.ps1` (8 of 8): the zip unpacks to a temporary folder outside
 the repo and starts with PATH cut down to Windows' own folders; an HTTPS page loads and shows
 "Secure (HTTPS)" (certificates come from Windows' store); the bundled lists block (112,715
 rules); the page process runs in its AppContainer; of the DLLs the browser's processes
-loaded, 156 came from the unpacked folder (the Visual C++ runtime included) and 220 to 231 from
+loaded, 156 came from the unpacked folder (the Visual C++ runtime included) and 220 to 254 from
 Windows, none from the build; a local MP4 plays with its frames reaching the page; the profile
-went to `%LOCALAPPDATA%\Crisp\Profile`. Not yet checked on a second PC or in a fresh Windows
+went to `%LOCALAPPDATA%\Crisp\Profile`; revoked.badssl.com is refused. Not yet checked on a second PC or in a fresh Windows
 install: this one has the Visual C++ runtime installed, but the check shows the packaged copy
 is the one loaded.
 
@@ -96,15 +98,22 @@ network). Pressing the button:
    Filter lists you added to `filters\` stay. "Restart now" starts the new version on the page
    you were looking at; it waits for the old one to close, then deletes `.old`.
 
-Checked by `trial\update-shell.ps1` (9 of 9, about 30 seconds, on an unpacked zip with a
+When Crisp is already the newest version, the same button then asks github.com for the newest list
+of revoked certificates (`crisp-revoked.txt` and `.sig`, signed with the same key) and offers it
+only if it is newer than yours. The list (25 MB) must match its signed size and SHA-256, and Crisp
+uses it after a restart. An update never replaces a newer list with an older one. A list 30 days
+old gets a note in the status bar, like an old build.
+
+Checked by `trial\update-shell.ps1` (12 of 12, about 1 minute, on an unpacked zip with a
 throwaway test key and a server on 127.0.0.1): the zip's crisp.exe carries the key in
 `update-key.pub` and shows the button (not pressed); nothing is
 requested before the button; a changed update file, a zip with one byte changed and a signed
-zip with a `../` entry are all refused with the files unchanged; the real update (72.4 MB)
-checks in 110 ms and downloads, checks and unpacks in 0.66 s without touching the running
+zip with a `../` entry are all refused with the files unchanged; the real update (96.7 MB)
+checks in 117 ms and downloads, checks and unpacks in 1.1 s without touching the running
 copy's files; "Restart now" puts it in, keeps a user's filter list and starts the new version
-in 0.40 s on the same page, which then removes the old files; a second update goes in when
-Crisp is simply closed. A test against github.com itself
+in 0.66 s on the same page, which then removes the old files; a second update goes in when
+Crisp is simply closed; an older list of revoked certificates is not offered, a changed one is
+refused, and a newer one goes in and is used after the restart. A test against github.com itself
 (`cargo test -p crisp-shell -- --ignored`, 1.9 s) fetches the published release's update file
 over TLS, checks it with the key built into crisp.exe, and refuses it under another key.
 The updater adds 88 KB to crisp.exe (557,568 bytes against 467,456 in 0.8.0). Start time,
@@ -124,21 +133,58 @@ not finish or undo it).
    passphrase (PBKDF2-SHA256, 600,000 rounds, AES-256 with HMAC-SHA256) to a USB stick or other
    drive away from this PC (the script checks the drive is ready before asking for it). A
    lost key means existing copies can never update again; `-Restore <file>` puts a backup back.
-2. `cargo build --release`, then `powershell -File scripts\package.ps1`.
+2. `python scripts\revoked-list.py fetch` (about 450 MB, 30 minutes), then `build`, for a fresh list
+   of revoked certificates; `cargo build --release`; then `powershell -File scripts\package.ps1`,
+   which refuses a list older than 7 days.
 3. `powershell -File scripts\sign-update.ps1` writes `crisp-update.txt` and `crisp-update.sig`
    next to the zip, after checking the signature against `update-key.pub`.
 4. Upload the zip and both files to the GitHub release for the tag, published as the latest
    release (Crisp asks for `releases/latest/download/`, which skips pre-releases).
+5. Between releases, renew the list: `fetch` and `build` as above, then
+   `powershell -File scripts\sign-update.ps1 -RevokedList third_party\revoked\crisp-revoked.bin`, and
+   upload `crisp-revoked.txt`, `crisp-revoked.sig` and `crisp-revoked.bin` to the release
+   `revoked-list`, marked as a pre-release so that it never becomes the latest one.
+
+### Revoked certificates
+
+When a certificate's key is stolen or a certificate was issued by mistake, its company revokes it,
+but a browser only notices if it looks. Asking the company about each site would tell it which sites
+you visit. Crisp looks in a list on your PC instead (`crisp-revoked.bin`, next to `crisp.exe`).
+
+- `scripts\revoked-list.py` builds it from the lists that certificate companies publish, found
+  through the Common CA Database (ccadb.org). Each list's signature is checked against the company's
+  certificate. On 2026-12-20: 21,415 lists used; 9 could not be fetched, 3 had a signature that does
+  not match and 1 was unreadable; the 8,877 lists on Google's servers were left out.
+- It holds 7,920,324 certificates in 25.5 MB, as short fingerprints. The price of that size is a
+  false alarm for about 1 in 17 million good certificates. It flags none of the 157 test sites
+  with a good certificate and none of the 28 HTTPS hosts of the site list.
+- A site whose own certificate is on the list is refused for any reason the company gave. If the
+  certificate of the company that issued it was revoked, the site is refused only when that
+  company's key was stolen: a replaced one says nothing about the sites below it.
+- The check runs in the sandboxed network process, for every HTTPS connection: pages, pictures,
+  scripts and background requests. One lookup takes 2.3 µs. Memory, page loads and script speed show
+  no difference from 0.14.0 (network process 254 to 256 MB on both).
+- Not covered: certificates issued by Google, certificates revoked after the list was made, and 27 of
+  the 153 revoked test sites, some of them because the company's own public list does not name them.
+  The answers some sites attach themselves (OCSP stapling) are not used: of the 25 missed test sites
+  asked, 8 sent one, and all 8 said "good".
+- A missing or damaged list does not stop Crisp; nothing then counts as revoked, and the privacy
+  dashboard says "No list of revoked certificates".
+
+Checked by `trial\revoked-shell.ps1` (8 of 8): revoked.badssl.com loads with a list that does not
+name it and is refused with the real one, also when another page requests it; ordinary sites load; a
+made-up list that names example.com blocks it; and an issuer marked as stolen blocks its site while
+one marked as replaced does not.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `crates/crisp-guard` | The privacy and safety monitor behind the dashboard. Built. |
-| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) and updates on request (`src/update.rs`). v0 works; see below. |
+| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) updates on request (`src/update.rs`) and the list of revoked certificates (`src/revoked.rs`). v0 works; see below. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. Network blocking works in crisp-shell; element hiding and scriptlets are not wired in yet. |
-| `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files). |
+| `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`). |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
 
 ## crisp-guard
@@ -237,7 +283,7 @@ Invoke-WebRequest https://easylist.to/easylist/easyprivacy.txt -OutFile target\r
 
 Without them the status bar says "Ad blocking off" and pages load unfiltered.
 
-`crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--compositing]`
+`crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--revoked-list FILE] [--compositing]`
 
 - `URL`: a web address or search words, the same as the address bar.
 - `--profile DIR`: where cookies, cache and site data are kept. Default
@@ -249,6 +295,8 @@ Without them the status bar says "Ad blocking off" and pages load unfiltered.
 - `--ram-cap MB`: memory for the whole browser, all its processes together, for this run
   (default: the cap set in the privacy dashboard, or 1000). `--ram-cap 0` keeps every tab
   awake. It does not change the saved setting.
+- `--revoked-list FILE`: the list of revoked certificates to use. Default: `crisp-revoked.bin` next to
+  `crisp.exe`. A build from source has none until you run `scripts\revoked-list.py` and copy it there.
 - `--compositing`: turn GPU compositing on. It is off by default because it shows a black page
   in the current WebKit build.
 - WebKit2.dll is found through the `CRISP_WEBKIT_BIN` folder, next to `crisp.exe`, or in this
@@ -293,7 +341,7 @@ while the window is open and not at all while it is closed.
   sandboxed, connections to Google-owned servers.
 - The RAM cap: type a size in MB (0 keeps every tab awake) and press Apply or Enter. It takes
   effect at once and is saved in the profile (`settings.txt`), so the next start uses it.
-- The version and build date, and "Check for updates" (see "Updates" above). Nothing is asked
+- The version and build date, the date of the list of revoked certificates, and "Check for updates" (see "Updates" above). Nothing is asked
   of any server until you press it.
 
 The dashboard reads Windows' own records (process tokens, memory counters, the TCP table, the
@@ -436,6 +484,8 @@ Security checks (the results feed the "Security status" table above):
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
   page from a web server that tries to load a local file.
+- `trial\revoked-shell.ps1`: revoked certificates, on revoked.badssl.com and with lists made for the
+  test (about 90 seconds); see "Revoked certificates" above.
 - `trial\tls-shell.ps1`: broken HTTPS on badssl.com, one launch per case (about 3 minutes);
   checks that each refusal shows an error page and reads the connection label.
 - `trial\cookie-shell.ps1`: sets a random cookie on a local page, searches the cookie files
@@ -491,7 +541,8 @@ Security checks (the results feed the "Security status" table above):
   `trial\results\package-shell.json`.
 - `trial\update-shell.ps1`: updates an unpacked zip to a test "99.0.0" build from a local
   server with a throwaway key, after checking that the shipped crisp.exe carries the real key
-  and that changed or escaping updates are refused (about 30 seconds); see "Updates". Writes `trial\results\update-shell.json`.
+  and that changed or escaping updates are refused, and renews the list of revoked certificates
+  (about 1 minute); see "Updates". Writes `trial\results\update-shell.json`.
 - `trial\dashboard-shell.ps1`: opens the privacy dashboard on a page, compares it with
   crisp-guard, sets and saves the RAM cap, restarts twice and measures the CPU cost of the
   readings (about 2 minutes). Writes `trial\results\dashboard-shell.json` and a screenshot of
@@ -619,6 +670,12 @@ the cookie key, because a restricted process can unlock a DPAPI key but not make
 that no longer match the key are now removed one by one, whoever made the key. If the token
 could not read WebKit's programs, the network process falls back to Low integrity.
 
+0027 refuses revoked certificates. After a certificate has passed every other check, the network
+process looks it up in the file named by `CRISP_REVOKED_LIST` (set by crisp.exe, mapped read-only,
+read with bounds checks because a damaged file must not become a way in: 200,000 damaged files never
+made it read outside the file). The error is reported apart from other certificate errors, so WebKit
+does not ask whether to continue.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 20 GB of disk.
@@ -678,7 +735,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    themes (the classic Win95-style look, a dark mode and others), and the basics for safe
    sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard
-   (done for the network process), revocation checks, and a way to ship security updates
+   (done for the network process), revocation checks (done, from a list on the PC), and a way to ship security updates
    (built: signed updates on request; 0.9.0 is the first release that can receive one).
    Then a password manager (planned, not built; it comes after the update path, because real
    passwords should not go into a browser that cannot be patched). On the first saved password

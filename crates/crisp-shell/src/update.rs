@@ -7,6 +7,11 @@
 //! built into crisp.exe (`update-key.pub`), so a changed file, a different server or a replaced
 //! zip is refused. Requests go through Windows' WinHTTP with TLS 1.2 or newer and no cookies.
 //!
+//! When Crisp itself is the newest version, the same button asks for `crisp-revoked.txt` and its
+//! `.sig`, signed with the same key: they name the newest list of revoked certificates
+//! (`crisp-revoked.bin`, see revoked.rs), which is published more often than Crisp. Only a list made
+//! later than the installed one is offered, and only one that matches the signed SHA-256 goes in.
+//!
 //! Installing happens in place: the zip is downloaded into `<app>\.update`, checked against the
 //! size and hash, its entry names read from the zip's own directory (every one must sit inside
 //! the expected folder: no `..`, no backslashes), unpacked
@@ -24,10 +29,16 @@ use std::ptr::{null, null_mut};
 
 pub const MANIFEST_URL: &str = "https://github.com/crisptech/crisp-browser/releases/latest/download/crisp-update.txt";
 pub const SIGNATURE_URL: &str = "https://github.com/crisptech/crisp-browser/releases/latest/download/crisp-update.sig";
+/// The list of revoked certificates has a release of its own (marked as a pre-release, so it is never
+/// "latest"), because it is renewed between Crisp versions.
+pub const LIST_MANIFEST_URL: &str = "https://github.com/crisptech/crisp-browser/releases/download/revoked-list/crisp-revoked.txt";
+pub const LIST_SIGNATURE_URL: &str = "https://github.com/crisptech/crisp-browser/releases/download/revoked-list/crisp-revoked.sig";
 /// After this many days the status bar suggests checking for updates (worked out locally).
 pub const REMIND_AFTER_DAYS: u64 = 30;
 /// Largest zip accepted, as a guard against a runaway download.
 const MAX_ZIP: u64 = 1 << 30;
+/// Largest list of revoked certificates accepted.
+const MAX_LIST: u64 = 256 << 20;
 const MAX_SMALL: u64 = 64 * 1024;
 
 /// The public key that signs updates: 64 bytes (X and Y) as hex, or "none" in builds made
@@ -141,6 +152,42 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     Ok(m)
 }
 
+/// What `crisp-revoked.txt` says about the newest list of revoked certificates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListManifest {
+    pub made: u64,
+    pub url: String,
+    pub size: u64,
+    pub sha256: [u8; 32],
+}
+
+/// Reads `crisp-revoked.txt`: a first line `crisp-revoked 1`, then `key value` lines. The first
+/// lines differ, so neither signed file can stand in for the other.
+pub fn parse_list_manifest(text: &str) -> Result<ListManifest, String> {
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("crisp-revoked 1") {
+        return Err("not a Crisp list file (format 1)".into());
+    }
+    let (mut made, mut url, mut size, mut sha) = (None, None, None, None);
+    for line in lines {
+        let Some((k, v)) = line.trim().split_once(' ') else { continue };
+        let v = v.trim();
+        match k {
+            "made" => made = v.parse::<u64>().ok(),
+            "url" => url = Some(v.to_string()).filter(|u| parse_url(u).is_some()),
+            "size" => size = v.parse::<u64>().ok().filter(|s| (1..=MAX_LIST).contains(s)),
+            "sha256" => sha = from_hex::<32>(v),
+            _ => {}
+        }
+    }
+    Ok(ListManifest {
+        made: made.ok_or("the list file has no date")?,
+        url: url.ok_or("the list file has no https address")?,
+        size: size.ok_or("the list file has no valid size")?,
+        sha256: sha.ok_or("the list file has no SHA-256")?,
+    })
+}
+
 /// A release folder name: one plain path component.
 fn valid_folder(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && !name.starts_with('.')
@@ -194,6 +241,8 @@ pub fn safe_entry(name: &str, folder: &str) -> bool {
 pub struct Source {
     pub manifest: String,
     pub signature: String,
+    pub list_manifest: String,
+    pub list_signature: String,
     pub key: [u8; 64],
 }
 
@@ -202,10 +251,23 @@ pub fn source() -> Option<Source> {
         && url.starts_with("http://127.0.0.1:")
         && let Some(key) = from_hex::<64>(&key)
     {
-        return Some(Source { signature: url.replace(".txt", ".sig"), manifest: url, key });
+        let list = url.replace("crisp-update.txt", "crisp-revoked.txt");
+        return Some(Source {
+            signature: url.replace(".txt", ".sig"),
+            manifest: url,
+            list_signature: list.replace(".txt", ".sig"),
+            list_manifest: list,
+            key,
+        });
     }
     let key = EMBEDDED_KEY.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).and_then(from_hex::<64>)?;
-    Some(Source { manifest: MANIFEST_URL.into(), signature: SIGNATURE_URL.into(), key })
+    Some(Source {
+        manifest: MANIFEST_URL.into(),
+        signature: SIGNATURE_URL.into(),
+        list_manifest: LIST_MANIFEST_URL.into(),
+        list_signature: LIST_SIGNATURE_URL.into(),
+        key,
+    })
 }
 
 #[derive(Debug, PartialEq)]
@@ -214,15 +276,26 @@ pub enum Checked {
     Available(Manifest),
 }
 
+/// Fetches a small text file and its signature; the text only if the signature is valid.
+fn fetch_signed(manifest: &str, signature: &str, key: &[u8; 64], what: &str) -> Result<String, String> {
+    let text = fetch(manifest, MAX_SMALL)?;
+    let sig_text = fetch(signature, MAX_SMALL)?;
+    let sig = from_hex::<64>(&String::from_utf8_lossy(&sig_text)).ok_or("the signature file is not a P-256 signature")?;
+    if !crypto::verify(key, &text, &sig)? {
+        return Err(format!("the {what} file's signature is not valid: refused"));
+    }
+    Ok(String::from_utf8_lossy(&text).into_owned())
+}
+
+/// Fetches and verifies the list file: the newest list if it was made later than `installed`.
+pub fn check_list(src: &Source, installed: Option<u64>) -> Result<Option<ListManifest>, String> {
+    let m = parse_list_manifest(&fetch_signed(&src.list_manifest, &src.list_signature, &src.key, "list")?)?;
+    Ok((m.made > installed.unwrap_or(0)).then_some(m))
+}
+
 /// Fetches and verifies the update file. Runs on a worker thread.
 pub fn check(src: &Source) -> Result<Checked, String> {
-    let text = fetch(&src.manifest, MAX_SMALL)?;
-    let sig_text = fetch(&src.signature, MAX_SMALL)?;
-    let sig = from_hex::<64>(&String::from_utf8_lossy(&sig_text)).ok_or("the signature file is not a P-256 signature")?;
-    if !crypto::verify(&src.key, &text, &sig)? {
-        return Err("the update file's signature is not valid: refused".into());
-    }
-    let m = parse_manifest(&String::from_utf8_lossy(&text))?;
+    let m = parse_manifest(&fetch_signed(&src.manifest, &src.signature, &src.key, "update")?)?;
     let newer = parse_version(&m.version) > parse_version(current_version());
     Ok(if newer { Checked::Available(m) } else { Checked::UpToDate })
 }
@@ -271,6 +344,50 @@ pub fn stage(app: &Path, m: &Manifest, mut progress: impl FnMut(u64)) -> Result<
     Ok(())
 }
 
+/// Downloads and checks a list of revoked certificates and puts it in place of the installed one.
+/// The old file can be in use: Windows lets it be moved to `.old` all the same, and the next start
+/// removes it. WebKit reads the new one from the next start on.
+pub fn install_list(app: &Path, m: &ListManifest, mut progress: impl FnMut(u64)) -> Result<(), String> {
+    let work = app.join(".update");
+    fs::create_dir_all(&work).map_err(|e| format!("cannot write in the Crisp folder: {e}"))?;
+    let new = work.join(crate::revoked::FILE);
+    let result = download(&m.url, &new, m.size, &mut progress).and_then(|(size, sha)| {
+        if size != m.size || sha != m.sha256 {
+            return Err("the download does not match the signed size and SHA-256: refused".into());
+        }
+        if crate::revoked::info(&new).map(|i| i.made) != Some(m.made) {
+            return Err("the download is not a list this Crisp can read".into());
+        }
+        let current = app.join(crate::revoked::FILE);
+        let old = app.join(".old");
+        let aside = old.join(format!("{}.{}", crate::revoked::FILE, m.made));
+        let had_one = current.is_file();
+        if had_one {
+            fs::create_dir_all(&old).and_then(|_| fs::rename(&current, &aside)).map_err(|e| format!("could not move the old list away ({e})"))?;
+        }
+        fs::rename(&new, &current).map_err(|e| {
+            if had_one {
+                let _ = fs::rename(&aside, &current);
+            }
+            format!("could not put the new list in place ({e})")
+        })
+    });
+    let _ = fs::remove_file(&new);
+    let _ = fs::remove_dir(&work);
+    result
+}
+
+/// A list renewed after the incoming version was packed stays: the older one in the zip is
+/// replaced by it before the files are swapped.
+fn keep_newer_list(app: &Path, new_root: &Path) {
+    let (mine, theirs) = (app.join(crate::revoked::FILE), new_root.join(crate::revoked::FILE));
+    if let (Some(a), Some(b)) = (crate::revoked::info(&mine), crate::revoked::info(&theirs))
+        && a.made > b.made
+    {
+        let _ = fs::copy(&mine, &theirs);
+    }
+}
+
 /// [`apply_staged`] on this crisp.exe's folder when an update is waiting. Called as the
 /// browser ends; Ok(true) when the files were swapped.
 pub fn apply_now() -> Result<bool, String> {
@@ -292,6 +409,7 @@ pub fn apply_staged(app: &Path) -> Result<bool, String> {
     }
     let root = work.join("new").join(folder);
     let _ = fs::remove_file(work.join("ready"));
+    keep_newer_list(app, &root);
     swap(app, &root)?;
     Ok(true)
 }
@@ -807,10 +925,15 @@ pub mod crypto {
 pub enum State {
     Idle,
     Checking,
-    UpToDate,
+    /// The newest Crisp; the text says how its list of revoked certificates stands.
+    UpToDate(String),
     Available(Manifest),
-    Downloading { got: u64, total: u64, version: String },
+    /// The newest Crisp, with a newer list of revoked certificates to fetch.
+    ListAvailable(ListManifest),
+    Downloading { got: u64, total: u64, what: String },
     Installed(String),
+    /// When the list that was just put in place was made.
+    ListInstalled(u64),
     Failed(String),
 }
 
@@ -833,24 +956,32 @@ fn set(s: State, notify: usize) {
 }
 
 /// The dashboard's update line and button label (None: no button) for a state.
-pub fn describe(s: &State, has_key: bool, installable: bool) -> (String, Option<&'static str>) {
-    let me = format!("Crisp {}, built {}.", current_version(), date(built_unix()));
+/// `list` is when the list of revoked certificates in use was made.
+pub fn describe(s: &State, has_key: bool, installable: bool, list: Option<u64>) -> (String, Option<&'static str>) {
+    let list = list.map_or("No list of revoked certificates.".to_string(), |made| format!("Revoked certificates as of {}.", date(made)));
+    let me = format!("Crisp {}, built {}. {list}", current_version(), date(built_unix()));
     if !has_key {
         return (format!("{me} This build has no update key, so it cannot check for updates."), None);
     }
     match s {
         State::Idle => (format!("{me} Crisp checks only when you press the button (it asks github.com)."), Some("Check for updates")),
         State::Checking => (format!("{me} Asking github.com for the newest version..."), None),
-        State::UpToDate => (format!("{me} This is the newest version."), Some("Check again")),
+        State::UpToDate(list) => (format!("Crisp {} is the newest version. {list}", current_version()), Some("Check again")),
+        State::ListAvailable(m) if installable => (
+            format!("Crisp {} is the newest version. A newer list of revoked certificates is available ({}, {:.1} MB, signature checked).", current_version(), date(m.made), m.size as f64 / 1_048_576.0),
+            Some("Download and install"),
+        ),
+        State::ListAvailable(m) => (format!("A newer list of revoked certificates is available ({}). This copy runs from a build folder: run scripts\\revoked-list.py instead.", date(m.made)), Some("Check again")),
         State::Available(m) if installable => {
             (format!("Crisp {} is available ({:.1} MB, signature checked). You have {}.", m.version, m.size as f64 / 1_048_576.0, current_version()), Some("Download and install"))
         }
         State::Available(m) => (format!("Crisp {} is available. This copy runs from a build folder: unpack the new zip instead.", m.version), Some("Check again")),
-        State::Downloading { got, total, version } => (
-            format!("Downloading Crisp {version}: {:.1} of {:.1} MB...", *got as f64 / 1_048_576.0, *total as f64 / 1_048_576.0),
+        State::Downloading { got, total, what } => (
+            format!("Downloading {what}: {:.1} of {:.1} MB...", *got as f64 / 1_048_576.0, *total as f64 / 1_048_576.0),
             None,
         ),
         State::Installed(v) => (format!("Crisp {v} is downloaded and checked. It goes in when you restart or close Crisp."), Some("Restart now")),
+        State::ListInstalled(made) => (format!("The list of revoked certificates of {} is in place. Crisp uses it after a restart.", date(*made)), Some("Restart now")),
         State::Failed(e) => (format!("Update failed: {e}"), Some("Try again")),
     }
 }
@@ -861,13 +992,14 @@ pub fn press(notify: usize) {
         State::Available(m) => match app_dir() {
             Some(app) => {
                 let (total, version) = (m.size, m.version.clone());
-                set(State::Downloading { got: 0, total, version: version.clone() }, notify);
+                let what = format!("Crisp {version}");
+                set(State::Downloading { got: 0, total, what: what.clone() }, notify);
                 std::thread::spawn(move || {
                     let mut last = 0u64;
                     let r = stage(&app, &m, |got| {
                         if got - last >= 1 << 20 || got == total {
                             last = got;
-                            set(State::Downloading { got, total, version: version.clone() }, notify);
+                            set(State::Downloading { got, total, what: what.clone() }, notify);
                         }
                     });
                     set(r.map_or_else(State::Failed, |_| State::Installed(version)), notify);
@@ -875,12 +1007,30 @@ pub fn press(notify: usize) {
             }
             None => start_check(notify),
         },
-        State::Installed(_) => {
+        State::ListAvailable(m) => match app_dir() {
+            Some(app) => {
+                let total = m.size;
+                let downloading = move |got| State::Downloading { got, total, what: "the list of revoked certificates".into() };
+                set(downloading(0), notify);
+                std::thread::spawn(move || {
+                    let mut last = 0u64;
+                    let r = install_list(&app, &m, |got| {
+                        if got - last >= 1 << 20 || got == total {
+                            last = got;
+                            set(downloading(got), notify);
+                        }
+                    });
+                    set(r.map_or_else(State::Failed, |_| State::ListInstalled(m.made)), notify);
+                });
+            }
+            None => start_check(notify),
+        },
+        State::Installed(_) | State::ListInstalled(_) => {
             // SAFETY: posting to the main window.
             unsafe { crate::win32::PostMessageW(notify as crate::win32::HWND, WM_RESTART, 0, 0) };
         }
         State::Checking | State::Downloading { .. } => {}
-        State::Idle | State::UpToDate | State::Failed(_) => start_check(notify),
+        State::Idle | State::UpToDate(_) | State::Failed(_) => start_check(notify),
     }
 }
 
@@ -889,7 +1039,14 @@ fn start_check(notify: usize) {
     set(State::Checking, notify);
     std::thread::spawn(move || {
         let s = match check(&src) {
-            Ok(Checked::UpToDate) => State::UpToDate,
+            Ok(Checked::UpToDate) => {
+                let installed = app_dir().and_then(|d| crate::revoked::info(&d.join(crate::revoked::FILE))).or_else(crate::revoked::active).map(|i| i.made);
+                match check_list(&src, installed) {
+                    Ok(Some(m)) => State::ListAvailable(m),
+                    Ok(None) => State::UpToDate(format!("So is its list of revoked certificates ({}).", date(installed.unwrap_or(0)))),
+                    Err(e) => State::UpToDate(format!("Its list of revoked certificates could not be checked: {e}.")),
+                }
+            }
             Ok(Checked::Available(m)) => State::Available(m),
             Err(e) => State::Failed(e),
         };
@@ -986,15 +1143,57 @@ mod tests {
     #[test]
     fn dashboard_lines() {
         let m = parse_manifest(&manifest_text("99.0.0", "https://x.test/a.zip")).unwrap();
-        assert!(describe(&State::Idle, false, true).0.ends_with("cannot check for updates."));
-        assert_eq!(describe(&State::Idle, false, true).1, None);
-        assert_eq!(describe(&State::Idle, true, true).1, Some("Check for updates"));
-        assert_eq!(describe(&State::Available(m.clone()), true, true).1, Some("Download and install"));
-        assert!(describe(&State::Available(m), true, false).0.contains("unpack the new zip"));
-        let d = describe(&State::Downloading { got: 3 << 20, total: 65 << 20, version: "99.0.0".into() }, true, true);
+        assert!(describe(&State::Idle, false, true, None).0.ends_with("cannot check for updates."));
+        assert_eq!(describe(&State::Idle, false, true, None).1, None);
+        assert_eq!(describe(&State::Idle, true, true, None).1, Some("Check for updates"));
+        assert_eq!(describe(&State::Available(m.clone()), true, true, None).1, Some("Download and install"));
+        assert!(describe(&State::Available(m), true, false, None).0.contains("unpack the new zip"));
+        let d = describe(&State::Downloading { got: 3 << 20, total: 65 << 20, what: "Crisp 99.0.0".into() }, true, true, None);
         assert_eq!((d.0.as_str(), d.1), ("Downloading Crisp 99.0.0: 3.0 of 65.0 MB...", None));
-        assert_eq!(describe(&State::Installed("99.0.0".into()), true, true).1, Some("Restart now"));
-        assert_eq!(describe(&State::Failed("x".into()), true, true).0, "Update failed: x");
+        assert_eq!(describe(&State::Installed("99.0.0".into()), true, true, None).1, Some("Restart now"));
+        assert_eq!(describe(&State::Failed("x".into()), true, true, None).0, "Update failed: x");
+        assert!(describe(&State::Idle, true, true, None).0.contains("No list of revoked certificates."));
+        assert!(describe(&State::Idle, true, true, Some(1_797_379_200)).0.contains("Revoked certificates as of 2026-12-16."));
+        let l = parse_list_manifest(&list_text(1_797_379_200)).unwrap();
+        assert_eq!(describe(&State::ListAvailable(l.clone()), true, true, None).1, Some("Download and install"));
+        assert_eq!(describe(&State::ListAvailable(l), true, false, None).1, Some("Check again"));
+        assert_eq!(describe(&State::ListInstalled(1_797_379_200), true, true, None).1, Some("Restart now"));
+    }
+
+    fn list_text(made: u64) -> String {
+        format!("crisp-revoked 1\nmade {made}\nurl https://x.test/crisp-revoked.bin\nsize 1234\nsha256 {}\n", "ab".repeat(32))
+    }
+
+    #[test]
+    fn list_file_reads_and_refuses() {
+        let good = list_text(1_797_379_200);
+        let m = parse_list_manifest(&good).unwrap();
+        assert_eq!((m.made, m.size, m.sha256), (1_797_379_200, 1234, [0xab; 32]));
+        assert!(parse_list_manifest(&manifest_text("9.0.0", "https://x.test/a.zip")).is_err(), "an update file is not a list file");
+        assert!(parse_manifest(&good).is_err(), "nor the other way round");
+        assert!(parse_list_manifest(&good.replace("https://x.test", "http://x.test")).is_err());
+        assert!(parse_list_manifest(&good.replace("size 1234", "size 999999999999")).is_err());
+        assert!(parse_list_manifest(&good.replace("size 1234", "size 0")).is_err());
+        assert!(parse_list_manifest(&good.replace("made 1797379200", "made soon")).is_err());
+        assert!(parse_list_manifest(&good.replace("sha256 ab", "sha256 x")).is_err());
+    }
+
+    #[test]
+    fn an_update_never_brings_an_older_list() {
+        let d = temp("lists");
+        let (app, new) = (d.join("app"), d.join("new"));
+        fs::create_dir_all(&app).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        let made = |dir: &Path| crate::revoked::info(&dir.join(crate::revoked::FILE)).unwrap().made;
+        let put = |dir: &Path, at| fs::write(dir.join(crate::revoked::FILE), crate::revoked::empty_list(at, 1)).unwrap();
+        put(&app, 200);
+        put(&new, 100);
+        keep_newer_list(&app, &new);
+        assert_eq!(made(&new), 200, "the renewed list replaces the zip's older one");
+        put(&new, 300);
+        keep_newer_list(&app, &new);
+        assert_eq!(made(&new), 300, "a newer list in the zip stays");
+        fs::remove_dir_all(&d).unwrap();
     }
 
     fn manifest_text(version: &str, url: &str) -> String {
@@ -1076,7 +1275,7 @@ mod tests {
         // 0.9.0 on): up to date, or a newer signed version.
         let key = EMBEDDED_KEY.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).and_then(from_hex::<64>);
         if let Some(key) = key {
-            let src = Source { manifest: MANIFEST_URL.into(), signature: SIGNATURE_URL.into(), key };
+            let src = Source { list_manifest: LIST_MANIFEST_URL.into(), list_signature: LIST_SIGNATURE_URL.into(), manifest: MANIFEST_URL.into(), signature: SIGNATURE_URL.into(), key };
             match check(&src).unwrap() {
                 Checked::UpToDate => {}
                 Checked::Available(m) => assert!(parse_version(&m.version) > parse_version(current_version()), "{}", m.version),

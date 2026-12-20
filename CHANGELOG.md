@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+## 0.15.0 - 2026-12-20
+
+- Crisp now refuses sites whose security certificate has been revoked, for example because its key
+  was stolen. An error page says so, and there is no way past it. revoked.badssl.com, a public test
+  site, loaded as "Secure (HTTPS)" in 0.14.0 and is refused now.
+- The check uses a list on your PC (7,920,324 revoked certificates, 25.5 MB), so nobody is told which
+  sites you visit. It makes the download 89.6 MB (65.3 in 0.14.0). Of 153 test sites with a revoked certificate it
+  catches 126, and it flags none of 157 test sites with a good one, nor any of the 28 HTTPS hosts of
+  the site list. About 1 in 17 million good certificates would be refused by mistake.
+- Not covered: certificates issued by Google (YouTube, Discord and Notion use them), because Crisp
+  never contacts Google, and certificates revoked after the list was made.
+- "Check for updates" also offers a newer list when there is one, without a new version of Crisp. It
+  is signed like an update. Crisp never fetches it by itself; after 30 days the status bar reminds
+  you. The privacy dashboard shows the list's date.
+- Speed and memory show no difference from 0.14.0: JavaScript 70 to 76 ms against 72 to 73, DOM 193 to
+  197 ms against 191 to 196 (2 runs each), network process 254 to 256 MB on both. Page load times
+  varied too much between runs to show a difference; one lookup takes 2.3 µs.
+- 29 of the 30 sites of the site list pass the automatic checks. The one that failed, excalidraw.com,
+  sometimes does not show its drawing board. It is not new: alternating the two versions, it failed 2 of 7
+  times in 0.14.0 and 1 of 7 in 0.15.0.
+- New option `--revoked-list FILE`.
+- For developers: `scripts\revoked-list.py` builds the list, `scripts\sign-update.ps1 -RevokedList` signs
+  it, and `trial\revoked-shell.ps1` tests it. `trial\quiet.ps1` no longer ends a run because of a console
+  program's invisible 0 x 0 window, and names the window when it does end one. `TRIAL_CRISP_EXE` runs
+  the site list with another build.
+
 ## 0.14.0 - 2026-12-19
 
 - WebKit's network process, which fetches every page, can no longer read your files. It now
