@@ -1,12 +1,12 @@
 {
-  "tool": "crisp-guard 0.12.0",
-  "pid": 27204,
+  "tool": "crisp-guard 0.14.0",
+  "pid": 25152,
   "name": "WebKitNetworkProcess.exe",
   "integrity": "Low",
   "appContainer": false,
-  "restricted": false,
-  "measuredAs": "copy of this process's token; its job refused a new process",
-  "blocked": 5,
+  "restricted": true,
+  "measuredAs": "token rebuilt with this process's restrictions; its job refused a new process",
+  "blocked": 6,
   "blockedForCrispGuard": 0,
   "checks": 7,
   "error": null,
@@ -21,7 +21,7 @@
     {
       "check": "readFile",
       "name": "Read a file in one of your folders",
-      "allowed": true,
+      "allowed": false,
       "allowedForCrispGuard": true
     },
     {

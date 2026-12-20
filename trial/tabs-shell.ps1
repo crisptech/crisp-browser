@@ -6,6 +6,7 @@
 param([int]$Settle = 3)
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'window.ps1')
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
 $exe = Join-Path $repo 'target\release\crisp.exe'
@@ -89,7 +90,7 @@ $psi.EnvironmentVariables['APPDATA'] = "$profile\AppData\Roaming"
 $psi.EnvironmentVariables['TEMP'] = "$profile\Temp"; $psi.EnvironmentVariables['TMP'] = "$profile\Temp"
 $p = [Diagnostics.Process]::Start($psi)
 $t0 = Get-Date
-while ($p.MainWindowHandle -eq 0 -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50; $p.Refresh() }
+while (-not (Test-BrowserWindow $p) -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50; $p.Refresh() }
 $main = $p.MainWindowHandle
 Start-Sleep -Seconds $Settle
 Check 'loads local page' ((Title $main) -eq 'Shell test - Crisp') (Title $main)

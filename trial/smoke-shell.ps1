@@ -4,6 +4,7 @@
 param([string]$Url = 'https://en.wikipedia.org/wiki/Web_browser', [int]$WaitSeconds = 15, [string]$Name = 'smoke-shell')
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'window.ps1')
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
 $exe = Join-Path $repo 'target\release\crisp.exe'
@@ -34,7 +35,7 @@ public static class W {
 
 $t0 = Get-Date
 $p = [Diagnostics.Process]::Start($psi)
-while ($p.MainWindowHandle -eq 0 -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 20; $p.Refresh() }
+while (-not (Test-BrowserWindow $p) -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 20; $p.Refresh() }
 $windowMs = [int]((Get-Date) - $t0).TotalMilliseconds
 Start-Sleep -Seconds $WaitSeconds
 

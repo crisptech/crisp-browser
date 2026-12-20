@@ -21,7 +21,12 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res);
 });
-server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+// Browsers refuse some ports up to 10080 (6667, for example), and Windows may hand those out.
+const listen = () => server.listen(0, '127.0.0.1', () => {
+  const { port } = server.address();
+  if (port > 10080) console.log(port); else server.close(listen);
+});
+listen();
 process.stdin.on('end', () => process.exit(0));
 process.stdin.on('error', () => process.exit(0));
 process.stdin.resume();

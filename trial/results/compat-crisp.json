@@ -1,7 +1,7 @@
 {
   "summary": {
     "engine": "crisp",
-    "when": "2026-12-18T20:47:43.827Z",
+    "when": "2026-12-19T21:30:58.769Z",
     "passed": 30,
     "total": 30,
     "byCategory": {
@@ -32,7 +32,7 @@
         "type": "title",
         "value": "Web browser"
       },
-      "loadMs": 1296,
+      "loadMs": 1386,
       "pass": true,
       "detail": {
         "ok": true,
@@ -40,11 +40,11 @@
       },
       "page": {
         "title": "Web browser - Wikipedia",
-        "textLen": 21808,
+        "textLen": 20337,
         "url": "https://en.wikipedia.org/wiki/Web_browser"
       },
       "screenshot": true,
-      "totalMs": 9833
+      "totalMs": 9910
     },
     {
       "id": "wikipedia-main",
@@ -54,7 +54,7 @@
         "type": "title",
         "value": "Wikipedia"
       },
-      "loadMs": 385,
+      "loadMs": 305,
       "pass": true,
       "detail": {
         "ok": true,
@@ -62,11 +62,11 @@
       },
       "page": {
         "title": "Wikipedia, the free encyclopedia",
-        "textLen": 9938,
+        "textLen": 8380,
         "url": "https://en.wikipedia.org/wiki/Main_Page"
       },
       "screenshot": true,
-      "totalMs": 8823
+      "totalMs": 8782
     },
     {
       "id": "bbc-news",
@@ -76,7 +76,7 @@
         "type": "title",
         "value": "BBC"
       },
-      "loadMs": 1721,
+      "loadMs": 1531,
       "pass": true,
       "detail": {
         "ok": true,
@@ -84,11 +84,11 @@
       },
       "page": {
         "title": "BBC News - Breaking news, video and the latest top stories from the U.S. and around the world",
-        "textLen": 8336,
+        "textLen": 7827,
         "url": "https://www.bbc.com/news"
       },
       "screenshot": true,
-      "totalMs": 10170
+      "totalMs": 9982
     },
     {
       "id": "npr-news",
@@ -98,7 +98,7 @@
         "type": "title",
         "value": "NPR"
       },
-      "loadMs": 2031,
+      "loadMs": 2081,
       "pass": true,
       "detail": {
         "ok": true,
@@ -106,11 +106,11 @@
       },
       "page": {
         "title": "NPR - Breaking News, Analysis, Music, Arts & Podcasts : NPR",
-        "textLen": 11647,
+        "textLen": 14027,
         "url": "https://www.npr.org/"
       },
       "screenshot": true,
-      "totalMs": 10491
+      "totalMs": 10508
     },
     {
       "id": "guardian",
@@ -120,7 +120,7 @@
         "type": "title",
         "value": "Guardian"
       },
-      "loadMs": 884,
+      "loadMs": 1315,
       "pass": true,
       "detail": {
         "ok": true,
@@ -128,11 +128,11 @@
       },
       "page": {
         "title": "Latest news, sport and opinion from the Guardian",
-        "textLen": 20483,
+        "textLen": 19595,
         "url": "https://www.theguardian.com/international"
       },
       "screenshot": true,
-      "totalMs": 9337
+      "totalMs": 9787
     },
     {
       "id": "mdn-docs",
@@ -142,7 +142,7 @@
         "type": "title",
         "value": "HTML"
       },
-      "loadMs": 644,
+      "loadMs": 736,
       "pass": true,
       "detail": {
         "ok": true,
@@ -154,7 +154,7 @@
         "url": "https://developer.mozilla.org/en-US/docs/Web/HTML"
       },
       "screenshot": true,
-      "totalMs": 9080
+      "totalMs": 9210
     },
     {
       "id": "python-docs",
@@ -164,7 +164,7 @@
         "type": "title",
         "value": "Python"
       },
-      "loadMs": 605,
+      "loadMs": 695,
       "pass": true,
       "detail": {
         "ok": true,
@@ -176,7 +176,7 @@
         "url": "https://docs.python.org/3/"
       },
       "screenshot": true,
-      "totalMs": 9065
+      "totalMs": 9165
     },
     {
       "id": "duckduckgo",
@@ -186,7 +186,7 @@
         "type": "title",
         "value": "DuckDuckGo"
       },
-      "loadMs": 570,
+      "loadMs": 567,
       "pass": true,
       "detail": {
         "ok": true,
@@ -198,7 +198,7 @@
         "url": "https://duckduckgo.com/"
       },
       "screenshot": true,
-      "totalMs": 9001
+      "totalMs": 9047
     },
     {
       "id": "ebay-shopping",
@@ -208,7 +208,7 @@
         "type": "title",
         "value": "eBay"
       },
-      "loadMs": 1428,
+      "loadMs": 1958,
       "pass": true,
       "detail": {
         "ok": true,
@@ -216,11 +216,11 @@
       },
       "page": {
         "title": "Electronics, Cars, Fashion, Collectibles & More | eBay",
-        "textLen": 6707,
+        "textLen": 6705,
         "url": "https://www.ebay.com/"
       },
       "screenshot": true,
-      "totalMs": 9878
+      "totalMs": 10427
     },
     {
       "id": "hacker-news",
@@ -230,7 +230,7 @@
         "type": "title",
         "value": "Hacker News"
       },
-      "loadMs": 633,
+      "loadMs": 800,
       "pass": true,
       "detail": {
         "ok": true,
@@ -238,11 +238,11 @@
       },
       "page": {
         "title": "Hacker News",
-        "textLen": 3869,
+        "textLen": 3782,
         "url": "https://news.ycombinator.com/"
       },
       "screenshot": true,
-      "totalMs": 9054
+      "totalMs": 9236
     },
     {
       "id": "discourse-forum",
@@ -252,7 +252,7 @@
         "type": "title",
         "value": "Discourse Meta"
       },
-      "loadMs": 1586,
+      "loadMs": 1771,
       "pass": true,
       "detail": {
         "ok": true,
@@ -260,11 +260,11 @@
       },
       "page": {
         "title": "Discourse Meta - The Official Support Forum for Discourse",
-        "textLen": 2731,
+        "textLen": 2889,
         "url": "https://meta.discourse.org/"
       },
       "screenshot": true,
-      "totalMs": 10043
+      "totalMs": 10187
     },
     {
       "id": "github-login",
@@ -274,7 +274,7 @@
         "type": "selector",
         "value": "input[name=login]"
       },
-      "loadMs": 530,
+      "loadMs": 542,
       "pass": true,
       "detail": {
         "ok": true
@@ -285,7 +285,7 @@
         "url": "https://github.com/login"
       },
       "screenshot": true,
-      "totalMs": 8982
+      "totalMs": 8990
     },
     {
       "id": "microsoft-login",
@@ -295,7 +295,7 @@
         "type": "selector",
         "value": "input[name=loginfmt]"
       },
-      "loadMs": 1314,
+      "loadMs": 1316,
       "pass": true,
       "detail": {
         "ok": true
@@ -303,10 +303,10 @@
       "page": {
         "title": "Sign in to your account",
         "textLen": 205,
-        "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=4765445b-32c6-49b0-83e6-1d93765276ca&redirect_uri=https%3A%2F%2Fwww.office.com%2Flandingv2&response_type=code%20id_token&scope=openid%20profile%20https%3A%2F%2Fwww.office.com%2Fv2%2FOfficeHome.All&response_mode=form_post&nonce=639332234287287103.MWNjM2JhNTYtMWNjOS00Njk5LWI2MGMtOTc1MDlmYTliZWQ0NjI0ZjBkMjYtODBiYy00NjgxLWE1YTYtNTRhZTY1ZGY4M2Iy&ui_locales=en-US&mkt=en-US&client-request-id=f1a693f9-a8c5-469a-ba1a-f7215292b792&siwa=1&siwg=1&state=rU_-j8AXiqboq6p6UyvJGrtaJQPq7AZFO2dI4t104ybKacThQlLISLOzQomD7xEuSHI0FuK-a9BskeFGQcqbW0Wo0ot3RUzk_8I29HwJAg93cQDlyBvoMb-vZovnS_9MqVCLi2fJrRE91exEJUf6P3-l4jPOtyQueZ6cY2P6QeaBuw2tBWWfYG3mGW7_CIiKZrxBBUV3fH8vaO4p4Xz_ZjT-r7HdWtQ4DnpUCiYjxmI1SCB9S33yXjeIagitsDZGFfbmkkFE-af0hRP6cCLl-75ZO53c5hYZsLijQH0ztkhBPgiSC03wmngMddnsOEn6B3dDTLTzAZjnuy79Kx1oPBYtVFEHgtJr2hbX1aQTWE1PKIavkAE2rMb0Q3AfZvr6EmUHV4gDX5bvgT7KfRabplDIT9_P2tfvc3LTo75Sf9JuYB8ARgNvSphy7fmXg5Bf&x-client-SKU=ID_NET8_0&x-client-ver=8.16.0.0#"
+        "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=4765445b-32c6-49b0-83e6-1d93765276ca&redirect_uri=https%3A%2F%2Fwww.office.com%2Flandingv2&response_type=code%20id_token&scope=openid%20profile%20https%3A%2F%2Fwww.office.com%2Fv2%2FOfficeHome.All&response_mode=form_post&nonce=639333124051954853.NmFmNmUzYmQtNGMwNi00YTc0LWE2ZjYtMmU0MGQ5ZGFjYzRkMDk0NWUxMTktOTVlMi00Yzk2LThjYzktMGEyY2M2NGY3YjJl&ui_locales=en-US&mkt=en-US&client-request-id=406f09e9-d9c6-4169-a54c-31c952d9d44f&siwa=1&siwg=1&state=KwSv2OalMsm-BgznCNlWc-7mYDiFfu5tQ734pcbnCvdPxIfuCcF5KQhLJfHffv0XKl_ES7Krr5x3OUikuGRkeO_Lc8TfC0DuFGGb2V9iEFxQYgbiikcw04Y36IrBGUbA5xK4M3nkbmmtJEC-MWKolKNScRXlNxQsG7oO8xSN6TC3p50qY_z68lJvjEHftFm1mhRzp8o80fldkKYjVGtYBpBSIbUZQr6uYyO7cdbW8dcAjyNaJU6aSMwKezzqeW5bz2iH89Qos2sJXfMSJKYiBMcAhIu7dcrNSskXfew4oZcoM9pN7OWuyjaob_N8qnOpudQpIE7ISpjGYXK8dP8YELBgHTeYJZjTzJXNsNB1FqZmeewH8XLI5IK7xqGxOm5m8eTIRKO-EYF_GkMY57wflBChIxYNeGIoyd1FJ07qpP6AYotKNsabAQqsIIFTLfAq&x-client-SKU=ID_NET8_0&x-client-ver=8.16.0.0#"
       },
       "screenshot": true,
-      "totalMs": 10770
+      "totalMs": 10799
     },
     {
       "id": "chase-login",
@@ -316,7 +316,7 @@
         "type": "title",
         "value": "Chase"
       },
-      "loadMs": 676,
+      "loadMs": 808,
       "pass": true,
       "detail": {
         "ok": true,
@@ -328,7 +328,7 @@
         "url": "https://www.chase.com/"
       },
       "screenshot": true,
-      "totalMs": 9123
+      "totalMs": 9261
     },
     {
       "id": "ing-eu-bank",
@@ -338,7 +338,7 @@
         "type": "title",
         "value": "ING"
       },
-      "loadMs": 795,
+      "loadMs": 799,
       "pass": true,
       "detail": {
         "ok": true,
@@ -350,7 +350,7 @@
         "url": "https://www.ing.nl/particulier"
       },
       "screenshot": true,
-      "totalMs": 9242
+      "totalMs": 9274
     },
     {
       "id": "paypal-signin",
@@ -360,7 +360,7 @@
         "type": "title",
         "value": "PayPal"
       },
-      "loadMs": 531,
+      "loadMs": 786,
       "pass": true,
       "detail": {
         "ok": true,
@@ -372,7 +372,7 @@
         "url": "https://www.paypal.com/signin?YWRzZGRjYXB0Y2hh=1"
       },
       "screenshot": true,
-      "totalMs": 8964
+      "totalMs": 9212
     },
     {
       "id": "reddit-login",
@@ -382,7 +382,7 @@
         "type": "title",
         "value": "Reddit"
       },
-      "loadMs": 266,
+      "loadMs": 261,
       "pass": true,
       "detail": {
         "ok": true,
@@ -391,10 +391,10 @@
       "page": {
         "title": "Welcome to Reddit",
         "textLen": 302,
-        "url": "https://www.reddit.com/login/?solution=d9c95fdb0f8d7f6dd9c95fdb0f8d7f6d&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c3310981cde405453c769bc7d9a8094504de&jsc_orig_r="
+        "url": "https://www.reddit.com/login/?solution=47f8995cd31ee4a247f8995cd31ee4a2&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c3312c3811c117dd945cc0ab54759674498b&jsc_orig_r="
       },
       "screenshot": true,
-      "totalMs": 8708
+      "totalMs": 8716
     },
     {
       "id": "amazon-signin",
@@ -404,7 +404,7 @@
         "type": "selector",
         "value": "input[name=email]"
       },
-      "loadMs": 287,
+      "loadMs": 535,
       "pass": true,
       "detail": {
         "ok": true
@@ -412,10 +412,10 @@
       "page": {
         "title": "Sign in",
         "textLen": 592,
-        "url": "https://www.amazon.com/ax/claim?arb=b9ef9410-429e-4b84-b2d0-7b8d839334ef"
+        "url": "https://www.amazon.com/ax/claim?arb=9c308dc3-f665-4a66-bfcd-e88a75136af0"
       },
       "screenshot": true,
-      "totalMs": 9849
+      "totalMs": 9992
     },
     {
       "id": "youtube-watch",
@@ -426,37 +426,37 @@
         "value": "video",
         "clickFirst": ".ytp-large-play-button"
       },
-      "loadMs": 2091,
+      "loadMs": 1332,
       "clicked": true,
       "pass": true,
       "detail": {
         "before": {
           "found": true,
-          "t": 17.04,
+          "t": 16.570748299,
           "duration": 19.06358276643991,
           "paused": false,
           "readyState": 4,
           "err": null,
-          "src": "blob:https://www.youtube.com/281c964e-f0d2-4654-9259-67c0bd2e428f"
+          "src": "blob:https://www.youtube.com/4b723c37-82f1-4114-9e26-f43e8b2feba6"
         },
         "after": {
           "found": true,
-          "t": 8.18,
+          "t": 7.71,
           "duration": 19.06358276643991,
           "paused": false,
           "readyState": 4,
           "err": null,
-          "src": "blob:https://www.youtube.com/281c964e-f0d2-4654-9259-67c0bd2e428f"
+          "src": "blob:https://www.youtube.com/4b723c37-82f1-4114-9e26-f43e8b2feba6"
         },
         "playedSec": 10.2
       },
       "page": {
         "title": "Me at the zoo - YouTube",
-        "textLen": 1629,
+        "textLen": 1901,
         "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw"
       },
       "screenshot": true,
-      "totalMs": 30288
+      "totalMs": 29290
     },
     {
       "id": "youtube-watch-2",
@@ -467,37 +467,37 @@
         "value": "video",
         "clickFirst": ".ytp-large-play-button"
       },
-      "loadMs": 1319,
+      "loadMs": 1077,
       "clicked": true,
       "pass": true,
       "detail": {
         "before": {
           "found": true,
-          "t": 17.460748299,
+          "t": 17.160748299,
           "duration": 634.6245804988662,
           "paused": false,
           "readyState": 4,
           "err": null,
-          "src": "blob:https://www.youtube.com/7ea07919-4851-4455-b672-88ae69621cd7"
+          "src": "blob:https://www.youtube.com/7969c096-38a4-456f-ab5f-e23911b4fb52"
         },
         "after": {
           "found": true,
-          "t": 27.720748299,
+          "t": 27.380748299,
           "duration": 634.6245804988662,
           "paused": false,
           "readyState": 4,
           "err": null,
-          "src": "blob:https://www.youtube.com/7ea07919-4851-4455-b672-88ae69621cd7"
+          "src": "blob:https://www.youtube.com/7969c096-38a4-456f-ab5f-e23911b4fb52"
         },
-        "playedSec": 10.26
+        "playedSec": 10.22
       },
       "page": {
         "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film - YouTube",
-        "textLen": 2565,
+        "textLen": 2570,
         "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
       },
       "screenshot": true,
-      "totalMs": 29583
+      "totalMs": 29227
     },
     {
       "id": "commons-webm",
@@ -507,12 +507,12 @@
         "type": "video",
         "value": "video"
       },
-      "loadMs": 4211,
+      "loadMs": 4203,
       "pass": true,
       "detail": {
         "before": {
           "found": true,
-          "t": 5.194979906082153,
+          "t": 5.409721612930298,
           "duration": 634.571,
           "paused": false,
           "readyState": 4,
@@ -521,14 +521,14 @@
         },
         "after": {
           "found": true,
-          "t": 15.480958461761475,
+          "t": 15.569366216659546,
           "duration": 634.571,
           "paused": false,
           "readyState": 4,
           "err": null,
           "src": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c0/Big_Buck_Bunny_4K"
         },
-        "playedSec": 10.29
+        "playedSec": 10.16
       },
       "page": {
         "title": "",
@@ -536,7 +536,7 @@
         "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c0/Big_Buck_Bunny_4K.webm/Big_Buck_Bunny_4K.webm.480p.vp9.webm"
       },
       "screenshot": true,
-      "totalMs": 16952
+      "totalMs": 16833
     },
     {
       "id": "w3schools-mp4",
@@ -546,12 +546,12 @@
         "type": "video",
         "value": "video"
       },
-      "loadMs": 1053,
+      "loadMs": 1050,
       "pass": true,
       "detail": {
         "before": {
           "found": true,
-          "t": 2.35,
+          "t": 2.28,
           "duration": 10.0266666,
           "paused": false,
           "readyState": 4,
@@ -560,14 +560,14 @@
         },
         "after": {
           "found": true,
-          "t": 2.55,
+          "t": 2.45,
           "duration": 10.0266666,
           "paused": false,
           "readyState": 4,
           "err": null,
           "src": "https://www.w3schools.com/html/mov_bbb.mp4"
         },
-        "playedSec": 10.23
+        "playedSec": 10.2
       },
       "page": {
         "title": "",
@@ -575,7 +575,7 @@
         "url": "https://www.w3schools.com/html/mov_bbb.mp4"
       },
       "screenshot": true,
-      "totalMs": 13747
+      "totalMs": 13695
     },
     {
       "id": "mdn-video-sample",
@@ -585,12 +585,12 @@
         "type": "video",
         "value": "video"
       },
-      "loadMs": 1059,
+      "loadMs": 1333,
       "pass": true,
       "detail": {
         "before": {
           "found": true,
-          "t": 2.15,
+          "t": 2.25,
           "duration": 5.055,
           "paused": false,
           "readyState": 4,
@@ -599,14 +599,14 @@
         },
         "after": {
           "found": true,
-          "t": 2.26,
+          "t": 2.3,
           "duration": 5.055,
           "paused": false,
           "readyState": 4,
           "err": null,
           "src": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
         },
-        "playedSec": 10.22
+        "playedSec": 10.16
       },
       "page": {
         "title": "",
@@ -614,7 +614,7 @@
         "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
       },
       "screenshot": true,
-      "totalMs": 13800
+      "totalMs": 14022
     },
     {
       "id": "discord-app",
@@ -624,7 +624,7 @@
         "type": "title",
         "value": "Discord"
       },
-      "loadMs": 1225,
+      "loadMs": 1353,
       "pass": true,
       "detail": {
         "ok": true,
@@ -636,7 +636,7 @@
         "url": "https://discord.com/login"
       },
       "screenshot": true,
-      "totalMs": 9683
+      "totalMs": 9848
     },
     {
       "id": "proton-mail",
@@ -646,7 +646,7 @@
         "type": "title",
         "value": "Proton"
       },
-      "loadMs": 782,
+      "loadMs": 20453,
       "pass": true,
       "detail": {
         "ok": true,
@@ -658,7 +658,7 @@
         "url": "https://account.proton.me/mail"
       },
       "screenshot": true,
-      "totalMs": 9224
+      "totalMs": 28917
     },
     {
       "id": "excalidraw",
@@ -668,7 +668,7 @@
         "type": "selector",
         "value": "canvas"
       },
-      "loadMs": 533,
+      "loadMs": 808,
       "pass": true,
       "detail": {
         "ok": true
@@ -679,7 +679,7 @@
         "url": "https://excalidraw.com/"
       },
       "screenshot": true,
-      "totalMs": 9548
+      "totalMs": 9748
     },
     {
       "id": "codepen",
@@ -689,7 +689,7 @@
         "type": "title",
         "value": "CodePen"
       },
-      "loadMs": 1396,
+      "loadMs": 1275,
       "pass": true,
       "detail": {
         "ok": true,
@@ -701,7 +701,7 @@
         "url": "https://codepen.io/pen/"
       },
       "screenshot": true,
-      "totalMs": 9837
+      "totalMs": 9712
     },
     {
       "id": "openstreetmap",
@@ -711,7 +711,7 @@
         "type": "selector",
         "value": "#map"
       },
-      "loadMs": 861,
+      "loadMs": 1347,
       "pass": true,
       "detail": {
         "ok": true
@@ -722,7 +722,7 @@
         "url": "https://www.openstreetmap.org/#map=4/38.01/-95.84"
       },
       "screenshot": true,
-      "totalMs": 9559
+      "totalMs": 10009
     },
     {
       "id": "figma",
@@ -732,7 +732,7 @@
         "type": "title",
         "value": "Figma"
       },
-      "loadMs": 1120,
+      "loadMs": 1345,
       "pass": true,
       "detail": {
         "ok": true,
@@ -744,7 +744,7 @@
         "url": "https://www.figma.com/"
       },
       "screenshot": true,
-      "totalMs": 9586
+      "totalMs": 9819
     },
     {
       "id": "notion",
@@ -754,7 +754,7 @@
         "type": "title",
         "value": "Notion"
       },
-      "loadMs": 1673,
+      "loadMs": 1659,
       "pass": true,
       "detail": {
         "ok": true,
@@ -762,11 +762,11 @@
       },
       "page": {
         "title": "A shared brain for your team and agents | Notion",
-        "textLen": 3386,
+        "textLen": 3399,
         "url": "https://www.notion.com/"
       },
       "screenshot": true,
-      "totalMs": 10140
+      "totalMs": 10114
     }
   ]
 }

@@ -1,0 +1,914 @@
+diff --git a/Source/WebCore/platform/network/curl/CookieJarDB.cpp b/Source/WebCore/platform/network/curl/CookieJarDB.cpp
+index 2bdadbf79b..6e5a5387cc 100644
+--- a/Source/WebCore/platform/network/curl/CookieJarDB.cpp
++++ b/Source/WebCore/platform/network/curl/CookieJarDB.cpp
+@@ -129,17 +129,14 @@ static constexpr size_t valueKeySize = 32;
+ static constexpr size_t valueNonceSize = 12;
+ static constexpr size_t valueTagSize = 16;
+ 
+-bool CookieJarDB::loadValueKey()
+-{
+ #if OS(WINDOWS)
+-    if (isOnMemory() || m_valueKey)
+-        return true;
+-
++// Reads the cookie key of `databasePath`, or makes one if there is none this user can unlock.
++static bool readOrCreateValueKey(const String& databasePath, std::array<uint8_t, valueKeySize>& key)
++{
+     static constexpr char entropyText[] = "Crisp cookie key v1";
+     DATA_BLOB entropy { sizeof(entropyText) - 1, reinterpret_cast<BYTE*>(const_cast<char*>(entropyText)) };
+-    auto keyPath = makeString(m_databasePath, ".key"_s);
++    auto keyPath = makeString(databasePath, ".key"_s);
+ 
+-    std::array<uint8_t, valueKeySize> key { };
+     bool haveKey = false;
+     if (auto wrapped = FileSystem::readEntireFile(keyPath.impl())) {
+         DATA_BLOB in { static_cast<DWORD>(wrapped->size()), wrapped->mutableSpan().data() };
+@@ -171,8 +168,28 @@ bool CookieJarDB::loadValueKey()
+             SecureZeroMemory(key.data(), valueKeySize);
+             return false;
+         }
+-        m_valueKeyIsNew = true;
+     }
++    return true;
++}
++
++bool ensureCookieValueKey(const String& databasePath)
++{
++    std::array<uint8_t, valueKeySize> key { };
++    bool ok = readOrCreateValueKey(databasePath, key);
++    SecureZeroMemory(key.data(), valueKeySize);
++    return ok;
++}
++#endif
++
++bool CookieJarDB::loadValueKey()
++{
++#if OS(WINDOWS)
++    if (isOnMemory() || m_valueKey)
++        return true;
++
++    std::array<uint8_t, valueKeySize> key { };
++    if (!readOrCreateValueKey(m_databasePath, key))
++        return false;
+ 
+     BCRYPT_ALG_HANDLE algorithm = nullptr;
+     BCRYPT_KEY_HANDLE handle = nullptr;
+@@ -259,8 +276,22 @@ std::expected<void, CookieJarDB::DatabaseError> CookieJarDB::sealStoredValues()
+         return makeUnexpected(errorForSQLiteResult(m_database.lastError()));
+ 
+     // Values sealed with a key that is gone (or not this user's) cannot be read again.
+-    if (m_valueKeyIsNew) {
+-        if (auto result = executeSQLStatement(m_database.prepareStatement("DELETE FROM Cookie WHERE value GLOB 'crisp1:*';"_s)); !result)
++    Vector<int64_t> unreadable;
++    {
++        auto select = m_database.prepareStatement("SELECT rowid, value FROM Cookie WHERE value GLOB 'crisp1:*';"_s);
++        if (!select)
++            return makeUnexpected(errorForSQLiteResult(m_database.lastError()));
++        while (select->step() == SQLITE_ROW) {
++            if (!openValue(select->columnText(1)))
++                unreadable.append(select->columnInt64(0));
++        }
++    }
++    for (auto rowid : unreadable) {
++        auto remove = m_database.prepareStatement("DELETE FROM Cookie WHERE rowid = ?;"_s);
++        if (!remove)
++            return makeUnexpected(errorForSQLiteResult(m_database.lastError()));
++        remove->bindInt64(1, rowid);
++        if (auto result = executeSQLStatement(WTF::move(remove)); !result)
+             return result;
+     }
+ 
+@@ -291,7 +322,7 @@ std::expected<void, CookieJarDB::DatabaseError> CookieJarDB::sealStoredValues()
+ 
+     // Old plain-text copies may still sit in the write-ahead log: fold it into the
+     // database (where secure_delete zeroed them) and empty it.
+-    if (!plain.isEmpty() || m_valueKeyIsNew) {
++    if (!plain.isEmpty() || !unreadable.isEmpty()) {
+         if (auto result = executeSQLStatement(m_database.prepareStatement("PRAGMA wal_checkpoint(TRUNCATE);"_s)); !result)
+             return result;
+     }
+diff --git a/Source/WebCore/platform/network/curl/CookieJarDB.h b/Source/WebCore/platform/network/curl/CookieJarDB.h
+index 87615e8d10..2ea780e20c 100644
+--- a/Source/WebCore/platform/network/curl/CookieJarDB.h
++++ b/Source/WebCore/platform/network/curl/CookieJarDB.h
+@@ -43,6 +43,13 @@ enum class CookieAcceptPolicy {
+     ExclusivelyFromMainDocumentDomain
+ };
+ 
++#if OS(WINDOWS)
++// Makes the key that seals the cookie values stored in `databasePath`, unless there is one this
++// user can unlock. The network process's sandbox can unlock a key but not make one, so the UI
++// process calls this before it hands the path over.
++WEBCORE_EXPORT bool ensureCookieValueKey(const String& databasePath);
++#endif
++
+ class CookieJarDB {
+     WTF_MAKE_TZONE_ALLOCATED(CookieJarDB);
+     WTF_MAKE_NONCOPYABLE(CookieJarDB);
+@@ -121,7 +128,6 @@ private:
+     std::expected<void, DatabaseError> sealStoredValues();
+     void* m_valueAlgorithm { nullptr };
+     void* m_valueKey { nullptr };
+-    bool m_valueKeyIsNew { false };
+ 
+     SQLiteDatabase m_database;
+     HashMap<String, std::unique_ptr<SQLiteStatement>> m_statements;
+diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+index 3a24ce684d..c997111b9e 100644
+--- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+@@ -107,6 +107,10 @@
+ #include <wtf/HashSet.h>
+ #include <wtf/LogInitialization.h>
+ 
++#if PLATFORM(WIN)
++#include "LocalFilePath.h"
++#endif
++
+ #if PLATFORM(COCOA)
+ #include <wtf/FileSystem.h>
+ #include <wtf/OSObjectPtr.h>
+@@ -1548,16 +1552,9 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
+ bool NetworkConnectionToWebProcess::isFileLoadAllowed(const URL& url) const
+ {
+     String path = url.fileSystemPath();
+-    if (path.isEmpty())
+-        return false;
+-    path = FileSystem::lexicallyNormal(path.impl());
+-    for (auto& allowed : m_allowedFilePaths) {
+-        if (allowed.isEmpty() || !path.startsWithIgnoringASCIICase(allowed))
+-            continue;
+-        if (path.length() == allowed.length() || allowed.endsWith('\\') || allowed.endsWith('/') || path[allowed.length()] == '\\' || path[allowed.length()] == '/')
+-            return true;
+-    }
+-    return false;
++    return std::ranges::any_of(m_allowedFilePaths, [&](auto& allowed) {
++        return isLocalPathInside(path, allowed);
++    });
+ }
+ #endif
+ 
+diff --git a/Source/WebKit/NetworkProcess/NetworkDataTask.cpp b/Source/WebKit/NetworkProcess/NetworkDataTask.cpp
+index 539858a327..7738159f45 100644
+--- a/Source/WebKit/NetworkProcess/NetworkDataTask.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkDataTask.cpp
+@@ -49,6 +49,9 @@
+ #if USE(CURL)
+ #include "NetworkDataTaskCurl.h"
+ #endif
++#if PLATFORM(WIN)
++#include "NetworkDataTaskLocalFile.h"
++#endif
+ 
+ namespace WebKit {
+ using namespace WebCore;
+@@ -62,6 +65,10 @@ Ref<NetworkDataTask> NetworkDataTask::create(NetworkSession& session, NetworkDat
+ #else
+         if (parameters.request.url().protocolIsData())
+             return NetworkDataTaskDataURL::create(session, client, parameters);
++#if PLATFORM(WIN)
++        if (parameters.request.url().protocolIsFile())
++            return NetworkDataTaskLocalFile::create(session, client, parameters);
++#endif
+ #if USE(SOUP)
+         return NetworkDataTaskSoup::create(session, client, parameters);
+ #endif
+diff --git a/Source/WebKit/NetworkProcess/NetworkLoadParameters.h b/Source/WebKit/NetworkProcess/NetworkLoadParameters.h
+index 1245abb96b..f16f06af38 100644
+--- a/Source/WebKit/NetworkProcess/NetworkLoadParameters.h
++++ b/Source/WebKit/NetworkProcess/NetworkLoadParameters.h
+@@ -33,6 +33,7 @@
+ #include <WebCore/BlobDataFileReference.h>
+ #include <WebCore/FrameIdentifier.h>
+ #include <WebCore/PageIdentifier.h>
++#include <WebCore/ProcessIdentifier.h>
+ #include <WebCore/ResourceLoaderOptions.h>
+ #include <WebCore/ResourceRequest.h>
+ #include <WebCore/SecurityOrigin.h>
+@@ -92,6 +93,9 @@ struct NetworkLoadParameters {
+     bool siteIsolationEnabled { false };
+ 
+     std::optional<CompressionDictionaryParameters> compressionDictionary { };
++
++    // The web process the load is for. The UI process opens local files only for a web process that may read them.
++    Markable<WebCore::ProcessIdentifier> webProcessIdentifier { };
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+index ebfd593818..f7df8442d7 100644
+--- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+@@ -474,6 +474,7 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
+ 
+     NetworkLoadParameters parameters = m_parameters.networkLoadParameters();
+     parameters.networkActivityTracker = m_networkActivityTracker;
++    parameters.webProcessIdentifier = m_connection->webProcessIdentifier();
+     // NetworkLoadChecker::check() normally turns cookies off, but it doesn't run when
+     // serviceWorkerDidNotHandle() restarts a load because its service worker didn't respond.
+     // FIXME: Restart those loads through NetworkLoadChecker::check() instead, so that their
+diff --git a/Source/WebKit/NetworkProcess/win/NetworkDataTaskLocalFile.cpp b/Source/WebKit/NetworkProcess/win/NetworkDataTaskLocalFile.cpp
+new file mode 100644
+index 0000000000..d3be82d4bb
+--- /dev/null
++++ b/Source/WebKit/NetworkProcess/win/NetworkDataTaskLocalFile.cpp
+@@ -0,0 +1,182 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "NetworkDataTaskLocalFile.h"
++
++#include "AuthenticationManager.h"
++#include "Connection.h"
++#include "NetworkLoadParameters.h"
++#include "NetworkProcess.h"
++#include "NetworkProcessProxyMessages.h"
++#include "NetworkSession.h"
++#include "PrivateRelayed.h"
++#include <WebCore/CurlResponse.h>
++#include <WebCore/MIMETypeRegistry.h>
++#include <WebCore/NetworkLoadMetrics.h>
++#include <WebCore/ResourceError.h>
++#include <WebCore/SharedBuffer.h>
++#include <curl/curl.h>
++#include <pal/text/TextEncoding.h>
++#include <wtf/RunLoop.h>
++#include <wtf/text/MakeString.h>
++
++namespace WebKit {
++using namespace WebCore;
++
++static constexpr size_t readSize = 64 * 1024;
++
++Ref<NetworkDataTask> NetworkDataTaskLocalFile::create(NetworkSession& session, NetworkDataTaskClient& client, const NetworkLoadParameters& parameters)
++{
++    ASSERT(parameters.request.url().protocolIsFile());
++    return adoptRef(*new NetworkDataTaskLocalFile(session, client, parameters));
++}
++
++NetworkDataTaskLocalFile::NetworkDataTaskLocalFile(NetworkSession& session, NetworkDataTaskClient& client, const NetworkLoadParameters& parameters)
++    : NetworkDataTask(session, client, parameters.request, parameters.storedCredentialsPolicy, parameters.shouldClearReferrerOnHTTPSToHTTPRedirect, parameters.isMainFrameNavigation, parameters.isInitiatedByWorker)
++    , m_webProcessIdentifier(parameters.webProcessIdentifier)
++    , m_queue(WorkQueue::create("Local file"_s))
++{
++}
++
++NetworkDataTaskLocalFile::~NetworkDataTaskLocalFile()
++{
++    invalidateAndCancel();
++}
++
++void NetworkDataTaskLocalFile::resume()
++{
++    ASSERT(m_state != State::Running);
++    if (isDone())
++        return;
++
++    m_state = State::Running;
++
++    RefPtr connection = NetworkProcess::singleton().parentProcessConnection();
++    auto webProcessIdentifier = m_webProcessIdentifier.asOptional();
++    if (!connection || !webProcessIdentifier) {
++        // Failing must not call the client before resume() has returned.
++        RunLoop::mainSingleton().dispatch([this, protectedThis = Ref { *this }] {
++            didOpen({ });
++        });
++        return;
++    }
++
++    connection->sendWithAsyncReply(Messages::NetworkProcessProxy::OpenLocalFile(*webProcessIdentifier, firstRequest().url().fileSystemPath()), [this, protectedThis = Ref { *this }](std::optional<Win32Handle>&& file) {
++        didOpen(file ? WTF::move(*file) : Win32Handle { });
++    });
++}
++
++void NetworkDataTaskLocalFile::cancel()
++{
++    if (isDone())
++        return;
++    m_state = State::Canceling;
++}
++
++void NetworkDataTaskLocalFile::invalidateAndCancel()
++{
++    cancel();
++    m_state = State::Completed;
++}
++
++String NetworkDataTaskLocalFile::suggestedFilename() const
++{
++    if (!m_suggestedFilename.isEmpty())
++        return m_suggestedFilename;
++    return PAL::decodeURLEscapeSequences(firstRequest().url().lastPathComponent());
++}
++
++void NetworkDataTaskLocalFile::didOpen(Win32Handle&& file)
++{
++    if (isDone())
++        return;
++    if (!file)
++        return finish(CURLE_FILE_COULDNT_READ_FILE);
++    m_file = WTF::move(file);
++
++    // The same response curl's file: loads gave (CurlRequest::invokeDidReceiveResponseForFile).
++    auto& url = firstRequest().url();
++    CurlResponse response;
++    response.url = url;
++    response.statusCode = 200;
++    response.headers.append(makeString("Content-Type: "_s, MIMETypeRegistry::mimeTypeForPath(url.path().toString())));
++    m_response = ResourceResponse(response);
++
++    didReceiveResponse(ResourceResponse(m_response), NegotiatedLegacyTLS::No, PrivateRelayed::No, std::nullopt, [this, protectedThis = Ref { *this }](PolicyAction policyAction) {
++        if (isDone())
++            return;
++        switch (policyAction) {
++        case PolicyAction::Use:
++            readNext();
++            break;
++        case PolicyAction::Download:
++            // Saving a copy of a local file is not supported.
++            finish(CURLE_WRITE_ERROR);
++            break;
++        case PolicyAction::Ignore:
++        case PolicyAction::LoadWillContinueInAnotherProcess:
++            invalidateAndCancel();
++            break;
++        }
++    });
++}
++
++void NetworkDataTaskLocalFile::readNext()
++{
++    m_queue->dispatch([this, protectedThis = Ref { *this }]() mutable {
++        Vector<uint8_t> data(readSize);
++        DWORD size = 0;
++        bool succeeded = ::ReadFile(m_file.get(), data.mutableSpan().data(), readSize, &size, nullptr);
++        data.shrink(succeeded ? size : 0);
++        RunLoop::mainSingleton().dispatch([this, protectedThis = WTF::move(protectedThis), succeeded, data = WTF::move(data)]() mutable {
++            didRead(succeeded, WTF::move(data));
++        });
++    });
++}
++
++void NetworkDataTaskLocalFile::didRead(bool succeeded, Vector<uint8_t>&& data)
++{
++    if (isDone())
++        return;
++    if (!succeeded)
++        return finish(CURLE_READ_ERROR);
++    if (data.isEmpty())
++        return finish(CURLE_OK);
++    if (RefPtr client = m_client.get())
++        client->didReceiveData(SharedBuffer::create(WTF::move(data)));
++    if (!isDone())
++        readNext();
++}
++
++void NetworkDataTaskLocalFile::finish(int curlError)
++{
++    m_state = State::Completed;
++    m_file = { };
++    if (RefPtr client = m_client.get())
++        client->didCompleteWithError(curlError == CURLE_OK ? ResourceError { } : ResourceError(curlError, firstRequest().url()));
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/NetworkProcess/win/NetworkDataTaskLocalFile.h b/Source/WebKit/NetworkProcess/win/NetworkDataTaskLocalFile.h
+new file mode 100644
+index 0000000000..003dbc24c4
+--- /dev/null
++++ b/Source/WebKit/NetworkProcess/win/NetworkDataTaskLocalFile.h
+@@ -0,0 +1,67 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include "NetworkDataTask.h"
++#include <WebCore/ProcessIdentifier.h>
++#include <WebCore/ResourceResponse.h>
++#include <wtf/WorkQueue.h>
++#include <wtf/win/Win32Handle.h>
++
++namespace WebKit {
++
++// Loads a file: URL. The network process's sandbox cannot open the user's files, so the UI process
++// opens the file, after checking that the web process that asked may read it, and sends a handle
++// that can only read.
++class NetworkDataTaskLocalFile final : public NetworkDataTask {
++public:
++    static Ref<NetworkDataTask> create(NetworkSession&, NetworkDataTaskClient&, const NetworkLoadParameters&);
++
++    ~NetworkDataTaskLocalFile();
++
++private:
++    NetworkDataTaskLocalFile(NetworkSession&, NetworkDataTaskClient&, const NetworkLoadParameters&);
++
++    void cancel() final;
++    void resume() final;
++    void invalidateAndCancel() final;
++    State state() const final { return m_state; }
++    String suggestedFilename() const final;
++
++    bool isDone() const { return m_state == State::Canceling || m_state == State::Completed; }
++    void didOpen(Win32Handle&&);
++    void readNext();
++    void didRead(bool succeeded, Vector<uint8_t>&&);
++    void finish(int curlError);
++
++    State m_state { State::Suspended };
++    Markable<WebCore::ProcessIdentifier> m_webProcessIdentifier;
++    WebCore::ResourceResponse m_response;
++    const Ref<WorkQueue> m_queue;
++    Win32Handle m_file; // Used on m_queue while a read is running, else on the main thread.
++};
++
++} // namespace WebKit
+diff --git a/Source/WebKit/PlatformWin.cmake b/Source/WebKit/PlatformWin.cmake
+index 196c1c058a..c86e4d1f81 100644
+--- a/Source/WebKit/PlatformWin.cmake
++++ b/Source/WebKit/PlatformWin.cmake
+@@ -17,6 +17,8 @@ list(APPEND WebKit_SOURCES
+ 
+     NetworkProcess/Classifier/WebResourceLoadStatisticsStore.cpp
+ 
++    NetworkProcess/win/NetworkDataTaskLocalFile.cpp
++
+     Platform/Module.cpp
+ 
+     Platform/IPC/win/ArgumentCodersWin.cpp
+@@ -96,6 +98,7 @@ list(APPEND WebKit_PRIVATE_INCLUDE_DIRECTORIES
+     "${WEBKIT_DIR}/Platform/classifier"
+     "${WEBKIT_DIR}/Platform/generic"
+     "${WEBKIT_DIR}/Shared/API/c/win"
++    "${WEBKIT_DIR}/NetworkProcess/win"
+     "${WEBKIT_DIR}/Shared/win"
+     "${WEBKIT_DIR}/UIProcess/API/C/win"
+     "${WEBKIT_DIR}/UIProcess/API/cpp/win"
+diff --git a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
+index 1f301791e8..380328669c 100644
+--- a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
++++ b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
+@@ -490,6 +490,10 @@
+     # the page's written count against them, and never reads outside the ring (AudioOutputRing.h).
+     [NeedsReview] MessageParam WebProcessProxy.CreateAudioOutput ring
+ 
++    # Windows: a local file the browser process opened for the network process, after checking that
++    # the web process the load is for may read it. The handle can only read.
++    [NotSentFromWebContent] MessageParamReply NetworkProcessProxy.OpenLocalFile file
++
+     [NotSentFromWebContent] MessageParam VisitedLinkTableController.SetVisitedLinkTable handle
+     [NotSentFromWebContent] MessageParam WebSWClientConnection.SetSWOriginTableSharedMemory handle
+     [NotSentFromWebContent] MessageParam RemoteVideoFrameObjectHeapProxyProcessor.SetSharedVideoFrameMemory storageHandle
+diff --git a/Source/WebKit/Shared/win/LocalFilePath.h b/Source/WebKit/Shared/win/LocalFilePath.h
+new file mode 100644
+index 0000000000..9a5bd2a04f
+--- /dev/null
++++ b/Source/WebKit/Shared/win/LocalFilePath.h
+@@ -0,0 +1,48 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <wtf/FileSystem.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebKit {
++
++// Whether `path` is `allowed` or inside it. Both are normalized first, so ".." cannot lead out,
++// and compared without case, as Windows does.
++inline bool isLocalPathInside(const String& path, const String& allowed)
++{
++    if (path.isEmpty() || allowed.isEmpty())
++        return false;
++    String normalPath = FileSystem::lexicallyNormal(path.impl());
++    String normalAllowed = FileSystem::lexicallyNormal(allowed.impl());
++    auto isSeparator = [](char16_t character) { return character == '\\' || character == '/'; };
++    auto length = normalAllowed.length();
++    if (!length || !normalPath.startsWithIgnoringASCIICase(normalAllowed))
++        return false;
++    return normalPath.length() == length || isSeparator(normalAllowed[length - 1]) || isSeparator(normalPath[length]);
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+index ef9ed772a5..cccb00facb 100644
+--- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
++++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+@@ -30,6 +30,7 @@
+ #include "Connection.h"
+ #include "IPCUtilities.h"
+ #include <aclapi.h>
++#include <sddl.h>
+ #include <shlwapi.h>
+ #include <wtf/RunLoop.h>
+ #include <wtf/Scope.h>
+@@ -53,29 +54,38 @@ static LPCWSTR processName(ProcessLauncher::ProcessType processType)
+     return L"WebKitWebProcess.exe";
+ }
+ 
+-// A copy of this process's token at Low integrity (S-1-16-4096).
+-static Win32Handle lowIntegrityToken()
++static Win32Handle openOwnToken()
+ {
+-    HANDLE processToken = nullptr;
+-    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY, &processToken))
+-        return { };
+-    auto ownToken = Win32Handle::adopt(processToken);
+-
+-    HANDLE newToken = nullptr;
+-    if (!::DuplicateTokenEx(ownToken.get(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY, nullptr, SecurityImpersonation, TokenPrimary, &newToken))
++    HANDLE token = nullptr;
++    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY, &token))
+         return { };
+-    auto token = Win32Handle::adopt(newToken);
++    return Win32Handle::adopt(token);
++}
+ 
++// Sets `token` to Low integrity (S-1-16-4096).
++static bool lowerIntegrity(HANDLE token)
++{
+     SID_IDENTIFIER_AUTHORITY mandatoryLabelAuthority = SECURITY_MANDATORY_LABEL_AUTHORITY;
+     PSID lowSid = nullptr;
+     if (!::AllocateAndInitializeSid(&mandatoryLabelAuthority, 1, SECURITY_MANDATORY_LOW_RID, 0, 0, 0, 0, 0, 0, 0, &lowSid))
+-        return { };
++        return false;
+     TOKEN_MANDATORY_LABEL label { };
+     label.Label.Attributes = SE_GROUP_INTEGRITY;
+     label.Label.Sid = lowSid;
+-    BOOL lowered = ::SetTokenInformation(token.get(), TokenIntegrityLevel, &label, sizeof(label) + ::GetLengthSid(lowSid));
++    BOOL lowered = ::SetTokenInformation(token, TokenIntegrityLevel, &label, sizeof(label) + ::GetLengthSid(lowSid));
+     ::FreeSid(lowSid);
+-    if (!lowered)
++    return lowered;
++}
++
++// A copy of this process's token at Low integrity.
++static Win32Handle lowIntegrityToken()
++{
++    auto ownToken = openOwnToken();
++    HANDLE newToken = nullptr;
++    if (!ownToken || !::DuplicateTokenEx(ownToken.get(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY, nullptr, SecurityImpersonation, TokenPrimary, &newToken))
++        return { };
++    auto token = Win32Handle::adopt(newToken);
++    if (!lowerIntegrity(token.get()))
+         return { };
+     return token;
+ }
+@@ -85,14 +95,8 @@ static Win32Handle lowIntegrityToken()
+ // unless an entry already does. Not the page process's own AppContainer: an entry for one
+ // specific AppContainer stops Low integrity processes from reading the folder (measured on
+ // Windows 11 26200), and Low integrity is the page process's fallback sandbox.
+-static bool allowAppContainersToRead(const WCHAR* directory)
++static bool allowToRead(const WCHAR* directory, PSID reader)
+ {
+-    alignas(8) uint8_t sidBuffer[SECURITY_MAX_SID_SIZE];
+-    DWORD sidSize = sizeof(sidBuffer);
+-    PSID allAppContainers = sidBuffer;
+-    if (!::CreateWellKnownSid(WinBuiltinAnyPackageSid, nullptr, allAppContainers, &sidSize))
+-        return false;
+-
+     PACL dacl = nullptr;
+     PSECURITY_DESCRIPTOR descriptor = nullptr;
+     if (::GetNamedSecurityInfoW(directory, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &descriptor) != ERROR_SUCCESS)
+@@ -105,7 +109,7 @@ static bool allowAppContainersToRead(const WCHAR* directory)
+         if (!::GetAce(dacl, i, &ace) || static_cast<ACE_HEADER*>(ace)->AceType != ACCESS_ALLOWED_ACE_TYPE)
+             continue;
+         auto* allowed = static_cast<ACCESS_ALLOWED_ACE*>(ace);
+-        if (::EqualSid(&allowed->SidStart, allAppContainers) && (allowed->Mask & readAndExecute) == readAndExecute)
++        if (::EqualSid(&allowed->SidStart, reader) && (allowed->Mask & readAndExecute) == readAndExecute)
+             return true;
+     }
+ 
+@@ -115,7 +119,7 @@ static bool allowAppContainersToRead(const WCHAR* directory)
+     access.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+     access.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+     access.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+-    access.Trustee.ptstrName = static_cast<LPWSTR>(allAppContainers);
++    access.Trustee.ptstrName = static_cast<LPWSTR>(reader);
+     PACL newDacl = nullptr;
+     if (::SetEntriesInAclW(1, &access, dacl, &newDacl) != ERROR_SUCCESS)
+         return false;
+@@ -124,6 +128,104 @@ static bool allowAppContainersToRead(const WCHAR* directory)
+     return result == ERROR_SUCCESS;
+ }
+ 
++static bool allowAppContainersToRead(const WCHAR* directory)
++{
++    alignas(8) uint8_t sidBuffer[SECURITY_MAX_SID_SIZE];
++    DWORD sidSize = sizeof(sidBuffer);
++    if (!::CreateWellKnownSid(WinBuiltinAnyPackageSid, nullptr, sidBuffer, &sidSize))
++        return false;
++    return allowToRead(directory, sidBuffer);
++}
++
++// Whether a process with `token` may read and run `file`. Windows checks it as it would for the process.
++static bool tokenMayRun(HANDLE token, const String& file)
++{
++    PSECURITY_DESCRIPTOR descriptor = nullptr;
++    constexpr SECURITY_INFORMATION parts = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
++    if (::GetNamedSecurityInfoW(file.wideCharacters().span().data(), SE_FILE_OBJECT, parts, nullptr, nullptr, nullptr, nullptr, &descriptor) != ERROR_SUCCESS)
++        return false;
++    auto freeDescriptor = makeScopeExit([&] { ::LocalFree(descriptor); });
++
++    HANDLE handle = nullptr;
++    if (!::DuplicateTokenEx(token, TOKEN_QUERY, nullptr, SecurityIdentification, TokenImpersonation, &handle))
++        return false;
++    auto impersonation = Win32Handle::adopt(handle);
++    GENERIC_MAPPING mapping { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
++    PRIVILEGE_SET privileges { };
++    DWORD privilegesSize = sizeof(privileges);
++    DWORD granted = 0;
++    BOOL allowed = FALSE;
++    return ::AccessCheck(descriptor, impersonation.get(), FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, &mapping, &privileges, &privilegesSize, &granted, &allowed) && allowed;
++}
++
++static PSID sidFromString(const WCHAR* string)
++{
++    PSID sid = nullptr;
++    return ::ConvertStringSidToSidW(string, &sid) ? sid : nullptr;
++}
++
++// The network process's token: Low integrity, and restricted. Windows checks every access twice
++// for a restricted token, the second time as if the process were only the accounts below, so
++// files that only this user may open (documents, other programs' data) are refused. What it
++// needs is opened to an ID of its own: this folder here, the profile folder by the embedder
++// (lowlabel.rs in crisp-shell uses the same ID).
++// Everyone and Users are needed to start and to load Windows libraries, RESTRICTED to read the
++// certificates the user added. The default access list must name the ID too, or the process
++// cannot open what it creates itself, and DNS and DPAPI then fail with access denied.
++// Null if it cannot be made, or if it could not open the programs (a folder this user may not
++// change, and that is not open to Users as Program Files is).
++static Win32Handle networkProcessToken(const String& programDirectory)
++{
++    static PSID networkSid = sidFromString(L"S-1-5-21-1129466195-1885696101-1953719668-1");
++    static PSID everyone = sidFromString(L"S-1-1-0");
++    static PSID users = sidFromString(L"S-1-5-32-545");
++    static PSID restrictedCode = sidFromString(L"S-1-5-12");
++    static PSID system = sidFromString(L"S-1-5-18");
++    if (!networkSid || !everyone || !users || !restrictedCode || !system)
++        return { };
++    static bool opened = allowToRead(programDirectory.wideCharacters().span().data(), networkSid);
++    UNUSED_VARIABLE(opened);
++
++    // Restricted straight from this process's own token: Windows refuses to start a process with
++    // a restricted copy of a copy (error 1314).
++    auto ownToken = openOwnToken();
++    if (!ownToken)
++        return { };
++    SID_AND_ATTRIBUTES restricting[] = { { networkSid, 0 }, { everyone, 0 }, { users, 0 }, { restrictedCode, 0 } };
++    HANDLE handle = nullptr;
++    if (!::CreateRestrictedToken(ownToken.get(), DISABLE_MAX_PRIVILEGE, 0, nullptr, 0, nullptr, std::size(restricting), restricting, &handle))
++        return { };
++    auto token = Win32Handle::adopt(handle);
++    if (!lowerIntegrity(token.get()))
++        return { };
++
++    alignas(8) uint8_t userBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
++    DWORD size = 0;
++    if (!::GetTokenInformation(token.get(), TokenUser, userBuffer, sizeof(userBuffer), &size))
++        return { };
++    PSID owners[] = { reinterpret_cast<TOKEN_USER*>(userBuffer)->User.Sid, networkSid, system };
++    EXPLICIT_ACCESSW entries[3] { };
++    for (size_t i = 0; i < std::size(owners); ++i) {
++        entries[i].grfAccessPermissions = GENERIC_ALL;
++        entries[i].grfAccessMode = GRANT_ACCESS;
++        entries[i].Trustee.TrusteeForm = TRUSTEE_IS_SID;
++        entries[i].Trustee.ptstrName = static_cast<LPWSTR>(owners[i]);
++    }
++    PACL acl = nullptr;
++    if (::SetEntriesInAclW(std::size(entries), entries, nullptr, &acl) != ERROR_SUCCESS)
++        return { };
++    TOKEN_DEFAULT_DACL defaultDacl { acl };
++    BOOL set = ::SetTokenInformation(token.get(), TokenDefaultDacl, &defaultDacl, sizeof(defaultDacl));
++    ::LocalFree(acl);
++    if (!set)
++        return { };
++    for (auto name : { "WebKitNetworkProcess.exe"_s, "WebKit2.dll"_s }) {
++        if (!tokenMayRun(token.get(), FileSystem::pathByAppendingComponent(programDirectory.impl(), name)))
++            return { };
++    }
++    return token;
++}
++
+ static PSID deriveAppContainerSid(const WCHAR* name)
+ {
+     using DeriveSid = HRESULT(WINAPI*)(PCWSTR, PSID*);
+@@ -275,7 +377,9 @@ void ProcessLauncher::launchProcess()
+     // cookie database is opened with DPAPI. Its data folders carry a Low label (set by the
+     // embedder) so it can write them.
+     if (isNetworkProcess) {
+-        sandboxToken = lowIntegrityToken();
++        sandboxToken = networkProcessToken(programDirectory);
++        if (!sandboxToken)
++            sandboxToken = lowIntegrityToken();
+         RELEASE_ASSERT(sandboxToken);
+     }
+     DWORD attributeCount = isSandboxed ? 3 : 2;
+diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
+index 5ab984ffe1..fb3ca5b2b9 100644
+--- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
++++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
+@@ -2290,6 +2290,34 @@ void NetworkProcessProxy::addAllowedFilePaths(WebProcessProxy& webProcessProxy,
+         pathSet.add(path);
+ }
+ 
++#if PLATFORM(WIN)
++// The network process's sandbox cannot open the user's files. It may be compromised, so what it
++// says about the load is not trusted: the file must be inside a path this process itself let that
++// web process read, must be a file on a disk, and the handle can only read.
++void NetworkProcessProxy::openLocalFile(WebCore::ProcessIdentifier webProcessIdentifier, const String& path, CompletionHandler<void(std::optional<Win32Handle>&&)>&& completionHandler)
++{
++    RefPtr webProcess = WebProcessProxy::processForIdentifier(webProcessIdentifier);
++    if (!webProcess || !webProcess->mayReadLocalFile(path))
++        return completionHandler(std::nullopt);
++
++    // Not on the main thread: a network share can take long to answer.
++    static NeverDestroyed<Ref<ConcurrentWorkQueue>> queue = ConcurrentWorkQueue::create("Local file opener"_s);
++    String normalPath = FileSystem::lexicallyNormal(path.impl());
++    queue.get()->dispatch([path = WTF::move(normalPath).isolatedCopy(), completionHandler = WTF::move(completionHandler)]() mutable {
++        std::optional<Win32Handle> file;
++        HANDLE handle = ::CreateFileW(path.wideCharacters().span().data(), FILE_GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
++        if (handle != INVALID_HANDLE_VALUE) {
++            auto opened = Win32Handle::adopt(handle);
++            if (::GetFileType(opened.get()) == FILE_TYPE_DISK)
++                file = WTF::move(opened);
++        }
++        RunLoop::mainSingleton().dispatch([file = WTF::move(file), completionHandler = WTF::move(completionHandler)]() mutable {
++            completionHandler(WTF::move(file));
++        });
++    });
++}
++#endif
++
+ void NetworkProcessProxy::didPerformEvictionForDomains(PAL::SessionID sessionID, const Vector<RegistrableDomain>& domains)
+ {
+     if (RefPtr store = websiteDataStoreFromSessionID(sessionID))
+diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.h b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.h
+index fb7eb9e90c..6bf19e480b 100644
+--- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.h
++++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.h
+@@ -173,6 +173,9 @@ public:
+     void addAllowedWebPageProxyIdentifier(WebProcessProxy&, WebPageProxyIdentifier, CompletionHandler<void()>&&);
+     void authorizeDownloadForWebProcess(WebProcessProxy&, DownloadID, CompletionHandler<void()>&&);
+     void addAllowedFilePaths(WebProcessProxy&, const Vector<String>& paths);
++#if PLATFORM(WIN)
++    void openLocalFile(WebCore::ProcessIdentifier, const String& path, CompletionHandler<void(std::optional<Win32Handle>&&)>&&);
++#endif
+ 
+     void fetchWebsiteData(PAL::SessionID, OptionSet<WebsiteDataType>, OptionSet<WebsiteDataFetchOption>, CompletionHandler<void(WebsiteData)>&&);
+     void deleteWebsiteData(PAL::SessionID, OptionSet<WebsiteDataType>, WallTime modifiedSince, const HashSet<WebCore::ProcessIdentifier>&, CompletionHandler<void()>&&);
+diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.messages.in b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.messages.in
+index 316b636418..61ac3bb3b7 100644
+--- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.messages.in
++++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.messages.in
+@@ -107,6 +107,10 @@ messages -> NetworkProcessProxy WantsDispatchMessage {
+ 
+     ReportConsoleMessage(PAL::SessionID sessionID, URL scriptURL, WebCore::SecurityOriginData serviceWorkerOrigin, enum:uint8_t JSC::MessageSource messageSource, enum:uint8_t JSC::MessageLevel messageLevel, String message, uint64_t requestIdentifier)
+ 
++#if PLATFORM(WIN)
++    OpenLocalFile(WebCore::ProcessIdentifier webProcessIdentifier, String path) -> (std::optional<Win32Handle> file)
++#endif
++
+     CookiesDidChange(PAL::SessionID sessionID)
+ 
+     DeleteWebsiteDataInWebProcessesForOrigin(OptionSet<WebKit::WebsiteDataType> websiteDataTypes, struct WebCore::ClientOrigin origin, PAL::SessionID sessionID, WebKit::WebPageProxyIdentifier webPageProxyID) -> ()
+diff --git a/Source/WebKit/UIProcess/WebProcessProxy.cpp b/Source/WebKit/UIProcess/WebProcessProxy.cpp
+index 322bc63e07..70e3ddb39a 100644
+--- a/Source/WebKit/UIProcess/WebProcessProxy.cpp
++++ b/Source/WebKit/UIProcess/WebProcessProxy.cpp
+@@ -135,6 +135,10 @@
+ #include <wtf/text/TextStream.h>
+ #include <wtf/text/WTFString.h>
+ 
++#if PLATFORM(WIN)
++#include "LocalFilePath.h"
++#endif
++
+ #if PLATFORM(COCOA)
+ #include "RemoteObjectRegistry.h"
+ #include "RemoteObjectRegistryMessages.h"
+@@ -1513,6 +1517,15 @@ void WebProcessProxy::assumeReadAccessToBaseURLs(WebPageProxy& page, const Vecto
+     });
+ }
+ 
++#if PLATFORM(WIN)
++bool WebProcessProxy::mayReadLocalFile(const String& path) const
++{
++    return std::ranges::any_of(m_localPathsWithAssumedReadAccess, [&](auto& allowed) {
++        return isLocalPathInside(path, allowed);
++    });
++}
++#endif
++
+ bool WebProcessProxy::hasAssumedReadAccessToURL(const URL& url) const
+ {
+     if (!url.protocolIsFile()) {
+diff --git a/Source/WebKit/UIProcess/WebProcessProxy.h b/Source/WebKit/UIProcess/WebProcessProxy.h
+index 6dfcbd1c85..c3678d5fd3 100644
+--- a/Source/WebKit/UIProcess/WebProcessProxy.h
++++ b/Source/WebKit/UIProcess/WebProcessProxy.h
+@@ -402,6 +402,9 @@ public:
+     void assumeReadAccessToBaseURL(WebPageProxy&, const String&, CompletionHandler<void()>&&, CreateSandboxExtensionForNetworkingProcess = CreateSandboxExtensionForNetworkingProcess::No);
+     void assumeReadAccessToBaseURLs(WebPageProxy&, const Vector<String>&, CompletionHandler<void()>&&);
+     bool hasAssumedReadAccessToURL(const URL&) const;
++#if PLATFORM(WIN)
++    bool mayReadLocalFile(const String& path) const;
++#endif
+ 
+     bool checkURLReceivedFromWebProcess(const String&, CheckBackForwardList = CheckBackForwardList::Yes);
+     bool checkURLReceivedFromWebProcess(const URL&, CheckBackForwardList = CheckBackForwardList::Yes);
+diff --git a/Source/WebKit/UIProcess/WebsiteData/curl/WebsiteDataStoreCurl.cpp b/Source/WebKit/UIProcess/WebsiteData/curl/WebsiteDataStoreCurl.cpp
+index a282874cfa..f7f012cc0c 100644
+--- a/Source/WebKit/UIProcess/WebsiteData/curl/WebsiteDataStoreCurl.cpp
++++ b/Source/WebKit/UIProcess/WebsiteData/curl/WebsiteDataStoreCurl.cpp
+@@ -30,6 +30,10 @@
+ #include "WebProcessPool.h"
+ #include "WebsiteDataStoreParameters.h"
+ 
++#if OS(WINDOWS)
++#include <WebCore/CookieJarDB.h>
++#endif
++
+ namespace WebKit {
+ 
+ void WebsiteDataStore::platformSetNetworkParameters(WebsiteDataStoreParameters& parameters)
+@@ -41,6 +45,10 @@ void WebsiteDataStore::platformSetNetworkParameters(WebsiteDataStoreParameters&
+ 
+     parameters.networkSessionParameters.alternativeServiceDirectory = WTF::move(alternativeServiceStorageDirectory);
+     parameters.networkSessionParameters.alternativeServiceDirectoryExtensionHandle = WTF::move(alternativeServiceStorageDirectoryExtensionHandle);
++#if OS(WINDOWS)
++    if (!directories.cookieStorageFile.isEmpty())
++        WebCore::ensureCookieValueKey(directories.cookieStorageFile);
++#endif
+     parameters.networkSessionParameters.cookiePersistentStorageFile = directories.cookieStorageFile;
+     parameters.networkSessionParameters.proxySettings = m_proxySettings;
+ }

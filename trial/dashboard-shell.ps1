@@ -10,6 +10,7 @@
 param([string]$Url = 'https://en.wikipedia.org/wiki/Web_browser')
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'window.ps1')
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
 $exe = Join-Path $repo 'target\release\crisp.exe'
@@ -59,7 +60,7 @@ function Start-Crisp([string]$extra, [string]$page = $Url) {
   $psi.EnvironmentVariables['TMP'] = "$profile\Temp"
   $p = [Diagnostics.Process]::Start($psi)
   $t0 = Get-Date
-  while ($p.MainWindowHandle -eq 0 -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50; $p.Refresh() }
+  while (-not (Test-BrowserWindow $p) -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50; $p.Refresh() }
   $p
 }
 function Stop-Crisp($p) { taskkill /PID $p.Id /T /F | Out-Null; Start-Sleep -Seconds 2 }

@@ -106,6 +106,62 @@ fn primary_token_of(process: HANDLE) -> Result<Handle, String> {
     }
 }
 
+/// Reads one kind of token information into an 8-byte aligned buffer.
+fn token_info(token: &Handle, class: i32) -> Result<Vec<u64>, String> {
+    let mut len = 0u32;
+    // SAFETY: the first call only asks for the size; the second gets a buffer of that size.
+    unsafe {
+        GetTokenInformation(token.0, class, core::ptr::null_mut(), 0, &mut len);
+        let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
+        if GetTokenInformation(token.0, class, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut len) == 0 {
+            return Err(format!("could not read the process token (error {})", GetLastError()));
+        }
+        Ok(buf)
+    }
+}
+
+/// crisp-guard's own token with the restrictions of `process`'s restricted token: the same
+/// restricting accounts, integrity level and default access list, and no privileges. Windows
+/// starts a process only with a restricted token made from the caller's own, so a copy of
+/// another process's is refused (error 1314).
+fn rebuilt_token_of(process: HANDLE) -> Result<Handle, String> {
+    // SAFETY: out-pointers are live locals and handles are closed by Handle. Pointers inside the
+    // buffers from token_info are used only while those buffers live.
+    unsafe {
+        let mut t: HANDLE = core::ptr::null_mut();
+        if OpenProcessToken(process, TOKEN_QUERY, &mut t) == 0 {
+            return Err(format!("could not open the process token (error {})", GetLastError()));
+        }
+        let target = Handle(t);
+        let sids = token_info(&target, TOKEN_RESTRICTED_SIDS)?;
+        let groups = sids.as_ptr().cast::<TOKEN_GROUPS>();
+        let first = (&raw const (*groups).Groups).cast::<SID_AND_ATTRIBUTES>();
+        let restrict: Vec<SID_AND_ATTRIBUTES> = (0..(*groups).GroupCount as usize).map(|i| SID_AND_ATTRIBUTES { Sid: (*first.add(i)).Sid, Attributes: 0 }).collect();
+        if restrict.is_empty() {
+            return Err("the process token has no restricting accounts".into());
+        }
+        let access = TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT;
+        let mut own: HANDLE = core::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), access, &mut own) == 0 {
+            return Err(format!("could not open crisp-guard's token (error {})", GetLastError()));
+        }
+        let own = Handle(own);
+        let mut p: HANDLE = core::ptr::null_mut();
+        let n = core::ptr::null();
+        if CreateRestrictedToken(own.0, DISABLE_MAX_PRIVILEGE, 0, n, 0, core::ptr::null(), restrict.len() as u32, restrict.as_ptr(), &mut p) == 0 {
+            return Err(format!("could not restrict the token (error {})", GetLastError()));
+        }
+        let token = Handle(p);
+        for class in [TOKEN_DEFAULT_DACL, TOKEN_INTEGRITY_LEVEL] {
+            let mut info = token_info(&target, class)?;
+            if SetTokenInformation(token.0, class, info.as_mut_ptr().cast(), (info.len() * 8) as u32) == 0 {
+                return Err(format!("could not copy the token's settings (error {})", GetLastError()));
+            }
+        }
+        Ok(token)
+    }
+}
+
 /// A primary copy of crisp-guard's own token.
 pub fn own_token() -> Result<Handle, String> {
     // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
@@ -208,11 +264,16 @@ fn run_as_process(exe: &Path, process: &Handle, pid: u32, dir: &Path, browser_pi
             Ok(r) => return (Ok(r), "child of this process (its token and job)"),
             Err((ERROR_NOT_ENOUGH_QUOTA, _)) => {
                 cleanup_registry();
-                let r = primary_token_of(process.0).and_then(|t| run_as(exe, &t, dir, browser_pid, port)).map(|mut r| {
+                let (token, how) = if process::token(process).is_some_and(|t| t.restricted && !t.app_container) {
+                    (rebuilt_token_of(process.0), "token rebuilt with this process's restrictions; its job refused a new process")
+                } else {
+                    (primary_token_of(process.0), "copy of this process's token; its job refused a new process")
+                };
+                let r = token.and_then(|t| run_as(exe, &t, dir, browser_pid, port)).map(|mut r| {
                     r[START_PROGRAM] = false;
                     r
                 });
-                return (r, "copy of this process's token; its job refused a new process");
+                return (r, how);
             }
             Err(_) => {}
         }

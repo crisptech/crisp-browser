@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.14.0 - 2026-12-19
+
+- WebKit's network process, which fetches every page, can no longer read your files. It now
+  runs with a restricted token, so Windows refuses it every file that only your account may
+  open. Of 7 things a hacked process might try it is blocked from 6 (5 in 0.13.1); the seventh,
+  connecting to the network, is its job. Folders that every account on the PC may read, which
+  by default includes second drives such as D:, are still readable.
+- Local files you open in Crisp are now opened by the browser process, which first checks that
+  the tab may read them. In a test build whose network process asked for files it should not
+  get, 2 of 32 requests were granted: the two for a file the open local page may read.
+- Opening a folder address (`file:///C:/some/folder/`) shows an error page instead of a blank tab.
+- If the key that protects the cookies is lost or damaged, the cookies it can no longer open are
+  removed and a new key is made, whichever process notices first.
+- Speed, back to back against 0.13.1: JavaScript 63 to 65 ms on both, DOM 173 ms against 172 to
+  176 ms (3 runs each). Page loads, median of 5: example.com 499 ms against 462, Wikipedia 566
+  against 598, w3.org 554 against 499; single runs differ by more than that. All 30 sites of the
+  site list pass the automatic checks, and YouTube plays.
+- For developers: `trial\quiet.ps1` runs any test script on a hidden desktop, at low priority and
+  with a CPU limit, so tests no longer open windows on your screen or take the keyboard.
+  `trial\file-shell.ps1` checks local pages. The test server no longer uses ports browsers
+  refuse, which could make a test fail.
+- Your cookies survive the update from 0.13.1, and going back to it (6 of 6 test runs).
+
 ## 0.13.1 - 2026-12-18
 
 - The privacy dashboard and crisp-guard no longer count other programs' processes as the

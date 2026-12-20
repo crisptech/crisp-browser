@@ -10,6 +10,7 @@
 param([int]$TimeoutSeconds = 20)
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'window.ps1')
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
 $exe = Join-Path $repo 'target\release\crisp.exe'
@@ -93,7 +94,7 @@ foreach ($k in @{ USERPROFILE = $profile; LOCALAPPDATA = "$profile\AppData\Local
 $p = [Diagnostics.Process]::Start($psi)
 try {
   $t0 = Get-Date
-  while ($p.MainWindowHandle -eq 0 -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50; $p.Refresh() }
+  while (-not (Test-BrowserWindow $p) -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 50; $p.Refresh() }
   $main = $p.MainWindowHandle
   $tabs = Child $main 'SysTabControl32'
   $back = Child $main 'Button'   # the first button is Back

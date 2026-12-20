@@ -6,12 +6,12 @@
 # Writes results\cookie-shell.json. -Profile reuses an existing profile (to check that cookies
 # written by an older build are encrypted when a newer build opens them); -SkipSet then
 # only reads.
-param([string]$Profile, [switch]$SkipSet, [string]$Secret, [string]$Out = 'cookie-shell.json')
+param([string]$Profile, [switch]$SkipSet, [string]$Secret, [string]$Out = 'cookie-shell.json', [string]$Exe = '')
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
-$exe = Join-Path $repo 'target\release\crisp.exe'
+$exe = if ($Exe) { (Resolve-Path $Exe).Path } else { Join-Path $repo 'target\release\crisp.exe' }
 if (-not $Profile) { $Profile = Join-Path $root "profiles\cookie-$(Get-Date -Format yyyyMMddHHmmss)" }
 if (-not $Secret) { $Secret = -join ((1..24) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) }) }
 $crisp = Join-Path $Profile 'Crisp'

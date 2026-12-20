@@ -12,6 +12,7 @@
 param([string]$Zip = '')
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'window.ps1')
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
 if (-not $Zip) { $Zip = (Get-ChildItem (Join-Path $repo 'dist') -Filter 'crisp-*-win64.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName }
@@ -52,7 +53,7 @@ function Start-Packaged([string]$url) {
   $psi.EnvironmentVariables['TMP'] = "$home2\Temp"
   $t0 = Get-Date
   $p = [Diagnostics.Process]::Start($psi)
-  while ($p.MainWindowHandle -eq 0 -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 20; $p.Refresh() }
+  while (-not (Test-BrowserWindow $p) -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 20; $p.Refresh() }
   $script:windowMs = [int]((Get-Date) - $t0).TotalMilliseconds
   $p
 }

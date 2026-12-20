@@ -18,7 +18,10 @@ pub const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 pub const NO_ERROR: u32 = 0;
 
 // Token information classes (winnt.h TOKEN_INFORMATION_CLASS)
+pub const TOKEN_DEFAULT_DACL: i32 = 6;
+pub const TOKEN_RESTRICTED_SIDS: i32 = 11;
 pub const TOKEN_INTEGRITY_LEVEL: i32 = 25;
+pub const DISABLE_MAX_PRIVILEGE: u32 = 1;
 pub const TOKEN_IS_APP_CONTAINER: i32 = 29;
 
 // Process mitigation policies (winnt.h PROCESS_MITIGATION_POLICY)
@@ -86,6 +89,13 @@ pub struct PROCESS_MEMORY_COUNTERS_EX2 {
 pub struct SID_AND_ATTRIBUTES {
     pub Sid: *mut c_void,
     pub Attributes: u32,
+}
+
+/// TOKEN_GROUPS: `GroupCount` entries follow in the same buffer.
+#[repr(C)]
+pub struct TOKEN_GROUPS {
+    pub GroupCount: u32,
+    pub Groups: [SID_AND_ATTRIBUTES; 1],
 }
 
 #[repr(C)]
@@ -243,6 +253,7 @@ unsafe extern "system" {
 #[link(name = "advapi32")]
 unsafe extern "system" {
     pub fn DuplicateTokenEx(hExistingToken: HANDLE, dwDesiredAccess: u32, lpTokenAttributes: *mut c_void, ImpersonationLevel: i32, TokenType: i32, phNewToken: *mut HANDLE) -> BOOL;
+    pub fn CreateRestrictedToken(ExistingTokenHandle: HANDLE, Flags: u32, DisableSidCount: u32, SidsToDisable: *const SID_AND_ATTRIBUTES, DeletePrivilegeCount: u32, PrivilegesToDelete: *const c_void, RestrictedSidCount: u32, SidsToRestrict: *const SID_AND_ATTRIBUTES, NewTokenHandle: *mut HANDLE) -> BOOL;
     pub fn SetTokenInformation(TokenHandle: HANDLE, TokenInformationClass: i32, TokenInformation: *mut c_void, TokenInformationLength: u32) -> BOOL;
     pub fn ConvertStringSidToSidW(StringSid: *const u16, Sid: *mut *mut c_void) -> BOOL;
     pub fn GetLengthSid(pSid: *mut c_void) -> u32;

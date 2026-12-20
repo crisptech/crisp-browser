@@ -13,23 +13,23 @@
                    "closing_installs_downloaded_update":  true
                },
     "facts":  {
-                  "oldZip":  "crisp-0.13.1-win64.zip",
+                  "oldZip":  "crisp-0.14.0-win64.zip",
                   "newZipMB":  72.3,
-                  "builtInKeyText":  "Crisp 0.13.1, built 2026-12-19. Crisp checks only when you press the button (it asks github.com).",
+                  "builtInKeyText":  "Crisp 0.14.0, built 2026-12-19. Crisp checks only when you press the button (it asks github.com).",
                   "builtInKey":  "d7bfe621169873fd...",
-                  "idleText":  "Crisp 0.13.1, built 2026-12-19. Crisp checks only when you press the button (it asks github.com).",
+                  "idleText":  "Crisp 0.14.0, built 2026-12-19. Crisp checks only when you press the button (it asks github.com).",
                   "changedFile":  "Update failed: the update file\u0027s signature is not valid: refused",
-                  "checkMs":  136,
+                  "checkMs":  105,
                   "changedZip":  "Update failed: the download does not match the signed size and SHA-256: refused",
                   "escapingZip":  "Update failed: the zip holds files outside its folder: refused",
                   "installText":  "Crisp 99.0.0 is downloaded and checked. It goes in when you restart or close Crisp.",
-                  "installMs":  763,
+                  "installMs":  881,
                   "zipRequests":  3,
-                  "restartMs":  387,
+                  "restartMs":  443,
                   "oldEnded":  true,
                   "newTitle":  "Before the update - Crisp",
                   "newText":  "Crisp 99.0.0, built 2026-12-19. Crisp checks only when you press the button (it asks github.com).",
-                  "cleanupMs":  0,
+                  "cleanupMs":  2,
                   "nextText":  "Crisp 99.0.1 is downloaded and checked. It goes in when you restart or close Crisp."
               }
 }
