@@ -1,0 +1,1086 @@
+diff --git a/Source/WTF/wtf/win/FileSystemWin.cpp b/Source/WTF/wtf/win/FileSystemWin.cpp
+index 28c55440e3..5488e312ed 100644
+--- a/Source/WTF/wtf/win/FileSystemWin.cpp
++++ b/Source/WTF/wtf/win/FileSystemWin.cpp
+@@ -128,6 +128,8 @@ static RefPtr<StringImpl> cachedStorageDirectory(DWORD pathIdentifier)
+     return directory;
+ }
+ 
++// `action` returns true when it is done with the path, false to try another name. A folder that
++// refuses every name (a sandboxed process's Temp) ends the search instead of looping for ever.
+ static RefPtr<StringImpl> generateTemporaryPath(NOESCAPE const Function<bool(StringImpl*)>& action)
+ {
+     wchar_t tempPath[MAX_PATH];
+@@ -136,7 +138,10 @@ static RefPtr<StringImpl> generateTemporaryPath(NOESCAPE const Function<bool(Str
+         return nullptr;
+ 
+     RefPtr<StringImpl> proposedPath;
++    unsigned attempts = 0;
+     do {
++        if (++attempts > 100)
++            return nullptr;
+         wchar_t tempFile[] = L"XXXXXXXX.tmp"; // Use 8.3 style name (more characters aren't helpful due to 8.3 short file names)
+         const int randomPartLength = 8;
+         cryptographicallyRandomValues({ reinterpret_cast<uint8_t*>(tempFile), randomPartLength * sizeof(wchar_t) });
+@@ -168,10 +173,12 @@ std::pair<RefPtr<StringImpl>, FileHandle> openTemporaryFile(StringView, StringVi
+         // use CREATE_NEW to avoid overwriting an existing file with the same name
+         handle = FileHandle::adopt(::CreateFileW(wideCharacters(proposedPath).span().data(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+ 
+-        return handle || GetLastError() == ERROR_ALREADY_EXISTS;
++        // Another name is worth trying only when this one is taken.
++        auto error = GetLastError();
++        return handle || (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS);
+     });
+ 
+-    if (!handle)
++    if (!handle || !proposedPath)
+         return { nullptr, FileHandle() };
+ 
+     return { proposedPath, WTF::move(handle) };
+diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
+index 9375876de8..eab7f2addd 100644
+--- a/Source/WebCore/PlatformWin.cmake
++++ b/Source/WebCore/PlatformWin.cmake
+@@ -117,6 +117,7 @@ list(APPEND WebCore_SOURCES
+     platform/win/MIMETypeRegistryWin.cpp
+     platform/win/MainThreadSharedTimerWin.cpp
+     platform/win/PasteboardWin.cpp
++    platform/win/PickedFiles.cpp
+     platform/win/PlatformMouseEventWin.cpp
+     platform/win/PlatformPasteboardWin.cpp
+     platform/win/PlatformResourceWin.cpp
+@@ -153,6 +154,7 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
+     platform/win/COMPtr.h
+     platform/win/GDIUtilities.h
+     platform/win/HWndDC.h
++    platform/win/PickedFiles.h
+     platform/win/SearchPopupMenuDB.h
+     platform/win/SystemInfo.h
+     platform/win/WCDataObject.h
+diff --git a/Source/WebCore/fileapi/File.cpp b/Source/WebCore/fileapi/File.cpp
+index d273a21926..e23027236d 100644
+--- a/Source/WebCore/fileapi/File.cpp
++++ b/Source/WebCore/fileapi/File.cpp
+@@ -40,6 +40,10 @@
+ #include <wtf/TZoneMallocInlines.h>
+ #include <wtf/text/WTFString.h>
+ 
++#if PLATFORM(WIN)
++#include "PickedFiles.h"
++#endif
++
+ namespace WebCore {
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(File);
+@@ -161,7 +165,11 @@ int64_t File::lastModified() const
+     // FIXME: This does sync-i/o on the main thread and also recalculates every time the method is called.
+     // The i/o should be performed on a background thread,
+     // and the result should be cached along with an asynchronous monitor for changes to the file.
++#if PLATFORM(WIN)
++    auto modificationTime = PickedFiles::fileModificationTime(m_path);
++#else
+     auto modificationTime = FileSystem::fileModificationTime(m_path.impl());
++#endif
+     if (modificationTime)
+         result = modificationTime->secondsSinceEpoch().millisecondsAs<int64_t>();
+     else
+diff --git a/Source/WebCore/platform/FileStream.cpp b/Source/WebCore/platform/FileStream.cpp
+index c6a41f5992..269929bdf9 100644
+--- a/Source/WebCore/platform/FileStream.cpp
++++ b/Source/WebCore/platform/FileStream.cpp
+@@ -46,7 +46,11 @@ FileStream::~FileStream() = default;
+ long long FileStream::getSize(const String& path, std::optional<WallTime> expectedModificationTime)
+ {
+     // Check the modification time for the possible file change.
++#if PLATFORM(WIN)
++    auto modificationTime = PickedFiles::fileModificationTime(path);
++#else
+     auto modificationTime = FileSystem::fileModificationTime(path.impl());
++#endif
+     if (!modificationTime)
+         return -1;
+     if (expectedModificationTime) {
+@@ -55,7 +59,11 @@ long long FileStream::getSize(const String& path, std::optional<WallTime> expect
+     }
+ 
+     // Now get the file size.
++#if PLATFORM(WIN)
++    auto length = PickedFiles::fileSize(path);
++#else
+     auto length = FileSystem::fileSize(path.impl());
++#endif
+     if (!length)
+         return -1;
+ 
+@@ -67,6 +75,18 @@ bool FileStream::openForRead(const String& path, long long offset, long long len
+     if (m_handle)
+         return true;
+ 
++#if PLATFORM(WIN)
++    if (m_pickedFile)
++        return true;
++    m_pickedFile = PickedFiles::find(path);
++    if (m_pickedFile) {
++        m_pickedFileStart = std::max<long long>(offset, 0);
++        m_totalBytesToRead = length;
++        m_bytesProcessed = 0;
++        return true;
++    }
++#endif
++
+     // Open the file.
+     m_handle = FileSystem::openFile(path.impl(), FileSystem::FileOpenMode::Read);
+     if (!m_handle)
+@@ -87,16 +107,29 @@ bool FileStream::openForRead(const String& path, long long offset, long long len
+ void FileStream::close()
+ {
+     m_handle = { };
++#if PLATFORM(WIN)
++    m_pickedFile = nullptr;
++#endif
+ }
+ 
+ int FileStream::read(std::span<uint8_t> buffer)
+ {
+-    if (!m_handle)
++#if PLATFORM(WIN)
++    bool isOpen = m_handle || m_pickedFile;
++#else
++    bool isOpen = !!m_handle;
++#endif
++    if (!isOpen)
+         return -1;
+ 
+     long long remaining = m_totalBytesToRead - m_bytesProcessed;
+     int bytesToRead = remaining < static_cast<int>(buffer.size()) ? static_cast<int>(remaining) : static_cast<int>(buffer.size());
+     std::optional<uint64_t> bytesRead = 0;
++#if PLATFORM(WIN)
++    if (bytesToRead > 0 && m_pickedFile)
++        bytesRead = m_pickedFile->read(m_pickedFileStart + m_bytesProcessed, buffer.first(bytesToRead));
++    else
++#endif
+     if (bytesToRead > 0)
+         bytesRead = m_handle.read(buffer.first(bytesToRead));
+     if (!bytesRead)
+diff --git a/Source/WebCore/platform/FileStream.h b/Source/WebCore/platform/FileStream.h
+index 1905825b5e..93fc7bb35b 100644
+--- a/Source/WebCore/platform/FileStream.h
++++ b/Source/WebCore/platform/FileStream.h
+@@ -34,6 +34,10 @@
+ #include <wtf/FileSystem.h>
+ #include <wtf/TZoneMalloc.h>
+ 
++#if PLATFORM(WIN)
++#include "PickedFiles.h"
++#endif
++
+ namespace WebCore {
+ 
+ // All methods are synchronous.
+@@ -61,6 +65,10 @@ public:
+ 
+ private:
+     FileSystem::FileHandle m_handle;
++#if PLATFORM(WIN)
++    RefPtr<PickedFile> m_pickedFile;
++    uint64_t m_pickedFileStart { 0 };
++#endif
+     long long m_bytesProcessed { 0 };
+     long long m_totalBytesToRead { 0 };
+ };
+diff --git a/Source/WebCore/platform/network/BlobDataFileReference.cpp b/Source/WebCore/platform/network/BlobDataFileReference.cpp
+index 7cdcf53965..f94f7712e9 100644
+--- a/Source/WebCore/platform/network/BlobDataFileReference.cpp
++++ b/Source/WebCore/platform/network/BlobDataFileReference.cpp
+@@ -29,6 +29,10 @@
+ #include "File.h"
+ #include <wtf/FileSystem.h>
+ 
++#if PLATFORM(WIN)
++#include "PickedFiles.h"
++#endif
++
+ namespace WebCore {
+ 
+ BlobDataFileReference::BlobDataFileReference(const String& path, const String& replacementPath)
+@@ -88,7 +92,11 @@ void BlobDataFileReference::startTrackingModifications()
+ #endif
+ 
+     // FIXME: Some platforms provide better ways to listen for file system object changes, consider using these.
++#if PLATFORM(WIN)
++    auto modificationTime = PickedFiles::fileModificationTime(m_path);
++#else
+     auto modificationTime = FileSystem::fileModificationTime(m_path.impl());
++#endif
+     if (!modificationTime)
+         return;
+ 
+@@ -100,7 +108,11 @@ void BlobDataFileReference::startTrackingModifications()
+ #endif
+ 
+     // This is a registered blob with a replacement file. Get the size of the replacement file.
++#if PLATFORM(WIN)
++    auto fileSize = PickedFiles::fileSize(m_replacementPath.isNull() ? m_path : m_replacementPath);
++#else
+     auto fileSize = FileSystem::fileSize((m_replacementPath.isNull() ? m_path : m_replacementPath).impl());
++#endif
+     if (!fileSize)
+         return;
+ 
+diff --git a/Source/WebCore/platform/network/BlobRegistryImpl.cpp b/Source/WebCore/platform/network/BlobRegistryImpl.cpp
+index e624dc748f..fa4473c14c 100644
+--- a/Source/WebCore/platform/network/BlobRegistryImpl.cpp
++++ b/Source/WebCore/platform/network/BlobRegistryImpl.cpp
+@@ -54,6 +54,10 @@
+ #include <wtf/WorkQueue.h>
+ #include <wtf/text/MakeString.h>
+ 
++#if PLATFORM(WIN)
++#include "PickedFiles.h"
++#endif
++
+ namespace WebCore {
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(BlobRegistryImpl);
+@@ -366,6 +370,23 @@ bool BlobRegistryImpl::populateBlobsForFileWriting(const Vector<String>& blobURL
+     return true;
+ }
+ 
++#if PLATFORM(WIN)
++static bool appendPickedFile(FileSystem::FileHandle& file, const PickedFile& picked)
++{
++    Vector<uint8_t> buffer(1 << 20);
++    for (uint64_t position = 0; ;) {
++        auto bytesRead = picked.read(position, buffer.mutableSpan());
++        if (!bytesRead)
++            return false;
++        if (!*bytesRead)
++            return true;
++        if (file.write(buffer.span().first(*bytesRead)) != bytesRead)
++            return false;
++        position += *bytesRead;
++    }
++}
++#endif
++
+ static bool writeFilePathsOrDataBuffersToFile(const Vector<Variant<String, Ref<DataSegment>>>& filePathsOrDataBuffers, FileSystem::FileHandle& file, const String& path)
+ {
+     if (path.isEmpty() || !file) {
+@@ -376,6 +397,10 @@ static bool writeFilePathsOrDataBuffersToFile(const Vector<Variant<String, Ref<D
+     for (auto& part : filePathsOrDataBuffers) {
+         bool success = WTF::switchOn(part,
+             [&](const String& filePath) {
++#if PLATFORM(WIN)
++                if (RefPtr picked = PickedFiles::find(filePath))
++                    return appendPickedFile(file, *picked);
++#endif
+                 if (!file.appendFileContents(filePath.impl())) {
+                     LOG_ERROR("Failed copying File contents to a Blob temporary file (%s to %s)", filePath, path);
+                     return false;
+diff --git a/Source/WebCore/platform/network/FormData.cpp b/Source/WebCore/platform/network/FormData.cpp
+index 4513f9b2e0..8310c37f77 100644
+--- a/Source/WebCore/platform/network/FormData.cpp
++++ b/Source/WebCore/platform/network/FormData.cpp
+@@ -38,6 +38,10 @@
+ #include <wtf/TZoneMallocInlines.h>
+ #include <wtf/text/LineEnding.h>
+ 
++#if PLATFORM(WIN)
++#include "PickedFiles.h"
++#endif
++
+ namespace WebCore {
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(FormData);
+@@ -154,7 +158,11 @@ uint64_t FormDataElement::lengthInBytes(NOESCAPE const Function<uint64_t(const U
+         }, [] (const FormDataElement::EncodedFileData& fileData) {
+             if (fileData.fileLength != BlobDataItem::toEndOfFile)
+                 return static_cast<uint64_t>(fileData.fileLength);
++#if PLATFORM(WIN)
++            return PickedFiles::fileSize(fileData.filename).value_or(0);
++#else
+             return FileSystem::fileSize(fileData.filename.impl()).value_or(0);
++#endif
+         }, [&blobSize] (const FormDataElement::EncodedBlobData& blobData) {
+             return blobSize(blobData.url);
+         }, [] (const FormDataElement::PendingStreamData&) -> uint64_t {
+@@ -463,7 +471,11 @@ bool FormDataElement::EncodedFileData::fileModificationTimeMatchesExpectation()
+     if (!expectedFileModificationTime)
+         return true;
+ 
++#if PLATFORM(WIN)
++    auto fileModificationTime = PickedFiles::fileModificationTime(filename);
++#else
+     auto fileModificationTime = FileSystem::fileModificationTime(filename.impl());
++#endif
+     if (!fileModificationTime)
+         return false;
+ 
+diff --git a/Source/WebCore/platform/network/curl/CurlFormDataStream.cpp b/Source/WebCore/platform/network/curl/CurlFormDataStream.cpp
+index bac92a6804..db9c7e75e1 100644
+--- a/Source/WebCore/platform/network/curl/CurlFormDataStream.cpp
++++ b/Source/WebCore/platform/network/curl/CurlFormDataStream.cpp
+@@ -36,6 +36,7 @@
+ 
+ #if USE(CURL)
+ 
++#include "BlobData.h"
+ #include "BlobRegistry.h"
+ #include "Logging.h"
+ #include <wtf/MainThread.h>
+@@ -61,6 +62,10 @@ void CurlFormDataStream::clean()
+         m_postData = nullptr;
+ 
+     m_fileHandle = { };
++#if PLATFORM(WIN)
++    m_pickedFile = nullptr;
++#endif
++    m_isFileOpen = false;
+ }
+ 
+ const Vector<uint8_t>* CurlFormDataStream::getPostData()
+@@ -132,28 +137,77 @@ std::optional<size_t> CurlFormDataStream::read(char* buffer, size_t size)
+     return totalReadBytes;
+ }
+ 
+-std::optional<size_t> CurlFormDataStream::readFromFile(const FormDataElement::EncodedFileData& fileData, char* buffer, size_t size)
++// Opens the file at the part of it this element stands for. A file that has changed since the page
++// got it is not sent.
++bool CurlFormDataStream::openFile(const FormDataElement::EncodedFileData& fileData)
+ {
+-    if (!m_fileHandle)
++    if (!fileData.fileModificationTimeMatchesExpectation() || fileData.fileStart < 0)
++        return false;
++
++    std::optional<uint64_t> fileSize;
++#if PLATFORM(WIN)
++    m_pickedFile = PickedFiles::find(fileData.filename);
++    if (m_pickedFile)
++        fileSize = m_pickedFile->size();
++    else
++#endif
++    {
+         m_fileHandle = FileSystem::openFile(fileData.filename.impl(), FileSystem::FileOpenMode::Read);
++        if (!m_fileHandle || (fileData.fileStart && !m_fileHandle.seek(fileData.fileStart, FileSystem::FileSeekOrigin::Beginning)))
++            return false;
++        fileSize = m_fileHandle.size();
++    }
+ 
+-    if (!m_fileHandle) {
+-        LOG_WITH_STREAM(Network, stream << "Curl - Failed while trying to open "_s << fileData.filename << " for upload"_s);
+-        return std::nullopt;
++    m_filePosition = fileData.fileStart;
++    if (!fileSize || m_filePosition > *fileSize)
++        return false;
++    m_fileBytesLeft = *fileSize - m_filePosition;
++    if (fileData.fileLength != BlobDataItem::toEndOfFile) {
++        if (fileData.fileLength < 0 || static_cast<uint64_t>(fileData.fileLength) > m_fileBytesLeft)
++            return false;
++        m_fileBytesLeft = fileData.fileLength;
+     }
++    m_isFileOpen = true;
++    return true;
++}
+ 
+-    auto readBytes = m_fileHandle.read({ byteCast<uint8_t>(buffer), size });
+-    if (!readBytes) {
+-        LOG_WITH_STREAM(Network, stream << "Curl - Failed while trying to read "_s << fileData.filename << " for upload"_s);
++std::optional<size_t> CurlFormDataStream::readFromFile(const FormDataElement::EncodedFileData& fileData, char* buffer, size_t size)
++{
++    auto closeFile = [&] {
+         m_fileHandle = { };
++#if PLATFORM(WIN)
++        m_pickedFile = nullptr;
++#endif
++        m_isFileOpen = false;
++    };
++
++    if (!m_isFileOpen && !openFile(fileData)) {
++        LOG_WITH_STREAM(Network, stream << "Curl - Failed while trying to open "_s << fileData.filename << " for upload"_s);
++        closeFile();
+         return std::nullopt;
+     }
+ 
+-    if (!*readBytes) {
+-        m_fileHandle = { };
++    if (!m_fileBytesLeft) {
++        closeFile();
+         ++m_elementPosition;
++        return 0;
++    }
++
++    std::span destination { byteCast<uint8_t>(buffer), static_cast<size_t>(std::min<uint64_t>(size, m_fileBytesLeft)) };
++#if PLATFORM(WIN)
++    auto readBytes = m_pickedFile ? m_pickedFile->read(m_filePosition, destination) : m_fileHandle.read(destination);
++#else
++    auto readBytes = m_fileHandle.read(destination);
++#endif
++    // The server was told the length, so a file that ends early cannot be sent.
++    if (!readBytes || !*readBytes) {
++        LOG_WITH_STREAM(Network, stream << "Curl - Failed while trying to read "_s << fileData.filename << " for upload"_s);
++        closeFile();
++        return std::nullopt;
+     }
+ 
++    m_filePosition += *readBytes;
++    m_fileBytesLeft -= *readBytes;
+     return *readBytes;
+ }
+ 
+diff --git a/Source/WebCore/platform/network/curl/CurlFormDataStream.h b/Source/WebCore/platform/network/curl/CurlFormDataStream.h
+index 2290fd7b85..23089017fd 100644
+--- a/Source/WebCore/platform/network/curl/CurlFormDataStream.h
++++ b/Source/WebCore/platform/network/curl/CurlFormDataStream.h
+@@ -30,6 +30,10 @@
+ #include <wtf/FileHandle.h>
+ #include <wtf/Vector.h>
+ 
++#if PLATFORM(WIN)
++#include "PickedFiles.h"
++#endif
++
+ namespace WebCore {
+ 
+ class CurlFormDataStream {
+@@ -58,7 +62,15 @@ private:
+ 
+     size_t m_elementPosition { 0 };
+ 
++    bool openFile(const FormDataElement::EncodedFileData&);
++
+     FileSystem::FileHandle m_fileHandle;
++#if PLATFORM(WIN)
++    RefPtr<PickedFile> m_pickedFile;
++#endif
++    bool m_isFileOpen { false };
++    uint64_t m_filePosition { 0 };
++    uint64_t m_fileBytesLeft { 0 };
+     size_t m_dataOffset { 0 };
+ };
+ 
+diff --git a/Source/WebCore/platform/win/PickedFiles.cpp b/Source/WebCore/platform/win/PickedFiles.cpp
+new file mode 100644
+index 0000000000..094f1ef7f1
+--- /dev/null
++++ b/Source/WebCore/platform/win/PickedFiles.cpp
+@@ -0,0 +1,143 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "PickedFiles.h"
++
++#include <windows.h>
++#include <wtf/FileSystem.h>
++#include <wtf/HashMap.h>
++#include <wtf/Lock.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/text/StringHash.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebCore {
++
++std::optional<uint64_t> PickedFile::size() const
++{
++    LARGE_INTEGER size;
++    if (!::GetFileSizeEx(m_handle.get(), &size) || size.QuadPart < 0)
++        return std::nullopt;
++    return static_cast<uint64_t>(size.QuadPart);
++}
++
++std::optional<WallTime> PickedFile::modificationTime() const
++{
++    FILETIME time;
++    if (!::GetFileTime(m_handle.get(), nullptr, nullptr, &time))
++        return std::nullopt;
++    // 100 ns steps since 1601.
++    constexpr double stepsPerSecond = 10000000;
++    constexpr double secondsFrom1601To1970 = 11644473600;
++    auto steps = static_cast<uint64_t>(time.dwHighDateTime) << 32 | time.dwLowDateTime;
++    return WallTime::fromRawSeconds(static_cast<double>(steps) / stepsPerSecond - secondsFrom1601To1970);
++}
++
++std::optional<uint64_t> PickedFile::read(uint64_t position, std::span<uint8_t> buffer) const
++{
++    // With an OVERLAPPED, a read on an ordinary handle starts at its position and still waits.
++    OVERLAPPED where { };
++    where.Offset = static_cast<DWORD>(position);
++    where.OffsetHigh = static_cast<DWORD>(position >> 32);
++    DWORD bytesRead = 0;
++    auto wanted = static_cast<DWORD>(std::min<size_t>(buffer.size(), 1 << 30));
++    if (!::ReadFile(m_handle.get(), buffer.data(), wanted, &bytesRead, &where))
++        return ::GetLastError() == ERROR_HANDLE_EOF ? std::optional<uint64_t> { 0 } : std::nullopt;
++    return bytesRead;
++}
++
++namespace PickedFiles {
++
++struct Entry {
++    RefPtr<PickedFile> file;
++    std::optional<WallTime> modificationTime;
++};
++
++static Lock entriesLock;
++
++static HashMap<String, Entry>& entries() WTF_REQUIRES_LOCK(entriesLock)
++{
++    static NeverDestroyed<HashMap<String, Entry>> entries;
++    return entries;
++}
++
++static std::optional<Entry> entryFor(const String& path)
++{
++    if (path.isEmpty())
++        return std::nullopt;
++    Locker locker { entriesLock };
++    auto entry = entries().find(path);
++    return entry == entries().end() ? std::nullopt : std::optional { entry->value };
++}
++
++void add(const String& path, Ref<PickedFile>&& file)
++{
++    if (path.isEmpty())
++        return;
++    Locker locker { entriesLock };
++    entries().set(path.isolatedCopy(), Entry { WTF::move(file), std::nullopt });
++}
++
++void remove(const String& path)
++{
++    if (path.isEmpty())
++        return;
++    Locker locker { entriesLock };
++    entries().remove(path);
++}
++
++RefPtr<PickedFile> find(const String& path)
++{
++    auto entry = entryFor(path);
++    return entry ? entry->file : nullptr;
++}
++
++void setModificationTime(const String& path, WallTime time)
++{
++    if (path.isEmpty())
++        return;
++    Locker locker { entriesLock };
++    entries().set(path.isolatedCopy(), Entry { nullptr, time });
++}
++
++std::optional<WallTime> fileModificationTime(const String& path)
++{
++    auto entry = entryFor(path);
++    if (!entry)
++        return FileSystem::fileModificationTime(path.impl());
++    return entry->file ? entry->file->modificationTime() : entry->modificationTime;
++}
++
++std::optional<uint64_t> fileSize(const String& path)
++{
++    if (RefPtr file = find(path))
++        return file->size();
++    return FileSystem::fileSize(path.impl());
++}
++
++} // namespace PickedFiles
++
++} // namespace WebCore
+diff --git a/Source/WebCore/platform/win/PickedFiles.h b/Source/WebCore/platform/win/PickedFiles.h
+new file mode 100644
+index 0000000000..c8da42a613
+--- /dev/null
++++ b/Source/WebCore/platform/win/PickedFiles.h
+@@ -0,0 +1,74 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <optional>
++#include <span>
++#include <wtf/Forward.h>
++#include <wtf/ThreadSafeRefCounted.h>
++#include <wtf/WallTime.h>
++#include <wtf/win/Win32Handle.h>
++
++namespace WebCore {
++
++// A file the user picked for a page, opened by the browser process. The sandboxed network process
++// cannot open it by its path, so it reads through this handle. Several readers may use it at once:
++// every read names its own position.
++class PickedFile : public ThreadSafeRefCounted<PickedFile> {
++public:
++    static Ref<PickedFile> create(Win32Handle&& handle) { return adoptRef(*new PickedFile(WTF::move(handle))); }
++
++    std::optional<uint64_t> size() const;
++    WEBCORE_EXPORT std::optional<WallTime> modificationTime() const;
++    std::optional<uint64_t> read(uint64_t position, std::span<uint8_t>) const;
++
++private:
++    explicit PickedFile(Win32Handle&& handle)
++        : m_handle(WTF::move(handle))
++    {
++    }
++
++    Win32Handle m_handle;
++};
++
++// The picked files this process knows, by path. Usable from any thread.
++namespace PickedFiles {
++
++// Network process: the file behind a path, until every page process it was picked for is gone.
++WEBCORE_EXPORT void add(const String& path, Ref<PickedFile>&&);
++WEBCORE_EXPORT void remove(const String& path);
++RefPtr<PickedFile> find(const String& path);
++
++// Page process: it has no handle, only the file's date for File.lastModified.
++WEBCORE_EXPORT void setModificationTime(const String& path, WallTime);
++
++// What FileSystem says about a path, or what is known here when it was picked.
++std::optional<WallTime> fileModificationTime(const String& path);
++std::optional<uint64_t> fileSize(const String& path);
++
++} // namespace PickedFiles
++
++} // namespace WebCore
+diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+index c997111b9e..d9547eeb63 100644
+--- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+@@ -89,6 +89,7 @@
+ #include <WebCore/DeprecatedGlobalSettings.h>
+ #include <WebCore/DocumentStorageAccess.h>
+ #include <WebCore/HTTPCookieAcceptPolicy.h>
++#include <WebCore/FormData.h>
+ #include <WebCore/LogInitialization.h>
+ #include <WebCore/LoginStatus.h>
+ #include <WebCore/Quirks.h>
+@@ -669,6 +670,10 @@ void NetworkConnectionToWebProcess::scheduleResourceLoad(NetworkResourceLoadPara
+         return;
+     }
+ 
++#if PLATFORM(WIN)
++    removeForbiddenFiles(loadParameters.request);
++#endif
++
+     CONNECTION_RELEASE_LOG(Loading, "scheduleResourceLoad: (parentPID=%d, pageProxyID=%" PRIu64 ", webPageID=%" PRIu64 ", frameID=%" PRIu64 ", resourceID=%" PRIu64 ", existingLoaderToResume=%" PRIu64 ")", loadParameters.parentPID, loadParameters.webPageProxyID.toUInt64(), loadParameters.webPageID.toUInt64(), loadParameters.webFrameID.toUInt64(), loadParameters.identifier ? loadParameters.identifier->toUInt64() : 0, existingLoaderToResume ? existingLoaderToResume->toUInt64() : 0);
+ 
+     auto identifier = loadParameters.identifier;
+@@ -775,6 +780,9 @@ void NetworkConnectionToWebProcess::performSynchronousLoad(NetworkResourceLoadPa
+         RELEASE_LOG_ERROR(Loading, "performSynchronousLoad: dropping load from process %" PRIu64 " for pageID not in allow-list", m_webProcessIdentifier.toUInt64());
+         return reply({ }, { }, { });
+     }
++#if PLATFORM(WIN)
++    removeForbiddenFiles(loadParameters.request);
++#endif
+     CONNECTION_RELEASE_LOG(Loading, "performSynchronousLoad: (parentPID=%d, pageProxyID=%" PRIu64 ", webPageID=%" PRIu64 ", frameID=%" PRIu64 ", resourceID=%" PRIu64 ")", loadParameters.parentPID, loadParameters.webPageProxyID.toUInt64(), loadParameters.webPageID.toUInt64(), loadParameters.webFrameID.toUInt64(), loadParameters.identifier ? loadParameters.identifier->toUInt64() : 0);
+ 
+     auto identifier = loadParameters.identifier;
+@@ -1088,7 +1096,11 @@ void NetworkConnectionToWebProcess::startDownload(DownloadID downloadID, const R
+     if (!request.firstPartyForCookies().isEmpty())
+         MESSAGE_CHECK(NetworkProcess::singleton().allowsFirstPartyForCookies(m_webProcessIdentifier, request.firstPartyForCookies()));
+ 
+-    protect(NetworkProcess::singleton().downloadManager())->startDownload(m_sessionID, downloadID, request, topOrigin, isNavigatingToAppBoundDomain, advancedPrivacyProtections, suggestedName, fromDownloadAttribute, frameID, pageID, webProcessIdentifier());
++    ResourceRequest allowedRequest { request };
++#if PLATFORM(WIN)
++    removeForbiddenFiles(allowedRequest);
++#endif
++    protect(NetworkProcess::singleton().downloadManager())->startDownload(m_sessionID, downloadID, allowedRequest, topOrigin, isNavigatingToAppBoundDomain, advancedPrivacyProtections, suggestedName, fromDownloadAttribute, frameID, pageID, webProcessIdentifier());
+ }
+ 
+ void NetworkConnectionToWebProcess::loadCancelledDownloadRedirectRequestInFrame(const WebCore::ResourceRequest& request, const WebCore::FrameIdentifier& frameID, const WebCore::PageIdentifier& pageID)
+@@ -1117,7 +1129,11 @@ void NetworkConnectionToWebProcess::convertMainResourceLoadToDownload(std::optio
+         MESSAGE_CHECK(NetworkProcess::singleton().allowsFirstPartyForCookies(m_webProcessIdentifier, request.firstPartyForCookies()));
+ 
+     if (!mainResourceLoadIdentifier) {
+-        protect(NetworkProcess::singleton().downloadManager())->startDownload(m_sessionID, downloadID, request, topOrigin, isNavigatingToAppBoundDomain, { });
++        ResourceRequest allowedRequest { request };
++#if PLATFORM(WIN)
++        removeForbiddenFiles(allowedRequest);
++#endif
++        protect(NetworkProcess::singleton().downloadManager())->startDownload(m_sessionID, downloadID, allowedRequest, topOrigin, isNavigatingToAppBoundDomain, { });
+         return;
+     }
+ 
+@@ -1556,6 +1572,29 @@ bool NetworkConnectionToWebProcess::isFileLoadAllowed(const URL& url) const
+         return isLocalPathInside(path, allowed);
+     });
+ }
++
++// A request may carry files by path. A page process may only send the ones the user picked for it:
++// without this it could have any file sent that this process can open, or that was picked for
++// another page. What a file not allowed here held is left out. An empty file is the one kind a
++// well-behaved page sends this way, so nothing is lost when a form continues in a new process.
++void NetworkConnectionToWebProcess::removeForbiddenFiles(WebCore::ResourceRequest& request)
++{
++    RefPtr body = request.httpBody();
++    if (!body)
++        return;
++    auto isForbidden = [&](const FormDataElement& element) {
++        auto* file = std::get_if<FormDataElement::EncodedFileData>(&element.data);
++        return file && !isFilePathAllowed(file->filename);
++    };
++    if (!std::ranges::any_of(body->elements(), isForbidden))
++        return;
++    Vector<FormDataElement> allowed;
++    for (auto& element : body->elements()) {
++        if (!isForbidden(element))
++            allowed.append(element);
++    }
++    request.setHTTPBody(FormData::create(WTF::move(allowed), body->identifier(), body->alwaysStream(), Vector<uint8_t> { body->boundary() }));
++}
+ #endif
+ 
+ static bool shouldCheckBlobFileAccess()
+@@ -1575,8 +1614,15 @@ void NetworkConnectionToWebProcess::registerInternalFileBlobURL(const URL& url,
+     CheckedPtr session = networkSession();
+     if (!session)
+         return;
++#if PLATFORM(WIN)
++    // Always enforced here. Not a reason to end the page: a form restored from the tab's history can
++    // name a file that was picked for an earlier process. Reading it fails.
++    if (!isFilePathAllowed(path))
++        return;
++#else
+     if (blobFileAccessEnforcementEnabled() && shouldCheckBlobFileAccess())
+         MESSAGE_CHECK(isFilePathAllowed(path));
++#endif
+ 
+ #if PLATFORM(COCOA)
+     // FIXME: Promote to MESSAGE_CHECK.
+@@ -1631,7 +1677,12 @@ void NetworkConnectionToWebProcess::registerInternalBlobURLOptionallyFileBacked(
+         return;
+ 
+     RefPtr<BlobDataFileReference> file;
+-    if (!blobFileAccessEnforcementEnabled() || !shouldCheckBlobFileAccess() || isFilePathAllowed(fileBackedPath))
++#if PLATFORM(WIN)
++    bool isEnforced = true;
++#else
++    bool isEnforced = blobFileAccessEnforcementEnabled() && shouldCheckBlobFileAccess();
++#endif
++    if (!isEnforced || isFilePathAllowed(fileBackedPath))
+         file = BlobDataFileReferenceWithSandboxExtension::create(fileBackedPath);
+     else if (!session->blobRegistry().blobDataFromURL(srcURL)) {
+         CONNECTION_RELEASE_LOG_ERROR(Loading, "registerInternalBlobURLOptionallyFileBacked: refusing to back a blob with a file path this process is not allowed, and srcURL is not registered");
+diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
+index c984b6d7b7..b2ae8e24b8 100644
+--- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
++++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
+@@ -412,6 +412,9 @@ private:
+     void registerBlobPathForTesting(const String& path, CompletionHandler<void()>&&);
+     void generalStoragePathForTesting(CompletionHandler<void(String&&)>&&);
+     bool isFilePathAllowed(const String& path);
++#if PLATFORM(WIN)
++    void removeForbiddenFiles(WebCore::ResourceRequest&);
++#endif
+ 
+     void registerBlobURLHandle(const URL&, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& topOrigin);
+     void unregisterBlobURLHandle(const URL&, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& topOrigin);
+diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+index 7cff9a6f90..5206700bee 100644
+--- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+@@ -157,6 +157,7 @@
+ 
+ #if OS(WINDOWS)
+ #include "BrokeredPeerProcesses.h"
++#include <WebCore/PickedFiles.h>
+ #endif
+ 
+ namespace WebKit {
+@@ -372,6 +373,16 @@ void NetworkProcess::removeNetworkConnectionToWebProcess(NetworkConnectionToWebP
+     m_authorizedDownloads.removeIf([webProcessIdentifier = connection.webProcessIdentifier()] (auto& entry) {
+         return entry.value == webProcessIdentifier;
+     });
++#if PLATFORM(WIN)
++    // Closes the files picked for this process, unless they were also picked for another one.
++    for (auto& path : m_pickedFilesByProcess.take(connection.webProcessIdentifier())) {
++        bool isInUse = std::ranges::any_of(m_pickedFilesByProcess.values(), [&](auto& paths) {
++            return paths.contains(path);
++        });
++        if (!isInUse)
++            PickedFiles::remove(path);
++    }
++#endif
+     auto completionHandlers = m_webProcessConnectionCloseHandlers.take(connection.webProcessIdentifier());
+     for (auto& completionHandler : borrow(completionHandlers))
+         completionHandler();
+@@ -3910,6 +3921,25 @@ void NetworkProcess::allowFilesAccessFromWebProcess(WebCore::ProcessIdentifier p
+     completionHandler();
+ }
+ 
++#if PLATFORM(WIN)
++// This process's sandbox cannot open the user's files, so the browser process hands over the ones
++// the user picked. Pages may only name them after AllowFilesAccessFromWebProcess.
++void NetworkProcess::addPickedFiles(WebCore::ProcessIdentifier processID, Vector<String>&& paths, Vector<Win32Handle>&& files)
++{
++    if (paths.size() != files.size())
++        return;
++    auto& picked = m_pickedFilesByProcess.ensure(processID, [] {
++        return HashSet<String> { };
++    }).iterator->value;
++    for (size_t i = 0; i < paths.size(); ++i) {
++        if (paths[i].isEmpty() || !files[i])
++            continue;
++        picked.add(paths[i]);
++        PickedFiles::add(paths[i], PickedFile::create(WTF::move(files[i])));
++    }
++}
++#endif
++
+ void NetworkProcess::allowFileAccessFromWebProcess(WebCore::ProcessIdentifier processID, const String& path, std::optional<WebKit::SandboxExtensionHandle> handle, CompletionHandler<void()>&& completionHandler)
+ {
+     if (RefPtr connection = webProcessConnection(processID)) {
+diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.h b/Source/WebKit/NetworkProcess/NetworkProcess.h
+index 686504d0c6..458df3b648 100644
+--- a/Source/WebKit/NetworkProcess/NetworkProcess.h
++++ b/Source/WebKit/NetworkProcess/NetworkProcess.h
+@@ -526,6 +526,9 @@ public:
+ 
+     void allowFilesAccessFromWebProcess(WebCore::ProcessIdentifier, const Vector<String>&, CompletionHandler<void()>&&);
+     void allowFileAccessFromWebProcess(WebCore::ProcessIdentifier, const String&, std::optional<WebKit::SandboxExtensionHandle>, CompletionHandler<void()>&&);
++#if PLATFORM(WIN)
++    void addPickedFiles(WebCore::ProcessIdentifier, Vector<String>&& paths, Vector<Win32Handle>&& files);
++#endif
+ 
+     bool enableModernDownloadProgress() const { return m_enableModernDownloadProgress; }
+ 
+@@ -741,6 +744,9 @@ private:
+     HashMap<WebPageProxyIdentifier, DeferredFetchPageQuota> m_deferredFetchQuotas;
+     HashMap<WebCore::DeferredFetchIdentifier, DeferredFetchQuotaReservation> m_deferredFetchQuotaReservations;
+     HashMap<WebCore::ProcessIdentifier, HashSet<String>> m_pendingAllowedFilePathsByProcess;
++#if PLATFORM(WIN)
++    HashMap<WebCore::ProcessIdentifier, HashSet<String>> m_pickedFilesByProcess;
++#endif
+     const uint64_t m_cookieHeaderDigestSalt { cryptographicallyRandomNumber<uint64_t>() };
+     HashMap<WebCore::ProcessIdentifier, HashSet<WebPageProxyIdentifier>> m_allowedWebPageProxyIdentifiers;
+     HashMap<DownloadID, WebCore::ProcessIdentifier> m_authorizedDownloads;
+diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.messages.in b/Source/WebKit/NetworkProcess/NetworkProcess.messages.in
+index 3e127ceccb..37f62c9dee 100644
+--- a/Source/WebKit/NetworkProcess/NetworkProcess.messages.in
++++ b/Source/WebKit/NetworkProcess/NetworkProcess.messages.in
+@@ -269,6 +269,9 @@ messages -> NetworkProcess : AuxiliaryProcess WantsAsyncDispatchMessage {
+ 
+     AllowFileAccessFromWebProcess(WebCore::ProcessIdentifier processIdentifier, String url, std::optional<WebKit::SandboxExtensionHandle> sandboxExtensionHandle) -> ()
+     AllowFilesAccessFromWebProcess(WebCore::ProcessIdentifier processIdentifier, Vector<String> urls) -> () ReplyCanDispatchOutOfOrder
++#if PLATFORM(WIN)
++    AddPickedFiles(WebCore::ProcessIdentifier processIdentifier, Vector<String> paths, Vector<Win32Handle> files)
++#endif
+ 
+     TerminateRemoteWorkerContextConnectionWhenPossible(enum:uint8_t WebKit::RemoteWorkerType workerType, PAL::SessionID sessionID,  WebCore::RegistrableDomain registrableDomain, WebCore::ProcessIdentifier processIdentifier);
+     RunningOrTerminatingServiceWorkerCountForTesting(PAL::SessionID sessionID) -> (unsigned count)
+diff --git a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
+index d314d05a66..14efb688b3 100644
+--- a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
++++ b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
+@@ -498,6 +498,10 @@
+     # network process. The handle can only write.
+     [NotSentFromWebContent] MessageParamReply DownloadProxy.OpenDestinationFile file
+ 
++    # Windows: files the user picked for a page, which the browser process opened for the network
++    # process. The handles can only read.
++    [NotSentFromWebContent] MessageParam NetworkProcess.AddPickedFiles files
++
+     [NotSentFromWebContent] MessageParam VisitedLinkTableController.SetVisitedLinkTable handle
+     [NotSentFromWebContent] MessageParam WebSWClientConnection.SetSWOriginTableSharedMemory handle
+     [NotSentFromWebContent] MessageParam RemoteVideoFrameObjectHeapProxyProcessor.SetSharedVideoFrameMemory storageHandle
+diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
+index fb3ca5b2b9..848e36d9d0 100644
+--- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
++++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
+@@ -2316,6 +2316,38 @@ void NetworkProcessProxy::openLocalFile(WebCore::ProcessIdentifier webProcessIde
+         });
+     });
+ }
++
++// Opens the files the user picked for a page and sends the network process handles that can only
++// read them, then says which could be opened and when each was last changed. Others may still
++// change, move or delete the files meanwhile.
++void NetworkProcessProxy::sharePickedFiles(WebProcessProxy& webProcess, const Vector<String>& paths, CompletionHandler<void(Vector<String>&&, Vector<WallTime>&&)>&& completionHandler)
++{
++    static NeverDestroyed<Ref<ConcurrentWorkQueue>> queue = ConcurrentWorkQueue::create("Picked file opener"_s);
++    queue.get()->dispatch([weakThis = WeakPtr { *this }, processIdentifier = webProcess.coreProcessIdentifier(), paths = crossThreadCopy(paths), completionHandler = WTF::move(completionHandler)]() mutable {
++        Vector<String> opened;
++        Vector<Win32Handle> files;
++        Vector<WallTime> times;
++        for (auto& path : paths) {
++            HANDLE handle = ::CreateFileW(path.wideCharacters().span().data(), FILE_GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
++            if (handle == INVALID_HANDLE_VALUE)
++                continue;
++            auto file = Win32Handle::adopt(handle);
++            FILETIME time;
++            if (::GetFileType(file.get()) != FILE_TYPE_DISK || !::GetFileTime(file.get(), nullptr, nullptr, &time))
++                continue;
++            // 100 ns steps since 1601.
++            auto steps = static_cast<uint64_t>(time.dwHighDateTime) << 32 | time.dwLowDateTime;
++            opened.append(WTF::move(path));
++            files.append(WTF::move(file));
++            times.append(WallTime::fromRawSeconds(static_cast<double>(steps) / 10000000 - 11644473600));
++        }
++        RunLoop::mainSingleton().dispatch([weakThis = WTF::move(weakThis), processIdentifier, opened = crossThreadCopy(WTF::move(opened)), files = WTF::move(files), times = WTF::move(times), completionHandler = WTF::move(completionHandler)]() mutable {
++            if (RefPtr protectedThis = weakThis.get(); protectedThis && !opened.isEmpty())
++                protectedThis->send(Messages::NetworkProcess::AddPickedFiles(processIdentifier, opened, WTF::move(files)), 0);
++            completionHandler(WTF::move(opened), WTF::move(times));
++        });
++    });
++}
+ #endif
+ 
+ void NetworkProcessProxy::didPerformEvictionForDomains(PAL::SessionID sessionID, const Vector<RegistrableDomain>& domains)
+diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.h b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.h
+index 6bf19e480b..3327a56395 100644
+--- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.h
++++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.h
+@@ -175,6 +175,7 @@ public:
+     void addAllowedFilePaths(WebProcessProxy&, const Vector<String>& paths);
+ #if PLATFORM(WIN)
+     void openLocalFile(WebCore::ProcessIdentifier, const String& path, CompletionHandler<void(std::optional<Win32Handle>&&)>&&);
++    void sharePickedFiles(WebProcessProxy&, const Vector<String>& paths, CompletionHandler<void(Vector<String>&& opened, Vector<WallTime>&&)>&&);
+ #endif
+ 
+     void fetchWebsiteData(PAL::SessionID, OptionSet<WebsiteDataType>, OptionSet<WebsiteDataFetchOption>, CompletionHandler<void(WebsiteData)>&&);
+diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
+index 2269f107d5..cfdb9e6e18 100644
+--- a/Source/WebKit/UIProcess/WebPageProxy.cpp
++++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
+@@ -17118,6 +17118,30 @@ void WebPageProxy::didChooseFilesForOpenPanel(const Vector<String>& fileURLs, co
+     if (!process)
+         return;
+ 
++#if PLATFORM(WIN)
++    protect(protect(websiteDataStore())->networkProcess())->sharePickedFiles(*process, fileURLs, [weakThis = WeakPtr { *this }, openPanelResultListener = WTF::move(openPanelResultListener)](Vector<String>&& opened, Vector<WallTime>&& times) mutable {
++        RefPtr protectedThis = weakThis.get();
++        RefPtr process = openPanelResultListener->process();
++        if (!protectedThis || !process)
++            return;
++        auto pageID = protectedThis->webPageIDInProcess(*process);
++        if (opened.isEmpty()) {
++            process->send(Messages::WebPage::DidCancelForOpenPanel(), pageID);
++            openPanelResultListener->invalidate();
++            return;
++        }
++        protect(protect(protectedThis->websiteDataStore())->networkProcess())->sendWithAsyncReply(Messages::NetworkProcess::AllowFilesAccessFromWebProcess(process->coreProcessIdentifier(), opened), [openPanelResultListener = WTF::move(openPanelResultListener), pageID, opened, times = WTF::move(times)]() mutable {
++            if (RefPtr process = openPanelResultListener->process()) {
++                for (auto& path : opened)
++                    process->addPreviouslyApprovedFileURL(URL::fileURLWithFileSystemPath(path));
++                process->send(Messages::WebPage::SetPickedFileTimes(opened, times), pageID);
++                process->send(Messages::WebPage::DidChooseFilesForOpenPanel(opened, { }), pageID);
++            }
++            openPanelResultListener->invalidate();
++        });
++    });
++    UNUSED_PARAM(allowedMIMETypes);
++#else
+     auto completionHandler = [weakThis = WeakPtr { *this }, openPanelResultListener = WTF::move(openPanelResultListener), fileURLs, allowedMIMETypes] () mutable {
+         RefPtr protectedThis = weakThis.get();
+         if (!protectedThis)
+@@ -17137,6 +17161,7 @@ void WebPageProxy::didChooseFilesForOpenPanel(const Vector<String>& fileURLs, co
+         openPanelResultListener->invalidate();
+     };
+     protect(protect(websiteDataStore())->networkProcess())->sendWithAsyncReply(Messages::NetworkProcess::AllowFilesAccessFromWebProcess(process->coreProcessIdentifier(), fileURLs), WTF::move(completionHandler));
++#endif
+ }
+ 
+ void WebPageProxy::didCancelForOpenPanel()
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+index 253d54d8d3..20809b634e 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+@@ -302,6 +302,9 @@
+ #include <WebCore/PageConfiguration.h>
+ #include <WebCore/PageGroup.h>
+ #include <WebCore/PageInspectorController.h>
++#if PLATFORM(WIN)
++#include <WebCore/PickedFiles.h>
++#endif
+ #include <WebCore/PingLoader.h>
+ #include <WebCore/PlatformKeyboardEvent.h>
+ #include <WebCore/PlatformMediaSessionManager.h>
+@@ -7096,6 +7099,15 @@ void WebPage::didChooseFilesForOpenPanel(const Vector<String>& files, const Vect
+         activeOpenPanelResultListener->didChooseFiles(files, replacementFiles);
+ }
+ 
++#if PLATFORM(WIN)
++// The sandbox hides the files themselves from this process.
++void WebPage::setPickedFileTimes(const Vector<String>& paths, const Vector<WallTime>& times)
++{
++    for (size_t i = 0; i < std::min(paths.size(), times.size()); ++i)
++        PickedFiles::setModificationTime(paths[i], times[i]);
++}
++#endif
++
+ void WebPage::didCancelForOpenPanel()
+ {
+     if (RefPtr activeOpenPanelResultListener = std::exchange(m_activeOpenPanelResultListener, nullptr))
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.h b/Source/WebKit/WebProcess/WebPage/WebPage.h
+index 0cdcd50b61..b7e93f13ed 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.h
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.h
+@@ -2792,6 +2792,9 @@ private:
+ #endif
+ 
+     void didChooseFilesForOpenPanel(const Vector<String>& files, const Vector<String>& replacementFiles);
++#if PLATFORM(WIN)
++    void setPickedFileTimes(const Vector<String>& paths, const Vector<WallTime>& times);
++#endif
+     void didCancelForOpenPanel();
+ 
+ #if PLATFORM(IOS_FAMILY)
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.messages.in b/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
+index 98b87e4f98..8d3732612b 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
+@@ -502,6 +502,9 @@ messages -> WebPage WantsAsyncDispatchMessage {
+     DidChooseFilesForOpenPanelWithDisplayStringAndIcon(Vector<String> fileURLs, String displayString, std::span<const uint8_t> iconData)
+ #endif
+     DidChooseFilesForOpenPanel(Vector<String> fileURLs, Vector<String> replacementURLs)
++#if PLATFORM(WIN)
++    SetPickedFileTimes(Vector<String> paths, Vector<WallTime> times)
++#endif
+     DidCancelForOpenPanel()
+ #if ENABLE(SANDBOX_EXTENSIONS)
+     ExtendSandboxForFilesFromOpenPanel(Vector<WebKit::SandboxExtensionHandle> sandboxExtensions)

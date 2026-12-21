@@ -302,14 +302,16 @@ impl ProbeReport {
 }
 
 /// Probes process `pid`. `browser_pid` is the process it must not reach (its parent by default).
-pub fn probe(pid: u32, browser_pid: Option<u32>) -> Result<ProbeReport, String> {
+/// The file checks use `folder`, or a temporary folder that is removed after.
+pub fn probe(pid: u32, browser_pid: Option<u32>, folder: Option<PathBuf>) -> Result<ProbeReport, String> {
     let procs = process::snapshot();
     let entry = procs.iter().find(|p| p.pid == pid).ok_or(format!("process {pid} not found"))?;
     let browser_pid = browser_pid.unwrap_or(entry.ppid);
     let h = open_process(pid).ok_or(format!("could not open process {pid}"))?;
     let facts = process::token(&h);
 
-    let dir = std::env::temp_dir().join(format!("crisp-guard-probe-{}", std::process::id()));
+    let own = folder.is_none();
+    let dir = folder.unwrap_or_else(|| std::env::temp_dir().join(format!("crisp-guard-probe-{}", std::process::id())));
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not create a temporary folder: {e}"))?;
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("could not listen on 127.0.0.1: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -321,7 +323,13 @@ pub fn probe(pid: u32, browser_pid: Option<u32>) -> Result<ProbeReport, String> 
         (target, baseline)
     });
     cleanup_registry();
-    let _ = std::fs::remove_dir_all(&dir);
+    if own {
+        let _ = std::fs::remove_dir_all(&dir);
+    } else {
+        // Only what the checks made: someone else's folder stays as it was.
+        let _ = std::fs::remove_file(dir.join("existing.txt"));
+        let _ = std::fs::remove_file(dir.join("written.txt"));
+    }
     drop(listener);
     let ((target, method), baseline) = result?;
     Ok(ProbeReport { pid, name: entry.name.clone(), browser_pid, token: facts, method, target, baseline })

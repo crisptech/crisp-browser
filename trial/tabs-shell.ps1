@@ -98,10 +98,11 @@ Check 'loads local page' ((Title $main) -eq 'Shell test - Crisp') (Title $main)
 # 1. alert() shows a message box; OK lets the page continue.
 Click (View $main) 100 200
 $box = [IntPtr]::Zero; $t1 = Get-Date
-while ($box -eq [IntPtr]::Zero -and ((Get-Date) - $t1).TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100; $box = [W]::FindWindow('#32770', 'Message from the page') }
+while ($box -eq [IntPtr]::Zero -and ((Get-Date) - $t1).TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100; $box = [W]::FindWindow('CrispAsk', [NullString]::Value) }
+$boxTitle = Title $box
 if ($box -ne [IntPtr]::Zero) { Shot $box 'alert'; [W]::PostMessage($box, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
 Start-Sleep -Seconds 1
-Check 'alert box' ($box -ne [IntPtr]::Zero -and (Title $main) -eq 'alert done - Crisp') "box=$box, title=$(Title $main)"
+Check 'alert box' ($boxTitle -like 'Message from 127.0.0.1:*' -and (Title $main) -eq 'alert done - Crisp') "box=$box, title=$(Title $main)"
 
 # 2. target=_blank link opens a new, active tab.
 $v = View $main

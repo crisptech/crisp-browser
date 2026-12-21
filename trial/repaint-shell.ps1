@@ -38,6 +38,7 @@ public static class RepaintShell {
 }
 '@
 [RepaintShell]::SetProcessDPIAware() | Out-Null
+. (Join-Path $PSScriptRoot 'window.ps1')
 
 $text = -join (1..40 | ForEach-Object { "<p>Paragraph $_ with some ordinary text.</p>" })
 $box = 'width:40px;height:40px;background:#00f'
@@ -77,12 +78,13 @@ function Get-Shot([string]$page) {
   $psi.EnvironmentVariables['TMP'] = "$work\user\Temp"
   $p = [Diagnostics.Process]::Start($psi)
   try {
-    for ($i = 0; $i -lt 40 -and -not $p.MainWindowHandle; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh() }
-    [RepaintShell]::MoveWindow($p.MainWindowHandle, 0, 0, 1000, 700, $true) | Out-Null
+    for ($i = 0; $i -lt 40 -and -not (Test-BrowserWindow $p); $i++) { Start-Sleep -Milliseconds 250; $p.Refresh() }
+    $h = $p.MainWindowHandle
+    [RepaintShell]::MoveWindow($h, 0, 0, 1000, 700, $true) | Out-Null
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); if ($p.MainWindowTitle -like 'ready*') { break } }
     $ready = $p.MainWindowTitle -like 'ready*'
     Start-Sleep -Milliseconds 700
-    $h = $p.MainWindowHandle; $r = New-Object RepaintShell+R; [RepaintShell]::GetWindowRect($h, [ref]$r) | Out-Null
+    $r = New-Object RepaintShell+R; [RepaintShell]::GetWindowRect($h, [ref]$r) | Out-Null
     $bmp = New-Object Drawing.Bitmap ($r.Rt - $r.L), ($r.B - $r.T)
     $g = [Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc(); [RepaintShell]::PrintWindow($h, $dc, 2) | Out-Null; $g.ReleaseHdc($dc); $g.Dispose()
     return @{ bmp = $bmp; ready = $ready }
@@ -108,7 +110,6 @@ try {
   }
 } finally {
   try { $server.StandardInput.Close(); $server.Kill() } catch {}
-  Get-CimInstance Win32_Process -Property ProcessId, ExecutablePath | Where-Object { $_.ExecutablePath -eq $Exe } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 1
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

@@ -6,6 +6,9 @@ use crate::win32::{VK_F3, VK_F4, VK_F5, VK_F6, VK_TAB};
 pub enum Action {
     Dashboard,
     Downloads,
+    BookmarkPage,
+    Bookmarks,
+    History,
     NewTab,
     CloseTab,
     FocusAddress,
@@ -34,6 +37,9 @@ pub fn shortcut(ctrl: bool, shift: bool, alt: bool, vk: u16) -> Option<Action> {
     }
     Some(match (ctrl, vk) {
         (true, 0x44) if shift => Action::Dashboard, // Ctrl+Shift+D
+        (true, 0x44) => Action::BookmarkPage,        // Ctrl+D
+        (true, 0x4F) if shift => Action::Bookmarks,  // Ctrl+Shift+O
+        (true, 0x48) => Action::History,             // Ctrl+H
         (true, 0x4A) => Action::Downloads,           // Ctrl+J
         (true, 0x54) => Action::NewTab,              // Ctrl+T
         (true, 0x57) | (true, VK_F4) => Action::CloseTab, // Ctrl+W, Ctrl+F4
@@ -81,7 +87,10 @@ mod tests {
         assert_eq!(s(false, false, 0x30), None);
         assert_eq!(s(true, false, 0x4A), Some(Action::Downloads));
         assert_eq!(s(true, true, 0x44), Some(Action::Dashboard));
-        assert_eq!(s(true, false, 0x44), None);
+        assert_eq!(s(true, false, 0x44), Some(Action::BookmarkPage));
+        assert_eq!(s(true, true, 0x4F), Some(Action::Bookmarks));
+        assert_eq!(s(true, false, 0x4F), None);
+        assert_eq!(s(true, false, 0x48), Some(Action::History));
         assert_eq!(s(true, false, VK_TAB), Some(Action::NextTab));
         assert_eq!(s(true, true, VK_TAB), Some(Action::PreviousTab));
         assert_eq!(s(true, false, 0x43), None, "Ctrl+C belongs to the page");

@@ -6,13 +6,16 @@
 //! name once it is complete. WebKit's sandboxed network process only gets a handle that can write
 //! to that one file (patch 0028). Nothing is ever opened by itself, and the list is not kept.
 
+use crate::ask::{self, notice};
 use crate::browser::{self, main_hwnd, wk};
 use crate::dashboard::update_list;
+use crate::filedialog::{self, ALL_FILES, com_ready};
 use crate::filename;
 use crate::security;
 use crate::settings;
 use crate::webkit::{DownloadClientV0, Ref, download};
 use crate::win32::*;
+use crate::{frame, theme};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io::{self, Write};
@@ -176,8 +179,8 @@ unsafe extern "C" fn on_fail(_dl: Ref, error: Ref, _resume: Ref, info: *const c_
     };
     let reason = match security::classify(&domain, code) {
         Some(security::Failure::Other) | None if !detail.is_empty() => detail,
-        Some(f) => security::error_page(f, &url, &domain, code, &detail).0.replace("Not loaded: ", ""),
-        None => "the download was interrupted".to_string(),
+        Some(f) if f != security::Failure::Other => security::error_page(f, &url, &domain, code).0.replace("Not loaded: ", ""),
+        _ => "the download was interrupted".to_string(),
     };
     // It failed before a name was chosen: take the one in the address.
     let path = url.split(['?', '#']).next().unwrap_or("");
@@ -258,7 +261,7 @@ fn choose(id: usize, name: &str) -> Option<String> {
         }
         None => {
             with(|d| d.asking = true);
-            let chosen = save_dialog(folder.as_deref(), name);
+            let chosen = filedialog::save(main_hwnd(), "Save as", &[ALL_FILES], folder.as_deref(), name);
             with(|d| d.asking = false);
             let Some(path) = chosen else {
                 if !clicked {
@@ -297,7 +300,7 @@ fn choose(id: usize, name: &str) -> Option<String> {
             Some(text)
         }
         Err(e) => {
-            message_box(main_hwnd(), &format!("{} cannot be saved there: {e}", target.display()), "Crisp", MB_OK | MB_ICONERROR);
+            notice(main_hwnd(), &format!("{} cannot be saved there: {e}", target.display()));
             None
         }
     }
@@ -339,17 +342,6 @@ fn complete(part: &Path, target: &Path, replace: bool) -> io::Result<PathBuf> {
     Ok(to)
 }
 
-fn com_ready() {
-    const COINIT_APARTMENTTHREADED: u32 = 2;
-    thread_local!(static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
-    if !DONE.replace(true)
-        && let Some(f) = system_function("ole32.dll", "CoInitializeEx\0")
-    {
-        // SAFETY: documented signature. Already initialized on this thread is fine too.
-        unsafe { std::mem::transmute::<*const c_void, unsafe extern "system" fn(*mut c_void, u32) -> i32>(f)(null_mut(), COINIT_APARTMENTTHREADED) };
-    }
-}
-
 /// Windows' own Downloads folder.
 fn downloads_folder() -> Option<PathBuf> {
     const DOWNLOADS: GUID = GUID(0x374D_E290, 0x123F, 0x4565, [0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B]);
@@ -368,44 +360,6 @@ fn downloads_folder() -> Option<PathBuf> {
         free(p.cast());
         path.filter(|f| f.is_dir())
     }
-}
-
-/// Windows' Save As dialog. It asks before an existing file is replaced.
-fn save_dialog(folder: Option<&Path>, name: &str) -> Option<PathBuf> {
-    const OVERWRITEPROMPT: u32 = 0x2;
-    const HIDEREADONLY: u32 = 0x4;
-    const NOCHANGEDIR: u32 = 0x8;
-    const PATHMUSTEXIST: u32 = 0x800;
-    const EXPLORER: u32 = 0x8_0000;
-    const DONTADDTORECENT: u32 = 0x200_0000;
-    com_ready();
-    let f = system_function("comdlg32.dll", "GetSaveFileNameW\0")?;
-    let mut file = vec![0u16; 32_768];
-    for (to, c) in file.iter_mut().zip(name.encode_utf16()) {
-        *to = c;
-    }
-    let filter = wide("All files\0*.*\0");
-    let title = wide("Save as");
-    let dir = folder.map(wide);
-    // SAFETY: an all-zero OPENFILENAMEW is valid; every pointer set below outlives the call and
-    // the file buffer is as long as stated.
-    unsafe {
-        let mut o: OPENFILENAMEW = std::mem::zeroed();
-        o.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        o.hwndOwner = main_hwnd();
-        o.lpstrFilter = filter.as_ptr();
-        o.lpstrFile = file.as_mut_ptr();
-        o.nMaxFile = file.len() as u32;
-        o.lpstrInitialDir = dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
-        o.lpstrTitle = title.as_ptr();
-        o.Flags = OVERWRITEPROMPT | HIDEREADONLY | NOCHANGEDIR | PATHMUSTEXIST | EXPLORER | DONTADDTORECENT;
-        let f: unsafe extern "system" fn(*mut OPENFILENAMEW) -> i32 = std::mem::transmute(f);
-        if f(&mut o) == 0 {
-            return None;
-        }
-    }
-    let n = file.iter().position(|&c| c == 0)?;
-    Some(PathBuf::from(String::from_utf16(&file[..n]).ok()?)).filter(|p| p.is_absolute())
 }
 
 /// Opens the folder in Explorer with the file selected. The file itself is not opened.
@@ -432,7 +386,7 @@ fn show_in_folder(path: &Path) {
         ok
     };
     if !opened {
-        message_box(hwnd().unwrap_or(main_hwnd()), "The file is no longer there.", "Crisp", MB_OK | MB_ICONINFORMATION);
+        notice(hwnd().unwrap_or(main_hwnd()), "The file is no longer there.");
     }
 }
 
@@ -494,7 +448,8 @@ pub fn status_note() -> Option<String> {
 pub fn may_close() -> bool {
     let n = running();
     let what = if n == 1 { "A download is still running.".to_string() } else { format!("{n} downloads are still running.") };
-    n == 0 || message_box(main_hwnd(), &format!("{what} Close Crisp and stop?"), "Crisp", MB_OKCANCEL | MB_ICONQUESTION) == IDOK
+    let then = if n == 1 { "Closing Crisp stops it and deletes the unfinished file." } else { "Closing Crisp stops them and deletes the unfinished files." };
+    n == 0 || ask::confirm(main_hwnd(), &format!("{what} {then}"), "Close and stop", "Keep downloading")
 }
 
 /// Stops everything and deletes the incomplete files, for when the browser closes.
@@ -556,7 +511,7 @@ pub fn open(scale: f64) {
             hInstance: instance,
             hIcon: null_mut(),
             hCursor: LoadCursorW(null_mut(), IDC_ARROW as *const u16),
-            hbrBackground: GetSysColorBrush(COLOR_BTNFACE),
+            hbrBackground: null_mut(),
             lpszMenuName: std::ptr::null(),
             lpszClassName: class.as_ptr(),
             hIconSm: null_mut(),
@@ -590,9 +545,9 @@ pub fn open(scale: f64) {
             hwnd,
             list: child("SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, WS_EX_CLIENTEDGE, ID_LIST),
             silent: child("BUTTON", "", WS_TABSTOP | BS_AUTOCHECKBOX, 0, ID_SILENT),
-            stop: child("BUTTON", "Stop", button, 0, ID_STOP),
-            show: child("BUTTON", "Show in folder", button, 0, ID_SHOW),
-            clear: child("BUTTON", "Clear list", button, 0, ID_CLEAR),
+            stop: child("BUTTON", "&Stop", button, 0, ID_STOP),
+            show: child("BUTTON", "Show in &folder", button, 0, ID_SHOW),
+            clear: child("BUTTON", "&Clear list", button, 0, ID_CLEAR),
             font: ui_font(11.0 * scale, 400),
             scale,
             shown: Vec::new(),
@@ -616,11 +571,15 @@ pub fn open(scale: f64) {
             SendMessageW(w.list, LVM_INSERTCOLUMNW, i, &col as *const _ as isize);
         }
         set_fonts(&w);
+        theme::empty_text(w.list, "No downloads yet. Files you save appear here until Crisp closes.");
+        let list = w.list;
+        frame::install(hwnd);
         WIN.with(|s| *s.borrow_mut() = Some(w));
         layout();
         refresh();
         show_choice();
         ShowWindow(hwnd, SW_SHOW);
+        SetFocus(list);
     }
 }
 
@@ -634,14 +593,13 @@ fn set_fonts(w: &Win) {
 fn layout() {
     with_win(|w| {
         let px = |v: f64| (v * w.scale).round() as i32;
-        let mut rc = RECT::default();
+        let rc = frame::client(w.hwnd);
         // SAFETY: live window and children.
         unsafe {
-            GetClientRect(w.hwnd, &mut rc);
             let (pad, bh) = (px(8.0), px(24.0));
             let by = rc.bottom - pad - bh;
             let cy = by - px(6.0) - px(18.0);
-            MoveWindow(w.list, pad, pad, (rc.right - 2 * pad).max(0), (cy - px(6.0) - pad).max(0), 1);
+            MoveWindow(w.list, pad, rc.top + pad, (rc.right - 2 * pad).max(0), (cy - px(6.0) - rc.top - pad).max(0), 1);
             MoveWindow(w.silent, pad, cy, (rc.right - 2 * pad).max(0), px(18.0), 1);
             let mut x = pad;
             for (h, width) in [(w.stop, 72.0), (w.show, 104.0), (w.clear, 80.0)] {
@@ -659,7 +617,7 @@ fn show_choice() {
     with_win(|w| {
         // "&" would underline the next letter.
         let name = folder.map_or("the last folder used".into(), |f| f.display().to_string().replace('&', "&&"));
-        set_text(w.silent, &format!("Save without asking in {name}"));
+        set_text(w.silent, &format!("Save &without asking in {name}"));
         // SAFETY: live checkbox.
         unsafe { SendMessageW(w.silent, BM_SETCHECK, s.download_without_asking as usize, 0) };
     });
@@ -696,6 +654,9 @@ fn update_buttons() {
 }
 
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(r) = frame::handle(h, msg, wp, lp) {
+        return r;
+    }
     match msg {
         WM_SIZE => layout(),
         WM_COMMAND => match wp as u16 {
@@ -719,7 +680,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 // SAFETY: lParam is the live checkbox.
                 s.download_without_asking = unsafe { SendMessageW(lp as HWND, BM_GETCHECK, 0, 0) } == 1;
                 if let Err(e) = settings::save(&profile, &s) {
-                    message_box(h, &format!("The choice could not be saved: {e}"), "Crisp", MB_OK | MB_ICONERROR);
+                    notice(h, &format!("The choice could not be saved: {e}"));
                 }
                 show_choice();
             }
@@ -734,7 +695,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
         }
         WM_DPICHANGED => {
-            let scale = (wp & 0xFFFF) as f64 / 96.0;
+            let scale = theme::scale(wp as u32 & 0xFFFF);
             let old = with_win(|w| {
                 w.scale = scale;
                 let old = std::mem::replace(&mut w.font, ui_font(11.0 * scale, 400));

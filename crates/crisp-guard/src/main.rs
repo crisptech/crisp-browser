@@ -17,13 +17,15 @@ USAGE:
       idle for N seconds (default 300), record every server it contacts by itself,
       then score it and close it.
 
-  crisp-guard probe --pid <PID> [--browser <PID>] [--json <FILE>]
+  crisp-guard probe --pid <PID> [--browser <PID>] [--dir <FOLDER>] [--json <FILE>]
       Test a page process's sandbox: start a test copy of crisp-guard with that
       process's own access token and try what an exploited page could try
       (write your files and registry, open the browser process, start a program,
       connect out), then the same with crisp-guard's own token for comparison.
       --browser is the process it must not reach (default: its parent). Uses a
       temporary folder and the key HKCU\\Software\\CrispGuardProbe, both removed after.
+      --dir tries the file checks in that folder instead; only the two test files
+      made there are removed.
 
 OPTIONS:
   --ram-cap-mb <MB>   RAM cap to score memory against (default 1000)
@@ -41,11 +43,12 @@ struct Args {
     seconds: u64,
     ram_cap_mb: f64,
     json: Option<String>,
+    dir: Option<String>,
     rest: Vec<String>,
 }
 
 fn parse(argv: &[String]) -> Result<Args, String> {
-    let mut a = Args { cmd: String::new(), pid: None, browser: None, name: None, exe: None, seconds: 300, ram_cap_mb: 1000.0, json: None, rest: Vec::new() };
+    let mut a = Args { cmd: String::new(), pid: None, browser: None, name: None, exe: None, seconds: 300, ram_cap_mb: 1000.0, json: None, dir: None, rest: Vec::new() };
     let mut it = argv.iter();
     while let Some(x) = it.next() {
         let mut val = |flag: &str| it.next().cloned().ok_or(format!("{flag} needs a value"));
@@ -57,6 +60,7 @@ fn parse(argv: &[String]) -> Result<Args, String> {
             "--seconds" => a.seconds = val("--seconds")?.parse().map_err(|_| "--seconds must be a number")?,
             "--ram-cap-mb" => a.ram_cap_mb = val("--ram-cap-mb")?.parse().map_err(|_| "--ram-cap-mb must be a number")?,
             "--json" => a.json = Some(val("--json")?),
+            "--dir" => a.dir = Some(val("--dir")?),
             "--" => {
                 a.rest = it.cloned().collect();
                 break;
@@ -130,7 +134,7 @@ fn run() -> Result<(), String> {
     }
     let a = parse(&argv)?;
     if a.cmd == "probe" {
-        let r = probe::probe(a.pid.ok_or("probe needs --pid")?, a.browser)?;
+        let r = probe::probe(a.pid.ok_or("probe needs --pid")?, a.browser, a.dir.map(std::path::PathBuf::from))?;
         print_probe(&r);
         if let Some(path) = a.json {
             std::fs::write(&path, probe::report_json(&r).pretty()).map_err(|e| format!("could not write {path}: {e}"))?;

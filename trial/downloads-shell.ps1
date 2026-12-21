@@ -14,8 +14,10 @@ $profile = Join-Path $env:TEMP "crisp-downloads-$(Get-Date -Format yyyyMMddHHmms
 $dir = Join-Path $profile 'files'
 $outside = Join-Path $profile 'outside'
 New-Item -ItemType Directory -Force $dir, $outside, "$profile\Crisp" | Out-Null
-$settings = "$profile\Crisp\settings.txt"
-function Set-Asking([bool]$ask) { [IO.File]::WriteAllText($settings, "download-folder=$dir`n" + $(if ($ask) { '' } else { "download-without-asking=yes`n" })) }
+# 0.17.0 keeps settings in Crisp\Private and moves an older settings.txt there on the first start, which
+# the first Set-Asking below (before that start) exercises. Older builds use the old place.
+function Settings { if (Test-Path "$profile\Crisp\Private") { "$profile\Crisp\Private\settings.txt" } else { "$profile\Crisp\settings.txt" } }
+function Set-Asking([bool]$ask) { [IO.File]::WriteAllText((Settings), "download-folder=$dir`n" + $(if ($ask) { '' } else { "download-without-asking=yes`n" })) }
 Set-Asking $false
 
 $openssl = @("$env:ProgramFiles\Git\usr\bin\openssl.exe", "$env:ProgramFiles\Git\mingw64\bin\openssl.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -185,7 +187,7 @@ try {
   $d = Dialog
   Save-As $d "$outside\chosen.bin"
   $ok = Wait { Test-Path "$outside\chosen.bin" } 10
-  Check 'saved where the dialog says' $ok "saved=$ok; remembered: $((Get-Content $settings) -match 'download-folder=.*outside' -ne $null)"
+  Check 'saved where the dialog says' $ok "saved=$ok; remembered: $((Get-Content (Settings)) -match 'download-folder=.*outside' -ne $null)"
   [IO.File]::WriteAllText("$outside\mine.txt", 'my own file')
   Start-Sleep -Milliseconds 500
   Click 50 20
@@ -212,6 +214,7 @@ try {
   Set-Asking $false
   Command 105
   Wait { (TabCount) -eq 2 } 5 | Out-Null
+  Start-Sleep -Milliseconds 500   # the tab exists before it is shown with its empty address
   Go "$base/"
   Wait { (Title) -eq 'Downloads - Crisp' } 10 | Out-Null
   Start-Sleep -Seconds 2
@@ -222,14 +225,14 @@ try {
   Start-Sleep -Seconds 1
   Check 'closing the tab keeps it going' ((TabCount) -eq 1 -and (Parts) -eq 1) "tabs=$(TabCount), incomplete files=$(Parts)"
   [U]::PostMessage($main, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-  $q = Window '#32770' 'Crisp'
+  $q = Window 'CrispAsk' 'Crisp'
   Shot $q 'downloads-shell-close'
   Check 'closing asks first' ($q -ne [IntPtr]::Zero -and -not $p.HasExited) "question=$($q -ne [IntPtr]::Zero)"
   [U]::PostMessage($q, 0x0111, [IntPtr]2, [IntPtr]::Zero) | Out-Null
   Start-Sleep -Seconds 1
   Check 'cancel keeps it going' (-not $p.HasExited -and (Parts) -eq 1) "running=$(-not $p.HasExited), incomplete files=$(Parts)"
   [U]::PostMessage($main, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-  $q = Window '#32770' 'Crisp'
+  $q = Window 'CrispAsk' 'Crisp'
   [U]::PostMessage($q, 0x0111, [IntPtr]1, [IntPtr]::Zero) | Out-Null
   $ended = $p.WaitForExit(10000)
   Check 'closing leaves nothing behind' ($ended -and (Parts) -eq 0) "ended=$ended, incomplete files=$(Parts)"

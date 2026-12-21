@@ -70,6 +70,17 @@ fn encode_query(text: &str) -> String {
     out
 }
 
+/// The site an address belongs to, as "example.com" or "localhost:3000", for windows that name who
+/// is asking. None for a page that is not from a site.
+pub fn site(url: &str) -> Option<&str> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?;
+    (!host.is_empty()).then_some(host)
+}
+
 /// Short label for a tab: the title, or the URL when there is no title yet.
 pub fn tab_label(title: &str, url: &str) -> String {
     const MAX: usize = 24;
@@ -126,6 +137,15 @@ mod tests {
     fn empty_input_loads_nothing() {
         assert_eq!(resolve(""), None);
         assert_eq!(resolve("   "), None);
+    }
+
+    #[test]
+    fn sites() {
+        assert_eq!(site("https://a.example/b?c"), Some("a.example"));
+        assert_eq!(site("http://bank.example@127.0.0.1:8080?x"), Some("127.0.0.1:8080"));
+        for none in ["file:///C:/x", "about:blank", "data:text/html,x", "https://", ""] {
+            assert_eq!(site(none), None, "{none}");
+        }
     }
 
     #[test]

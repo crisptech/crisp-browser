@@ -7,7 +7,9 @@
 //! DNS cache). Nothing is sent anywhere. A reading takes about 10 to 20 ms, so it runs on a
 //! worker thread every two seconds while the window is open, and not at all while it is closed.
 
+use crate::ask::notice;
 use crate::win32::*;
+use crate::{frame, theme};
 use crisp_guard::Report;
 use crisp_guard::process::{Mitigations, TokenFacts};
 use std::cell::RefCell;
@@ -262,7 +264,7 @@ pub fn open(notify: HWND, scale: f64, cap_mb: u64) {
             hInstance: instance,
             hIcon: null_mut(),
             hCursor: LoadCursorW(null_mut(), IDC_ARROW as *const u16),
-            hbrBackground: GetSysColorBrush(COLOR_BTNFACE),
+            hbrBackground: null_mut(),
             lpszMenuName: std::ptr::null(),
             lpszClassName: class.as_ptr(),
             hIconSm: null_mut(),
@@ -298,10 +300,10 @@ pub fn open(notify: HWND, scale: f64, cap_mb: u64) {
             summary: child("STATIC", "Reading...", SS_LEFT, 0, ID_SUMMARY),
             labels: LABELS.map(|l| child("STATIC", l, SS_LEFT, 0, 0)),
             lists: [list(ID_CATEGORIES), list(ID_PROCESSES), list(ID_CONNECTIONS)],
-            cap_label: child("STATIC", "RAM cap:", SS_LEFT, 0, 0),
+            cap_label: child("STATIC", "RAM &cap:", SS_LEFT, 0, 0),
             cap: child("EDIT", &cap_mb.to_string(), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, ID_CAP),
             mb: child("STATIC", "MB", SS_LEFT, 0, 0),
-            apply: child("BUTTON", "Apply", WS_TABSTOP | BS_PUSHBUTTON, 0, ID_APPLY),
+            apply: child("BUTTON", "&Apply", WS_TABSTOP | BS_PUSHBUTTON, 0, ID_APPLY),
             memory: child("STATIC", "", SS_LEFT, 0, ID_MEMORY),
             update: child("STATIC", "", SS_LEFT, 0, ID_UPDATE_TEXT),
             update_btn: child("BUTTON", "Check for updates", WS_TABSTOP | BS_PUSHBUTTON, 0, ID_UPDATE),
@@ -332,10 +334,13 @@ pub fn open(notify: HWND, scale: f64, cap_mb: u64) {
             }
         }
         set_fonts(&d);
+        let first = d.lists[0];
+        frame::install(hwnd);
         DASH.with(|s| *s.borrow_mut() = Some(d));
         show_update();
         layout();
         ShowWindow(hwnd, SW_SHOW);
+        SetFocus(first);
         SetTimer(hwnd, TIMER_REFRESH, REFRESH_MS, std::ptr::null());
     }
     request();
@@ -460,7 +465,7 @@ fn apply() {
             request();
         }
         _ => {
-            message_box(h, "Enter the RAM cap in MB, or 0 to keep every tab awake.", "Crisp", MB_OK | MB_ICONERROR);
+            notice(h, "Enter the RAM cap in MB, or 0 to keep every tab awake.");
         }
     }
 }
@@ -486,17 +491,17 @@ pub fn show_update() {
 fn layout() {
     with_dash(|d| {
         let px = |v: f64| (v * d.scale).round() as i32;
-        let mut rc = RECT::default();
+        let rc = frame::client(d.hwnd);
         // SAFETY: all handles are live children of the dashboard.
         unsafe {
-            GetClientRect(d.hwnd, &mut rc);
             let (w, h) = (rc.right, rc.bottom);
             let pad = px(8.0);
+            let top = rc.top + pad;
             let inner = (w - 2 * pad).max(px(100.0));
-            MoveWindow(d.score, pad, pad, px(130.0), px(44.0), 1);
-            MoveWindow(d.summary, pad + px(138.0), pad, (inner - px(138.0)).max(px(50.0)), px(48.0), 1);
+            MoveWindow(d.score, pad, top, px(130.0), px(44.0), 1);
+            MoveWindow(d.summary, pad + px(138.0), top, (inner - px(138.0)).max(px(50.0)), px(48.0), 1);
             let label_h = px(16.0);
-            let mut y = pad + px(56.0);
+            let mut y = top + px(56.0);
             MoveWindow(d.labels[0], pad, y, inner, label_h, 1);
             y += label_h + px(2.0);
             let cats_h = px(112.0);
@@ -533,35 +538,20 @@ fn layout() {
     });
 }
 
-/// Draws the rows marked as gaps in red (list view custom draw).
-fn custom_draw(lp: LPARAM) -> LRESULT {
-    // SAFETY: NM_CUSTOMDRAW from a list view points at an NMLVCUSTOMDRAW.
-    let cd = unsafe { &mut *(lp as *mut NMLVCUSTOMDRAW) };
-    match cd.nmcd.dwDrawStage {
-        CDDS_PREPAINT => CDRF_NOTIFYITEMDRAW,
-        CDDS_ITEMPREPAINT => {
-            let list = cd.nmcd.hdr.idFrom.wrapping_sub(ID_CATEGORIES as usize);
-            let gap = with_dash(|d| d.gaps.get(list).and_then(|g| g.get(cd.nmcd.dwItemSpec)).copied().unwrap_or(false)).unwrap_or(false);
-            if gap {
-                cd.clrText = GAP_RED;
-            }
-            CDRF_NEWFONT
-        }
-        _ => CDRF_DODEFAULT,
-    }
-}
-
-/// Dark red, readable on the white list background.
-const GAP_RED: u32 = 0x0000_00B0;
-
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg != WM_NOTIFY
+        && let Some(r) = frame::handle(hwnd, msg, wp, lp)
+    {
+        return r;
+    }
     match msg {
         WM_SIZE => layout(),
         WM_NOTIFY => {
             // SAFETY: WM_NOTIFY's lParam points at an NMHDR.
             let hdr = unsafe { &*(lp as *const NMHDR) };
             if hdr.code == NM_CUSTOMDRAW && (ID_CATEGORIES..=ID_CONNECTIONS).contains(&(hdr.idFrom as u16)) {
-                return custom_draw(lp);
+                let list = hdr.idFrom - ID_CATEGORIES as usize;
+                return theme::draw_rows(lp, |row| with_dash(|d| d.gaps[list].get(row).copied()).flatten().unwrap_or(false));
             }
             return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
         }
@@ -579,7 +569,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_DPICHANGED => {
             // SAFETY: lParam points at the suggested window rectangle.
             let r = unsafe { *(lp as *const RECT) };
-            let scale = (wp & 0xFFFF) as f64 / 96.0;
+            let scale = theme::scale(wp as u32 & 0xFFFF);
             let old = with_dash(|d| {
                 let old = (d.font, d.big);
                 d.scale = scale;

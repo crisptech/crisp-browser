@@ -17,7 +17,8 @@ $exe = Join-Path $repo 'target\release\crisp.exe'
 $guard = Join-Path $repo 'target\release\crisp-guard.exe'
 $profile = Join-Path $root "profiles\dash-$(Get-Date -Format yyyyMMddHHmmss)"
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp" | Out-Null
-$settings = Join-Path $profile 'Crisp\settings.txt'
+# Crisp\Private from 0.17.0 on.
+function Settings { $p = Join-Path $profile 'Crisp\Private\settings.txt'; if (Test-Path $p) { $p } else { Join-Path $profile 'Crisp\settings.txt' } }
 
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
@@ -122,7 +123,7 @@ $png = Join-Path $root 'results\dashboard-shell.png'; $bmp.Save($png); $bmp.Disp
 [D]::SendMessageW($dash, $WM_COMMAND, [IntPtr]$ID_APPLY, [IntPtr]::Zero) | Out-Null
 $memory = Wait-Text $dash $ID_MEMORY 'Cap 500 MB'
 Start-Sleep -Milliseconds 500
-$saved = if (Test-Path $settings) { (Get-Content $settings) -join ' ' } else { '' }
+$saved = if (Test-Path (Settings)) { (Get-Content (Settings)) -join ' ' } else { '' }
 $facts.afterApply = $memory; $facts.settingsFile = $saved
 $checks.cap_applies_and_saves = ($memory -match 'Cap 500 MB') -and ($saved -match 'ram-cap-mb=500')
 
@@ -151,7 +152,7 @@ Start-Sleep -Seconds 4
 $dash = Open-Dashboard $p
 $override = Wait-Text $dash $ID_MEMORY 'Cap 700 MB'
 Stop-Crisp $p
-$saved = (Get-Content $settings) -join ' '
+$saved = (Get-Content (Settings)) -join ' '
 $facts.afterRestart = $restart; $facts.withOverride = $override
 $checks.saved_cap_used_and_override_not_saved = ($restart -match 'Cap 500 MB') -and ($override -match 'Cap 700 MB') -and ($saved -match 'ram-cap-mb=500')
 

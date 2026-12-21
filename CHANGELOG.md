@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+## 0.17.0 - 2026-12-20
+
+- Dark theme. Menu, then Theme: Match Windows (the default), Light or Dark. It covers every Crisp
+  window, box, menu and scroll bar and Crisp's own pages, and web pages that have a dark version show
+  it. It changes at once, without a restart or reload. Bright pixels in the Bookmarks window went from
+  89.4% in light to 0.3% in dark, in the dashboard from 87.1% to 1.4%.
+- Crisp has its own title bar in the Win95 style, with minimize, maximize and close buttons.
+- A new tab shows your bookmarks and the pages you opened last instead of an empty page. It is made on
+  your PC and loads nothing.
+- Everything in the main window can be reached with the keyboard: Tab goes through a page's links (it
+  used to skip them), then the toolbar. F10 or Alt+M opens the Menu, and buttons and fields in the
+  other windows have an underlined letter to use with Alt.
+- Messages and questions from a page are titled with its site, so a page cannot pass one off as Crisp's.
+- Crisp's windows follow Windows' "Text size" setting.
+- An address with a port that browsers refuse, such as 6667, now says so and no longer suggests to
+  reload. Error pages give a short code instead of curl's sentence about SSH.
+- Smaller things: Ctrl+D lists the folders you have; closing during a download offers "Close and stop"
+  and "Keep downloading"; empty lists say what goes there; the find bar's Close button is at the right
+  edge; Reload is off on a new tab, and the address of the last tab no longer stays in the address bar.
+- Bookmarks. Ctrl+D saves the page you are on, with a name and a folder you choose. The Bookmarks window
+  (Ctrl+Shift+O) searches, opens, changes and deletes them, and imports the bookmarks file Brave and
+  other browsers export, folders included. It exports one too.
+- History. The History window (Ctrl+H) lists the pages you opened in the last 90 days, newest first, to
+  search, open or delete. "Clear history..." empties it without signing you out of sites, and it can be
+  turned off. It is encrypted on disk with Windows DPAPI.
+- The address bar suggests pages from your history and bookmarks while you type. Nothing you type is
+  sent anywhere until you press Enter (checked: 0 requests).
+- Uploads. "Choose file" buttons work: the page gets the files you pick, and only those. Until now the
+  file window opened but nothing arrived.
+- A page's text questions (JavaScript `prompt()`) get a box to answer in. Until now they were answered
+  as Cancel without being shown.
+- Settings, bookmarks and history live in a new `Private` folder in the profile, which the sandboxed
+  network process can neither read nor write. An existing `settings.txt` moves there on the first start.
+- **Fix:** storing a picked file in a page's own database (IndexedDB) kept a processor core busy for
+  ever in WebKit's network process. It now works.
+- Speed shows no difference from 0.16.0: JavaScript 65 ms against 64 to 67, DOM 180 to 185 ms against
+  182 to 185 (2 runs each, alternating). The site list passes 29 of 30 automatic checks:
+  meta.discourse.org stopped at its "Checking your browser..." page, as it now does in 0.16.0 too.
+  With nothing open for 5 minutes Crisp contacted 0 servers, and crisp-guard scores it 96 of 100, as
+  before. The download grows from 89.6 to 89.8 MB.
+- Not yet: folder uploads (a folder button asks for files), printing and saving a whole page.
+- For developers: WebKit patches 0029 and 0030; `crisp-guard probe --dir`; `trial\theme-shell.ps1` (25
+  checks); `trial\upload-shell.ps1` (26 checks) and
+  `trial\library-shell.ps1` (21 checks; 3 passed on 0.16.0, all of them checks that pass when the
+  feature is missing).
+
 ## 0.16.0 - 2026-12-20
 
 - Downloads. Crisp asks where to save each file, shows progress in the status bar and lists downloads

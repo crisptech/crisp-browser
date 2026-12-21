@@ -7,16 +7,24 @@
 //! because WebKit can send window messages back to us while it works.
 
 use crate::address;
+use crate::ask::{self, Field, notice};
 use crate::blocking::{self, Built};
 use crate::dashboard;
 use crate::downloads;
 use crate::filename::{self, Answer};
+use crate::frame;
+use crate::history;
 use crate::keys::{self, Action};
+use crate::library::{self, View};
 use crate::menu;
 use crate::security::{self, Connection};
 use crate::settings;
 use crate::sleep;
+use crate::store;
+use crate::suggest;
 use crate::tabs::Tabs;
+use crate::theme;
+use crate::upload;
 use crate::webkit::{self, Api, Ref};
 use crate::win32::*;
 use std::cell::RefCell;
@@ -26,7 +34,7 @@ use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 static WK: OnceLock<Api> = OnceLock::new();
 static MAIN: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
@@ -45,8 +53,18 @@ const RULES_LOOKUP: usize = 1;
 const RULES_COMPILE: usize = 2;
 const TIMER_SLEEP: usize = 1;
 const TIMER_DOWNLOADS: usize = 2;
+const TIMER_HISTORY: usize = 3;
+/// How long history waits before it is written, so browsing does not write after every page.
+const HISTORY_DELAY_MS: u32 = 20_000;
+/// A page that changes its own address (a map being dragged) leaves one entry per this long.
+const SAME_PAGE: Duration = Duration::from_secs(10);
 /// wParam: the tab whose right-click menu was used; lParam: one of menu::tag's own entries.
 const WM_MENU_ITEM: u32 = WM_APP + 11;
+/// wParam: a tab whose new tab page may have been replaced by an empty one (Reload does that).
+const WM_NEW_TAB_PAGE: u32 = WM_APP + 12;
+/// wParam: 1 when Tab went past the end of the page, 0 when Shift+Tab went past its start.
+const WM_TAKE_FOCUS: u32 = WM_APP + 13;
+const BLANK: &str = "about:blank";
 /// More matches than this are shown as "more than".
 const MAX_MATCHES: u32 = 1000;
 
@@ -73,6 +91,12 @@ const ID_DOWNLOADS: u16 = 127;
 const ID_FIND_BOX: u16 = 128;
 const ID_FIND_LABEL: u16 = 129;
 const ID_FIND_COUNT: u16 = 130;
+const ID_BOOKMARK_PAGE: u16 = 131;
+const ID_BOOKMARKS: u16 = 132;
+const ID_HISTORY: u16 = 133;
+/// The themes, in the order of the menu.
+const ID_THEMES: u16 = 134;
+const THEMES: [(theme::Choice, &str); 3] = [(theme::Choice::System, "Match Windows"), (theme::Choice::Light, "Light"), (theme::Choice::Dark, "Dark")];
 
 pub struct Options {
     pub url: Option<String>,
@@ -122,6 +146,24 @@ struct Tab {
     committed: bool,
     /// The user cancelled a download this page started by itself; it gets no more.
     no_downloads: bool,
+    /// The address recorded in history last, so the same page is not recorded twice.
+    visited: String,
+    /// The page changed its address to that one itself, without loading anything, at this time.
+    moved_at: Option<Instant>,
+    /// Something new was loaded since then.
+    fresh: bool,
+    /// The user picked files for the page. It would lose them if the tab slept.
+    has_files: bool,
+    /// The tab shows Crisp's new tab page. Its address stays empty then.
+    new: bool,
+    /// The new tab page was requested; the next commit is that page.
+    new_pending: bool,
+}
+
+impl Tab {
+    fn is_new(&self) -> bool {
+        self.new || self.new_pending
+    }
 }
 
 struct Controls {
@@ -175,6 +217,8 @@ struct App {
     menu: (usize, String, String),
     /// Ctrl+wheel movement not yet turned into a zoom step.
     wheel: i32,
+    /// History will be written when its timer runs out.
+    saving: bool,
 }
 
 /// Ad blocking state. Until the rule list is attached, tabs wait to load so no page is
@@ -229,7 +273,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
             hInstance: instance,
             hIcon: null_mut(),
             hCursor: LoadCursorW(null_mut(), IDC_ARROW as *const u16),
-            hbrBackground: GetSysColorBrush(COLOR_BTNFACE),
+            hbrBackground: null_mut(),
             lpszMenuName: std::ptr::null(),
             lpszClassName: class.as_ptr(),
             hIconSm: null_mut(),
@@ -256,11 +300,15 @@ pub fn run(api: Api, opts: Options) -> i32 {
         MAIN.store(hwnd, Ordering::Relaxed);
         #[cfg(feature = "automation")]
         crate::automation::start(hwnd);
-        let scale = GetDpiForWindow(hwnd).max(96) as f64 / 96.0;
+        prepare_profile(&opts.profile);
+        let saved = settings::load(&opts.profile);
+        theme::start(saved.theme, colours_changed);
+        let scale = theme::scale(GetDpiForWindow(hwnd));
         let c = create_controls(hwnd, instance);
         let font = make_font(scale);
         set_font(&c, font);
-        let ram_cap_mb = opts.ram_cap_mb.or_else(|| settings::load(&opts.profile).ram_cap_mb).unwrap_or(sleep::DEFAULT_CAP_MB);
+        frame::install(hwnd);
+        let ram_cap_mb = opts.ram_cap_mb.or(saved.ram_cap_mb).unwrap_or(sleep::DEFAULT_CAP_MB);
 
         APP.with(|a| {
             *a.borrow_mut() = Some(App {
@@ -279,6 +327,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 finding: false,
                 menu: Default::default(),
                 wheel: 0,
+                saving: false,
             })
         });
         // Show the window first so it appears while WebKit starts up.
@@ -305,6 +354,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
             a.block.lists = opts.filters.clone();
         });
         start_blocking();
+        library::start(&opts.profile);
         if let Some(app) = crate::update::app_dir()
             && (app.join(".old").exists() || app.join(".update").exists())
         {
@@ -320,9 +370,9 @@ pub fn run(api: Api, opts: Options) -> i32 {
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            // The dashboard and the Downloads window get dialog keys (Tab, Enter, Escape closes)
-            // and none of the browser's shortcuts.
-            if [dashboard::hwnd(), downloads::hwnd()].into_iter().flatten().any(|d| IsDialogMessageW(d, &msg) != 0) {
+            // The browser's other windows get dialog keys (Tab, Enter, Escape closes) and none of
+            // its shortcuts.
+            if [dashboard::hwnd(), downloads::hwnd()].into_iter().chain(library::hwnds()).flatten().any(|d| theme::dialog_message(d, &msg)) {
                 continue;
             }
             if handle_key(&msg) {
@@ -366,13 +416,13 @@ unsafe fn create_controls(hwnd: HWND, instance: HINSTANCE) -> Controls {
         new_tab: child("BUTTON", "New Tab", button, 0, ID_NEW_TAB),
         close_tab: child("BUTTON", "Close Tab", button, 0, ID_CLOSE_TAB),
         privacy: child("BUTTON", "Privacy", button, 0, ID_PRIVACY),
-        menu: child("BUTTON", "Menu", button, 0, ID_MENU),
+        menu: child("BUTTON", "&Menu", button, 0, ID_MENU),
         tabs: child("SysTabControl32", "", WS_CLIPSIBLINGS | TCS_FOCUSNEVER, 0, ID_TABS),
         find: FindBar {
             label: child("STATIC", "Find:", SS_LEFT, 0, ID_FIND_LABEL),
             text: child("EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, ID_FIND_BOX),
-            next: child("BUTTON", "Next", button, 0, ID_FIND_NEXT),
-            previous: child("BUTTON", "Previous", button, 0, ID_FIND_PREVIOUS),
+            next: child("BUTTON", "&Next", button, 0, ID_FIND_NEXT),
+            previous: child("BUTTON", "&Previous", button, 0, ID_FIND_PREVIOUS),
             count: child("STATIC", "", SS_LEFT, 0, ID_FIND_COUNT),
             close: child("BUTTON", "Close", button, 0, ID_FIND_CLOSE),
         },
@@ -392,14 +442,44 @@ fn set_font(c: &Controls, font: HFONT) {
     }
 }
 
+/// Creates the profile folder and sets who may use it. WebKit's sandboxed network process keeps
+/// cookies, cache and site storage in it. If it cannot be opened to that process, pages still load
+/// but nothing it stores is kept. The private folder inside stays closed to it.
+fn prepare_profile(profile: &std::path::Path) {
+    let _ = std::fs::create_dir_all(profile);
+    let _ = crate::lowlabel::ensure_low(profile);
+    let _ = crate::lowlabel::ensure_network_access(profile);
+    let done = store::prepare(profile).and_then(|new| if new { settings::take_over(profile) } else { Ok(()) });
+    if let Err(e) = done {
+        notice(main_hwnd(), &format!("Settings, bookmarks and history may not be kept: {e}"));
+    }
+    use_temp_folder(&profile.join("Temp"));
+}
+
+/// The network process cannot write to Windows' Temp folder, and a page that keeps a file in its
+/// own database needs a copy there for a moment. Its children get a Temp folder in the profile.
+/// Copies left behind by a crash are deleted a day later.
+fn use_temp_folder(dir: &std::path::Path) {
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let day = Duration::from_secs(86_400);
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = e.metadata().ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > day);
+        if old && e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("tmp")) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    for name in ["TEMP", "TMP"] {
+        // SAFETY: on Windows this is SetEnvironmentVariableW, which takes the process's own lock;
+        // nothing in Crisp holds a pointer into the environment.
+        unsafe { std::env::set_var(name, dir) };
+    }
+}
+
 /// WebKit context, preferences and a website data store kept in the profile folder.
 fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
     let wk = wk();
-    let _ = std::fs::create_dir_all(&opts.profile);
-    // WebKit's sandboxed network process keeps cookies, cache and site storage here. If the folder
-    // cannot be opened to it, pages still load but nothing it stores is kept.
-    let _ = crate::lowlabel::ensure_low(&opts.profile);
-    let _ = crate::lowlabel::ensure_network_access(&opts.profile);
     let dir = |name: &str| wk.string(&opts.profile.join(name).to_string_lossy());
     // SAFETY: WebKit C API calls on objects created here; strings are released after use.
     unsafe {
@@ -428,6 +508,8 @@ fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
         let preferences = (wk.WKPreferencesCreate)();
         // GPU compositing renders a black page in the Cairo build, so it is off by default.
         (wk.WKPreferencesSetAcceleratedCompositingEnabled)(preferences, opts.compositing);
+        // Without it the Tab key passes over links.
+        (wk.WKPreferencesSetTabsToLinks)(preferences, true);
         (context, preferences, store)
     }
 }
@@ -442,6 +524,7 @@ fn open_tab(config: Option<Ref>, opener: Option<usize>, url: Option<&str>, activ
     }) else {
         return std::ptr::null();
     };
+    let own = config.is_none();
     let Some((view, page, hwnd)) = create_view(config, id) else {
         return std::ptr::null();
     };
@@ -467,6 +550,12 @@ fn open_tab(config: Option<Ref>, opener: Option<usize>, url: Option<&str>, activ
             from_click: false,
             committed: false,
             no_downloads: false,
+            visited: String::new(),
+            moved_at: None,
+            fresh: false,
+            has_files: false,
+            new: false,
+            new_pending: false,
         };
         // Opened in the background; select_tab below hides the old view and shows this one.
         let at = a.tabs.open(tab, false);
@@ -494,6 +583,8 @@ fn open_tab(config: Option<Ref>, opener: Option<usize>, url: Option<&str>, activ
         if wait == Some(false) {
             load(page, u);
         }
+    } else if own {
+        show_new_tab_page(id);
     }
     if activate && let Some(i) = index {
         select_tab(i);
@@ -520,6 +611,7 @@ fn create_view(config: Option<Ref>, id: usize) -> Option<(Ref, Ref, HWND)> {
             c
         });
         let view = (wk.WKViewCreate)(RECT::default(), conf, parent);
+        (wk.WKViewSetUseDarkAppearance)(view, theme::palette().dark);
         if own_config {
             wk.release(conf);
         }
@@ -584,14 +676,58 @@ fn wake_tab(i: usize) {
         // SAFETY: page is live.
         unsafe { (wk.WKPageSetPageZoomFactor)(page, z as f64 / 100.0) };
     }
-    if session.is_null() {
-        if !url.is_empty() {
-            load(page, &url);
-        }
+    if url.is_empty() {
+        show_new_tab_page(id);
+    } else if session.is_null() {
+        load(page, &url);
     } else {
         // SAFETY: page is live; WebKit copies the session state, then ours is dropped.
         unsafe { (wk.WKPageRestoreFromSessionState)(page, session) };
-        wk.release(session);
+    }
+    wk.release(session);
+}
+
+/// Shows bookmarks and recent pages in a tab that has no page yet (newtab.rs). It gets no entry in
+/// the tab's history, so Back does not lead to it.
+fn show_new_tab_page(id: usize) {
+    let Some(page) = with_tab(id, |t| {
+        t.new_pending = !t.page.is_null();
+        t.page
+    })
+    .filter(|p| !p.is_null()) else {
+        return;
+    };
+    let wk = wk();
+    let html = wk.string(&library::new_tab_page());
+    // SAFETY: page is live; WebKit copies the HTML. No address: the page is inline.
+    unsafe { (wk.WKPageLoadAlternateHTMLString)(page, html, std::ptr::null(), std::ptr::null()) };
+    wk.release(html);
+}
+
+/// Bookmarks or history changed in their windows: what new tab pages show must not outlive that.
+pub fn new_tab_pages_changed() {
+    let ids = with_app(|a| a.tabs.iter().filter(|t| t.is_new()).map(|t| t.id).collect::<Vec<_>>()).unwrap_or_default();
+    for id in ids {
+        show_new_tab_page(id);
+    }
+}
+
+/// The theme changed: tells the pages, which may have a dark look of their own.
+fn colours_changed() {
+    let views = with_app(|a| a.tabs.iter().filter(|t| !t.view.is_null()).map(|t| t.view).collect::<Vec<_>>()).unwrap_or_default();
+    for v in views {
+        // SAFETY: the views of awake tabs are live.
+        unsafe { (wk().WKViewSetUseDarkAppearance)(v, theme::palette().dark) };
+    }
+}
+
+fn choose_theme(choice: theme::Choice) {
+    theme::choose(choice);
+    let profile = profile();
+    let mut s = settings::load(&profile);
+    s.theme = choice;
+    if let Err(e) = settings::save(&profile, &s) {
+        notice(main_hwnd(), &format!("The theme is set for now but could not be saved: {e}"));
     }
 }
 
@@ -614,7 +750,7 @@ fn check_memory() {
                 let waiting = a.block.pending.iter().any(|(id, _)| *id == t.id);
                 let has_opener = t.opener.is_some_and(|o| a.tabs.position(|x| x.id == o).is_some());
                 let has_popup = a.tabs.position(|x| x.opener == Some(t.id)).is_some();
-                Seen { id: t.id, page: t.page, idle_ms: t.left_at.elapsed().as_millis() as u64, asleep: t.asleep, keep: i == active || waiting || has_opener || has_popup }
+                Seen { id: t.id, page: t.page, idle_ms: t.left_at.elapsed().as_millis() as u64, asleep: t.asleep, keep: i == active || waiting || has_opener || has_popup || t.has_files }
             })
             .collect();
         (a.ram_cap, seen)
@@ -798,10 +934,12 @@ unsafe fn install_clients(page: Ref, id: usize) {
 
     let mut ui = webkit::UiClientV13 { version: 13, client_info: id as *const c_void, slots: [std::ptr::null(); 72] };
     ui.slots[webkit::ui::CLOSE] = on_close as *const c_void;
+    ui.slots[webkit::ui::TAKE_FOCUS] = on_take_focus as *const c_void;
     ui.slots[webkit::ui::CREATE_NEW_PAGE] = on_create_page as *const c_void;
     ui.slots[webkit::ui::RUN_JAVASCRIPT_ALERT] = on_alert as *const c_void;
     ui.slots[webkit::ui::RUN_JAVASCRIPT_CONFIRM] = on_confirm as *const c_void;
     ui.slots[webkit::ui::RUN_JAVASCRIPT_PROMPT] = on_prompt as *const c_void;
+    ui.slots[webkit::ui::RUN_OPEN_PANEL] = upload::on_open_panel as *const c_void;
 
     let mut nav = webkit::NavigationClientV3 { version: 3, client_info: id as *const c_void, slots: [std::ptr::null(); 27] };
     nav.slots[webkit::nav::DECIDE_POLICY_FOR_ACTION] = on_decide_action as *const c_void;
@@ -887,6 +1025,11 @@ pub fn profile() -> PathBuf {
 
 pub fn downloads_declined(tab: usize) -> bool {
     with_tab(tab, |t| t.no_downloads).unwrap_or(false)
+}
+
+/// The page in `tab` was given files, so the tab stays awake until another page loads in it.
+pub fn files_picked(tab: usize) {
+    with_tab(tab, |t| t.has_files = true);
 }
 
 /// After a Cancel: the page may not start another download until something else loads.
@@ -1059,10 +1202,11 @@ fn zoom(up: Option<bool>) {
 }
 
 /// The Menu button's list. Choosing an entry sends its WM_COMMAND, as a button would.
-fn show_menu() {
+fn show_menu(by_keyboard: bool) {
     const TPM_RIGHTALIGN: u32 = 8;
-    let Some((hwnd, button)) = with_app(|a| (a.hwnd, a.c.menu)) else { return };
-    let entries: [(u16, &str); 13] = [
+    const THEME: u16 = u16::MAX;
+    let Some((hwnd, button, new)) = with_app(|a| (a.hwnd, a.c.menu, a.tabs.get(a.tabs.active()).is_some_and(Tab::is_new))) else { return };
+    let entries = [
         (ID_NEW_TAB, "New tab\tCtrl+T"),
         (ID_CLOSE_TAB, "Close tab\tCtrl+W"),
         (0, ""),
@@ -1072,20 +1216,42 @@ fn show_menu() {
         (ID_ZOOM_OUT, "Zoom out\tCtrl+-"),
         (ID_ZOOM_RESET, "Actual size\tCtrl+0"),
         (0, ""),
+        (ID_BOOKMARK_PAGE, "Bookmark this page...\tCtrl+D"),
+        (ID_BOOKMARKS, "Bookmarks\tCtrl+Shift+O"),
+        (ID_HISTORY, "History\tCtrl+H"),
         (ID_DOWNLOADS, "Downloads\tCtrl+J"),
         (ID_PRIVACY, "Privacy dashboard\tCtrl+Shift+D"),
+        (0, ""),
+        (THEME, "Theme"),
         (0, ""),
         (ID_RELOAD, "Reload or stop\tF5"),
     ];
     let mut rc = RECT::default();
     // SAFETY: the menu is created, shown and destroyed here; its texts outlive AppendMenuW.
     unsafe {
-        let m = CreatePopupMenu();
+        let (m, themes) = (CreatePopupMenu(), CreatePopupMenu());
+        for (id, (_, name)) in (ID_THEMES..).zip(THEMES) {
+            let name = wide(name);
+            AppendMenuW(themes, MF_STRING, id as usize, name.as_ptr());
+        }
+        let now = ID_THEMES as u32 + THEMES.iter().position(|t| t.0 == theme::choice()).unwrap_or(0) as u32;
+        CheckMenuRadioItem(themes, ID_THEMES as u32, ID_THEMES as u32 + THEMES.len() as u32 - 1, now, 0);
         for (id, text) in entries {
             let text = wide(text);
-            AppendMenuW(m, if id == 0 { MF_SEPARATOR } else { MF_STRING }, id as usize, text.as_ptr());
+            let (flags, id) = match id {
+                0 => (MF_SEPARATOR, 0),
+                // The menu takes over the list of themes and destroys it.
+                THEME => (MF_POPUP, themes as usize),
+                ID_RELOAD if new => (MF_GRAYED, id as usize),
+                _ => (MF_STRING, id as usize),
+            };
+            AppendMenuW(m, flags, id, text.as_ptr());
         }
         GetWindowRect(button, &mut rc);
+        if by_keyboard {
+            // Chooses the first entry once the menu is up.
+            PostMessageW(hwnd, WM_KEYDOWN, VK_DOWN as usize, 0);
+        }
         TrackPopupMenu(m, TPM_RIGHTALIGN, rc.right, rc.bottom, 0, hwnd, std::ptr::null());
         DestroyMenu(m);
     }
@@ -1095,6 +1261,57 @@ fn open_downloads() {
     if let Some(scale) = with_app(|a| a.scale) {
         downloads::open(scale);
     }
+}
+
+fn open_library(view: View) {
+    if let Some(scale) = with_app(|a| a.scale) {
+        library::open(view, scale);
+    }
+}
+
+fn bookmark_page() {
+    let Some((page, title)) = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| (t.page, t.title.clone()))).flatten() else { return };
+    let wk = wk();
+    // SAFETY: page is the live active page.
+    let url = wk.take_url(unsafe { (wk.WKPageCopyCommittedURL)(page) });
+    library::bookmark_page(&url, &title);
+}
+
+/// Opens an address from the Bookmarks or History window: in a new tab, or in this one when it is
+/// still empty.
+pub fn open_page(url: &str) {
+    let empty = with_app(|a| {
+        let i = a.tabs.active();
+        let t = a.tabs.get_mut(i).filter(|t| t.url.is_empty() && !t.loading)?;
+        t.url = url.to_string();
+        Some(t.page)
+    })
+    .flatten();
+    match empty {
+        Some(page) => load(page, url),
+        None => {
+            open_tab(None, None, Some(url), true);
+        }
+    }
+    // SAFETY: our own live window.
+    unsafe { SetForegroundWindow(main_hwnd()) };
+    update_chrome();
+}
+
+/// The address box was typed in: shows matching pages from history and bookmarks.
+fn suggest_pages() {
+    let Some((hwnd, address, font)) = with_app(|a| (a.hwnd, a.c.address, a.font)) else { return };
+    // SAFETY: plain query.
+    if unsafe { GetFocus() } == address {
+        suggest::show(hwnd, address, font, library::suggestions(&window_text(address)));
+    }
+}
+
+fn go_to_suggestion(url: &str) {
+    let Some(address) = with_app(|a| a.c.address) else { return };
+    suggest::hide();
+    with_app(|_| set_text(address, url));
+    navigate_from_address();
 }
 
 /// Refreshes what shows downloads, and keeps doing so while there is something to show.
@@ -1117,16 +1334,9 @@ fn downloads_changed() {
 unsafe extern "C" fn on_load_failed(page: Ref, _navigation: Ref, error: Ref, _user_data: Ref, info: *const c_void) {
     let wk = wk();
     // SAFETY: error is live for this callback; copied strings and URLs are released by take_*.
-    let (domain, code, url, detail) = unsafe {
-        (
-            wk.take_string((wk.WKErrorCopyDomain)(error)),
-            (wk.WKErrorGetErrorCode)(error),
-            wk.take_url((wk.WKErrorCopyFailingURL)(error)),
-            wk.take_string((wk.WKErrorCopyLocalizedDescription)(error)),
-        )
-    };
+    let (domain, code, url) = unsafe { (wk.take_string((wk.WKErrorCopyDomain)(error)), (wk.WKErrorGetErrorCode)(error), wk.take_url((wk.WKErrorCopyFailingURL)(error))) };
     let Some(failure) = security::classify(&domain, code) else { return };
-    let (_, html) = security::error_page(failure, &url, &domain, code, &detail);
+    let (_, html) = security::error_page(failure, &url, &domain, code);
     let id = info as usize;
     with_app(|a| {
         if let Some(t) = a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get_mut(i)) {
@@ -1142,11 +1352,17 @@ unsafe extern "C" fn on_load_failed(page: Ref, _navigation: Ref, error: Ref, _us
 
 unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, info: *const c_void) {
     let id = info as usize;
+    let mut replaced = false;
     with_app(|a| {
         if let Some(t) = a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get_mut(i)) {
             t.error = std::mem::take(&mut t.error_pending);
+            let was = std::mem::replace(&mut t.new, t.new_pending);
+            t.new_pending = false;
+            replaced = was && !t.new;
             t.committed = true;
             t.no_downloads = false;
+            t.fresh = true;
+            t.has_files = false;
         }
         // The matches counted were on the page that is gone.
         if a.tabs.get(a.tabs.active()).is_some_and(|t| t.id == id) {
@@ -1154,7 +1370,12 @@ unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, in
         }
     });
     // SAFETY: posting to our own window; the tab id travels in wParam.
-    unsafe { PostMessageW(main_hwnd(), WM_TAB_STATE, id, STATE_CHANGED) };
+    unsafe {
+        PostMessageW(main_hwnd(), WM_TAB_STATE, id, STATE_CHANGED);
+        if replaced {
+            PostMessageW(main_hwnd(), WM_NEW_TAB_PAGE, id, 0);
+        }
+    }
 }
 
 const STATE_CHANGED: isize = 0;
@@ -1193,24 +1414,45 @@ unsafe extern "C" fn on_create_page(_page: Ref, config: Ref, action: Ref, _featu
     unsafe { (wk().WKRetain)(page) }
 }
 
-unsafe extern "C" fn on_alert(_page: Ref, text: Ref, _frame: Ref, _origin: Ref, listener: Ref, _info: *const c_void) {
+/// Who a message box is from. `origin` must be live.
+fn site_of(origin: Ref) -> String {
     let wk = wk();
-    message_box(main_hwnd(), &wk.read_string(text), "Message from the page", MB_OK | MB_ICONINFORMATION);
+    // SAFETY: origin is live for the callback it came with; copied strings are released.
+    let (scheme, host, port) = unsafe { (wk.take_string((wk.WKSecurityOriginCopyProtocol)(origin)), wk.take_string((wk.WKSecurityOriginCopyHost)(origin)), (wk.WKSecurityOriginGetPort)(origin)) };
+    match (scheme.as_str(), port) {
+        ("http" | "https", 0) if !host.is_empty() => host,
+        ("http" | "https", _) if !host.is_empty() => format!("{host}:{port}"),
+        _ => "this page".to_string(),
+    }
+}
+
+/// Tab went past the last thing on the page (forward) or Shift+Tab past the first.
+unsafe extern "C" fn on_take_focus(_page: Ref, direction: u32, _info: *const c_void) {
+    // SAFETY: posting to our own window.
+    unsafe { PostMessageW(main_hwnd(), WM_TAKE_FOCUS, (direction == 1) as usize, 0) };
+}
+
+unsafe extern "C" fn on_alert(_page: Ref, text: Ref, _frame: Ref, origin: Ref, listener: Ref, _info: *const c_void) {
+    let wk = wk();
+    ask::page_box(&format!("Message from {}", site_of(origin)), &wk.read_string(text), false);
     // SAFETY: listener is live for this callback.
     unsafe { (wk.WKPageRunJavaScriptAlertResultListenerCall)(listener) };
 }
 
-unsafe extern "C" fn on_confirm(_page: Ref, text: Ref, _frame: Ref, _origin: Ref, listener: Ref, _info: *const c_void) {
+unsafe extern "C" fn on_confirm(_page: Ref, text: Ref, _frame: Ref, origin: Ref, listener: Ref, _info: *const c_void) {
     let wk = wk();
-    let ok = message_box(main_hwnd(), &wk.read_string(text), "Question from the page", MB_OKCANCEL | MB_ICONQUESTION) == IDOK;
+    let ok = ask::page_box(&format!("Question from {}", site_of(origin)), &wk.read_string(text), true);
     // SAFETY: listener is live for this callback.
     unsafe { (wk.WKPageRunJavaScriptConfirmResultListenerCall)(listener, ok) };
 }
 
-/// Text prompts are not supported yet: answered as if the user pressed Cancel.
-unsafe extern "C" fn on_prompt(_page: Ref, _text: Ref, _default: Ref, _frame: Ref, _origin: Ref, listener: Ref, _info: *const c_void) {
+unsafe extern "C" fn on_prompt(_page: Ref, text: Ref, default: Ref, _frame: Ref, origin: Ref, listener: Ref, _info: *const c_void) {
+    let wk = wk();
+    let answer = ask::ask(main_hwnd(), &format!("Question from {}", site_of(origin)), &wk.read_string(text), &[Field { label: "", value: &wk.read_string(default), choices: None }]);
+    let answer = answer.map_or(std::ptr::null(), |a| wk.string(&a[0]));
     // SAFETY: listener is live for this callback; a null string means Cancel.
-    unsafe { (wk().WKPageRunJavaScriptPromptResultListenerCall)(listener, std::ptr::null()) };
+    unsafe { (wk.WKPageRunJavaScriptPromptResultListenerCall)(listener, answer) };
+    wk.release(answer);
 }
 
 fn active_page() -> Option<(Ref, HWND)> {
@@ -1254,8 +1496,19 @@ fn select_tab(i: usize) {
     }
     layout();
     update_chrome();
+    show_address();
     // SAFETY: new.1 is the active view window.
     unsafe { SetFocus(new.1) };
+}
+
+/// Another tab is shown: its address replaces what was typed for the last one.
+fn show_address() {
+    suggest::hide();
+    with_app(|a| {
+        if let Some(t) = a.tabs.get(a.tabs.active()) {
+            set_text(a.c.address, &t.url);
+        }
+    });
 }
 
 fn close_tab(i: usize) {
@@ -1308,6 +1561,7 @@ fn show_only(i: usize) {
     }
     layout();
     update_chrome();
+    show_address();
     // SAFETY: live window.
     unsafe { SetFocus(hwnd) };
 }
@@ -1316,11 +1570,10 @@ fn layout() {
     with_app(|a| {
         let s = a.scale;
         let px = |v: f64| (v * s).round() as i32;
-        let mut rc = RECT::default();
+        let rc = frame::client(a.hwnd);
         let mut sb = RECT::default();
         // SAFETY: all handles are live children of the main window.
         unsafe {
-            GetClientRect(a.hwnd, &mut rc);
             SendMessageW(a.c.status, WM_SIZE, 0, 0);
             // Part 0: the connection label, read by the test scripts with WM_GETTEXT.
             let parts = [px(130.0), -1];
@@ -1328,7 +1581,7 @@ fn layout() {
             GetWindowRect(a.c.status, &mut sb);
             let status_h = sb.bottom - sb.top;
             let (w, h) = (rc.right, rc.bottom);
-            let (pad, bh, top) = (px(3.0), px(24.0), px(4.0));
+            let (pad, bh, top) = (px(3.0), px(24.0), rc.top + px(4.0));
             let mut x = pad;
             for (hw, width) in [(a.c.back, 52.0), (a.c.forward, 62.0), (a.c.reload, 58.0)] {
                 MoveWindow(hw, x, top, px(width), bh, 1);
@@ -1343,7 +1596,10 @@ fn layout() {
                 x += px(width) + pad;
             }
             let tabs_y = top + bh + pad;
-            let tabs_h = px(24.0);
+            // The tabs are as tall as their text needs; under them is the line the page hangs from.
+            let mut tab = RECT::default();
+            let known = SendMessageW(a.c.tabs, TCM_GETITEMRECT, 0, &mut tab as *mut _ as isize) != 0;
+            let tabs_h = if known { tab.bottom + px(3.0) } else { px(24.0) };
             MoveWindow(a.c.tabs, 0, tabs_y, w, tabs_h, 1);
             let view_y = tabs_y + tabs_h;
             let find_h = if a.finding { bh + 2 * pad } else { 0 };
@@ -1353,7 +1609,9 @@ fn layout() {
             for (hw, width, text) in [(b.label, 30.0, true), (b.text, 240.0, false), (b.next, 52.0, false), (b.previous, 64.0, false), (b.count, 170.0, true), (b.close, 52.0, false)] {
                 // Text sits lower than a button of the same height draws it.
                 let drop = if text { px(5.0) } else { 0 };
-                MoveWindow(hw, x, y + drop, px(width), bh - drop, 1);
+                // Close stands at the far end, away from the buttons used over and over.
+                let at = if hw == b.close { x.max(w - px(width) - pad) } else { x };
+                MoveWindow(hw, at, y + drop, px(width), bh - drop, 1);
                 ShowWindow(hw, if a.finding { SW_SHOW } else { SW_HIDE });
                 x += px(width) + pad;
             }
@@ -1366,6 +1624,18 @@ fn layout() {
 
 /// Copies the active tab's state into the toolbar, status bar and window title.
 fn update_chrome() {
+    // A button that is switched off cannot keep the keyboard.
+    let stuck = with_app(|a| {
+        let t = a.tabs.get(a.tabs.active())?;
+        // SAFETY: plain query.
+        let focus = unsafe { GetFocus() };
+        let off = [(a.c.back, t.can_back), (a.c.forward, t.can_forward), (a.c.reload, !t.is_new())];
+        off.iter().any(|&(h, on)| h == focus && !on).then_some(t.hwnd)
+    });
+    if let Some(view) = stuck.flatten() {
+        // SAFETY: live view window.
+        unsafe { SetFocus(view) };
+    }
     with_app(|a| {
         let Some(t) = a.tabs.get(a.tabs.active()) else { return };
         // SAFETY: all handles are live children of the main window.
@@ -1375,36 +1645,29 @@ fn update_chrome() {
             }
             EnableWindow(a.c.back, t.can_back as i32);
             EnableWindow(a.c.forward, t.can_forward as i32);
-            set_text(a.c.reload, if t.loading { "Stop" } else { "Reload" });
-            let mut status = if !a.block.ready {
-                "Loading filter lists...".to_string()
-            } else if t.loading {
-                format!("Loading {:.0}%", t.progress * 100.0)
-            } else {
-                "Done".to_string()
-            };
+            EnableWindow(a.c.reload, !t.is_new() as i32);
+            set_text(a.c.reload, if t.loading && !t.is_new() { "Stop" } else { "Reload" });
+            let mut status = Vec::new();
+            if !a.block.ready {
+                status.push("Loading filter lists...".to_string());
+            } else if !t.is_new() {
+                status.push(if t.loading { format!("Loading {:.0}%", t.progress * 100.0) } else { "Done".to_string() });
+            }
             if t.zoom != 100 {
-                status.push_str(&format!("    Zoom {}%", t.zoom));
+                status.push(format!("Zoom {}%", t.zoom));
             }
-            if let Some(note) = downloads::status_note() {
-                status.push_str("    ");
-                status.push_str(&note);
-            }
+            status.extend(downloads::status_note());
             if a.block.ready && !a.block.note.is_empty() {
-                status.push_str("    ");
-                status.push_str(&a.block.note);
+                status.push(a.block.note.clone());
             }
             let asleep = (0..).map_while(|i| a.tabs.get(i)).filter(|t| t.asleep).count();
             if asleep > 0 {
-                status.push_str(&format!("    {asleep} {} asleep", if asleep == 1 { "tab" } else { "tabs" }));
+                status.push(format!("{asleep} {} asleep", if asleep == 1 { "tab" } else { "tabs" }));
             }
             let now = crate::update::now_unix();
             let old_list = || crate::revoked::age_note(crate::revoked::active().map(|l| l.made), now);
-            if let Some(note) = crate::update::age_note(crate::update::built_unix(), now).or_else(old_list) {
-                status.push_str("    ");
-                status.push_str(&note);
-            }
-            let ws = wide(status);
+            status.extend(crate::update::age_note(crate::update::built_unix(), now).or_else(old_list));
+            let ws = wide(status.join("    "));
             SendMessageW(a.c.status, SB_SETTEXTW, 1, ws.as_ptr() as isize);
             let connection = wide(Connection::for_url(&t.url, t.error).label());
             SendMessageW(a.c.status, SB_SETTEXTW, 0, connection.as_ptr() as isize);
@@ -1424,15 +1687,17 @@ fn refresh_tab(id: usize, toggled_loading: bool) {
         return;
     }
     // SAFETY: page belongs to a live tab; copied strings are released by take_*.
-    let (title, url, progress, back, forward) = unsafe {
+    let (title, url, shown, progress, back, forward) = unsafe {
         (
             wk.take_string((wk.WKPageCopyTitle)(page)),
             wk.take_url((wk.WKPageCopyActiveURL)(page)),
+            wk.take_url((wk.WKPageCopyCommittedURL)(page)),
             (wk.WKPageGetEstimatedProgress)(page),
             (wk.WKPageCanGoBack)(page),
             (wk.WKPageCanGoForward)(page),
         )
     };
+    record_visit(id, &shown, &title);
     let active = with_app(|a| {
         let i = a.tabs.position(|t| t.id == id)?;
         let t = a.tabs.get_mut(i)?;
@@ -1440,7 +1705,13 @@ fn refresh_tab(id: usize, toggled_loading: bool) {
             t.loading = !t.loading;
         }
         t.title = title;
-        if !url.is_empty() {
+        // Another page came before the new tab page was there.
+        if !shown.is_empty() && shown != BLANK {
+            t.new = false;
+        }
+        if t.is_new() && url == BLANK {
+            t.url.clear();
+        } else if !url.is_empty() {
             t.url = url;
         }
         t.progress = progress;
@@ -1466,7 +1737,46 @@ fn refresh_tab(id: usize, toggled_loading: bool) {
     }
 }
 
+/// Puts what tab `id` shows into history when it is new there, and its title when that arrives.
+fn record_visit(id: usize, shown: &str, title: &str) {
+    // Crisp's own error page stands at the address that failed.
+    let Some(url) = history::clean(shown).filter(|_| with_tab(id, |t| t.error) == Some(false)) else { return };
+    let new = with_tab(id, |t| {
+        let fresh = std::mem::take(&mut t.fresh);
+        if t.visited == url {
+            return None;
+        }
+        let before = std::mem::replace(&mut t.visited, url.clone());
+        let moved = t.moved_at.take().is_some_and(|at| at.elapsed() < SAME_PAGE);
+        if !fresh {
+            t.moved_at = Some(Instant::now());
+        }
+        Some((!fresh && moved).then_some(before))
+    })
+    .flatten();
+    let unsaved = match new {
+        Some(instead_of) => library::visited(&url, title, instead_of.as_deref()),
+        None => library::titled(&url, title),
+    };
+    if unsaved {
+        // SAFETY: our own live window. A timer that is already running is left alone.
+        unsafe {
+            if !with_app(|a| std::mem::replace(&mut a.saving, true)).unwrap_or(true) {
+                SetTimer(main_hwnd(), TIMER_HISTORY, HISTORY_DELAY_MS, std::ptr::null());
+            }
+        }
+    }
+}
+
+fn save_history() {
+    with_app(|a| a.saving = false);
+    // SAFETY: our own live window.
+    unsafe { KillTimer(main_hwnd(), TIMER_HISTORY) };
+    library::save();
+}
+
 fn navigate_from_address() {
+    suggest::hide();
     let Some(text) = with_app(|a| window_text(a.c.address)) else { return };
     let Some(url) = address::resolve(&text) else { return };
     let Some((page, hwnd)) = active_page() else { return };
@@ -1537,12 +1847,69 @@ fn go_back() {
 fn go_forward() {
     page_action(|wk, p| unsafe { (wk.WKPageGoForward)(p) });
 }
+fn reload() {
+    if let Some(id) = with_app(|a| a.tabs.get(a.tabs.active()).filter(|t| t.is_new()).map(|t| t.id)).flatten() {
+        return show_new_tab_page(id);
+    }
+    // SAFETY: page is the live active page.
+    page_action(|wk, p| unsafe { (wk.WKPageReload)(p) });
+}
 fn reload_or_stop() {
     let loading = with_app(|a| a.tabs.get(a.tabs.active()).is_some_and(|t| t.loading)).unwrap_or(false);
     if loading {
         page_action(|wk, p| unsafe { (wk.WKPageStopLoading)(p) });
     } else {
-        page_action(|wk, p| unsafe { (wk.WKPageReload)(p) });
+        reload();
+    }
+}
+
+/// Tab and Shift+Tab through the toolbar, the page and the find bar. `from` is None when the
+/// keyboard is leaving the page.
+fn move_focus(from: Option<HWND>, forward: bool) {
+    let Some((stops, page, address)) = with_app(|a| {
+        let page = a.tabs.get(a.tabs.active()).map(|t| t.hwnd)?;
+        let c = &a.c;
+        let f = c.find;
+        let all = [c.back, c.forward, c.reload, c.address, c.go, c.new_tab, c.close_tab, c.privacy, c.menu, page, f.text, f.next, f.previous, f.close];
+        // SAFETY: plain queries of live windows.
+        let stops: Vec<HWND> = all.into_iter().filter(|&h| Some(h) == from || unsafe { IsWindowEnabled(h) != 0 && IsWindowVisible(h) != 0 }).collect();
+        Some((stops, page, c.address))
+    })
+    .flatten() else {
+        return;
+    };
+    let from = from.unwrap_or(page);
+    let Some(at) = stops.iter().position(|&h| h == from) else { return };
+    let to = stops[(at + if forward { 1 } else { stops.len() - 1 }) % stops.len()];
+    // SAFETY: live windows.
+    unsafe {
+        SetFocus(to);
+        if to == address {
+            SendMessageW(to, EM_SETSEL, 0, -1);
+        }
+    }
+}
+
+/// Keys for a toolbar or find bar control that has the keyboard. Returns true when used.
+fn control_key(h: HWND, vk: u16, shift: bool) -> bool {
+    // SAFETY: plain queries and a message to our own button.
+    unsafe {
+        if GetParent(h) != main_hwnd() || active_page().is_none_or(|p| p.1 == h) {
+            return false;
+        }
+        match vk {
+            VK_TAB => move_focus(Some(h), !shift),
+            VK_RETURN if theme::is_push_button(h) => {
+                SendMessageW(h, BM_CLICK, 0, 0);
+            }
+            VK_ESCAPE if theme::is_push_button(h) => {
+                if let Some((_, view)) = active_page() {
+                    SetFocus(view);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 }
 
@@ -1597,7 +1964,7 @@ fn set_ram_cap(mb: u64) {
     let mut s = settings::load(&profile);
     s.ram_cap_mb = Some(mb);
     if let Err(e) = settings::save(&profile, &s) {
-        message_box(dashboard::hwnd().unwrap_or(hwnd), &format!("The RAM cap is set for now but could not be saved: {e}"), "Crisp", MB_OK | MB_ICONERROR);
+        notice(dashboard::hwnd().unwrap_or(hwnd), &format!("The RAM cap is set for now but could not be saved: {e}"));
     }
     if mb > 0 {
         check_memory();
@@ -1628,14 +1995,27 @@ fn handle_key(msg: &MSG) -> bool {
         }
         return true;
     }
+    if suggest::hwnd() == Some(msg.hwnd) && (WM_MOUSEMOVE..=WM_XBUTTONDBLCLK).contains(&msg.message) {
+        if let Some(url) = suggest::mouse(msg) {
+            go_to_suggestion(&url);
+        }
+        return true;
+    }
     if msg.message == WM_MOUSEWHEEL {
         return zoom_with_wheel(msg);
     }
     let vk = msg.wParam as u16;
     let ctrl = key_down(VK_CONTROL);
     let shift = key_down(VK_SHIFT);
+    if msg.message == WM_SYSKEYDOWN && vk == VK_F10 && !shift {
+        show_menu(true);
+        return true;
+    }
     if msg.message == WM_SYSKEYDOWN && key_down(VK_MENU) {
         match vk {
+            0x4D => show_menu(true), // Alt+M
+            // Alt+N and Alt+P: the find bar's buttons.
+            0x4E | 0x50 if with_app(|a| a.finding) == Some(true) => find(vk == 0x50),
             VK_LEFT => go_back(),
             VK_RIGHT => go_forward(),
             0x44 => focus_address(), // Alt+D
@@ -1649,7 +2029,18 @@ fn handle_key(msg: &MSG) -> bool {
     if msg.hwnd == address && !ctrl {
         match vk {
             VK_RETURN => {
-                navigate_from_address();
+                match suggest::chosen() {
+                    Some(url) => go_to_suggestion(&url),
+                    None => navigate_from_address(),
+                }
+                return true;
+            }
+            VK_UP | VK_DOWN if suggest::hwnd().is_some() => {
+                suggest::step(vk == VK_DOWN);
+                return true;
+            }
+            VK_ESCAPE if suggest::hwnd().is_some() => {
+                suggest::hide();
                 return true;
             }
             VK_ESCAPE => {
@@ -1680,15 +2071,20 @@ fn handle_key(msg: &MSG) -> bool {
             _ => {}
         }
     }
+    if !ctrl && control_key(msg.hwnd, vk, shift) {
+        return true;
+    }
     let Some(action) = keys::shortcut(ctrl, shift, key_down(VK_MENU), vk) else { return false };
     match action {
         Action::Dashboard => open_dashboard(),
         Action::Downloads => open_downloads(),
+        Action::BookmarkPage => bookmark_page(),
+        Action::Bookmarks => open_library(View::Bookmarks),
+        Action::History => open_library(View::History),
         Action::NewTab => new_blank_tab(),
         Action::CloseTab => close_active(),
         Action::FocusAddress => focus_address(),
-        // SAFETY: page is the live active page.
-        Action::Reload => page_action(|wk, p| unsafe { (wk.WKPageReload)(p) }),
+        Action::Reload => reload(),
         Action::NextTab | Action::PreviousTab => {
             if let Some(next) = with_app(|a| a.tabs.cycle(action == Action::NextTab)) {
                 select_tab(next);
@@ -1728,8 +2124,15 @@ fn zoom_with_wheel(msg: &MSG) -> bool {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(r) = frame::handle(hwnd, msg, wp, lp) {
+        return r;
+    }
     match msg {
-        WM_SIZE => layout(),
+        WM_SIZE => {
+            suggest::hide();
+            layout();
+        }
+        WM_MOVE => suggest::hide(),
         WM_SETFOCUS => {
             if let Some((_, view)) = active_page() {
                 // SAFETY: live view window.
@@ -1744,7 +2147,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ID_NEW_TAB => new_blank_tab(),
             ID_CLOSE_TAB => close_active(),
             ID_PRIVACY => open_dashboard(),
-            ID_MENU => show_menu(),
+            ID_MENU => show_menu(key_down(VK_SPACE as i32) || key_down(VK_RETURN as i32)),
             ID_FIND => open_find(),
             ID_FIND_NEXT => find_again(false),
             ID_FIND_PREVIOUS => find_again(true),
@@ -1753,9 +2156,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ID_ZOOM_OUT => zoom(Some(false)),
             ID_ZOOM_RESET => zoom(None),
             ID_DOWNLOADS => open_downloads(),
-            _ => {}
+            ID_BOOKMARK_PAGE => bookmark_page(),
+            ID_BOOKMARKS => open_library(View::Bookmarks),
+            ID_HISTORY => open_library(View::History),
+            id => {
+                if let Some(&(choice, _)) = id.checked_sub(ID_THEMES).and_then(|i| THEMES.get(i as usize)) {
+                    choose_theme(choice);
+                }
+            }
         },
         WM_COMMAND if wp as u16 == ID_FIND_BOX && (wp >> 16) as u16 == EN_CHANGE => find(false),
+        WM_COMMAND if wp as u16 == ID_ADDRESS && (wp >> 16) as u16 == EN_CHANGE => suggest_pages(),
+        WM_COMMAND if wp as u16 == ID_ADDRESS && (wp >> 16) as u16 == EN_KILLFOCUS => suggest::hide(),
         WM_NOTIFY => {
             // SAFETY: WM_NOTIFY's lParam points at an NMHDR.
             let hdr = unsafe { &*(lp as *const NMHDR) };
@@ -1771,8 +2183,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TAB_STATE => refresh_tab(wp, lp == LOADING_TOGGLED),
         WM_TIMER if wp == TIMER_SLEEP => check_memory(),
         WM_TIMER if wp == TIMER_DOWNLOADS => downloads_changed(),
+        WM_TIMER if wp == TIMER_HISTORY => save_history(),
         downloads::WM_DOWNLOADS => downloads_changed(),
         WM_MENU_ITEM => menu_item(wp, lp as u32),
+        WM_TAKE_FOCUS => move_focus(None, wp == 1),
+        WM_NEW_TAB_PAGE => {
+            let page = with_tab(wp, |t| t.page).filter(|p| !p.is_null());
+            // SAFETY: page belongs to a live tab.
+            if page.is_some_and(|p| wk().take_url(unsafe { (wk().WKPageCopyCommittedURL)(p) }) == BLANK) {
+                show_new_tab_page(wp);
+            }
+        }
         WM_TAB_CLOSE => {
             if let Some(i) = with_app(|a| a.tabs.position(|t| t.id == wp)).flatten() {
                 close_tab(i);
@@ -1805,14 +2226,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     DestroyWindow(hwnd);
                 },
                 Err(e) => {
-                    message_box(hwnd, &e, "Crisp", MB_OK | MB_ICONERROR);
+                    notice(hwnd, &e);
                 }
             }
         }
         WM_DPICHANGED => {
             // SAFETY: lParam points at the suggested window rectangle.
             let r = unsafe { *(lp as *const RECT) };
-            let scale = (wp & 0xFFFF) as f64 / 96.0;
+            let scale = theme::scale(wp as u32 & 0xFFFF);
             let font = make_font(scale);
             let old = with_app(|a| {
                 a.scale = scale;
@@ -1835,10 +2256,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         // Windows is shutting down: leave no incomplete files behind.
-        WM_ENDSESSION if wp != 0 => downloads::stop_all(),
+        WM_ENDSESSION if wp != 0 => {
+            downloads::stop_all();
+            save_history();
+        }
         WM_DESTROY => {
             downloads::stop_all();
             downloads::close();
+            save_history();
+            library::close_all();
             dashboard::close();
             // An update that was downloaded and checked goes in as the old browser closes (after
             // Restart now it is already in, and this does nothing).

@@ -14,12 +14,12 @@ details, or anything you would not want another program on your PC to read. Use 
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
-revoked certificates and downloads on 2026-12-20 (patches 0027 and 0028):
+revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
 | Page processes sandboxed | **Yes, with gaps.** The page process runs in an AppContainer (Windows' app sandbox) with no capabilities, in a job that allows it no other processes. Of 7 things an exploited page might try, it is blocked from all 7 (5 in 0.3.0, 0 in 0.2.0): reading or writing your files, writing your registry, changing the browser's memory, taking its handles, starting programs and connecting to the network (`trial\probe-shell.ps1`). A page from the web cannot get local files through WebKit's network process either: that process serves `file:` addresses only to a page process the browser opened a local file in, and only from that file's drive or network share (a test build that makes a web page skip its own checks read a local file before this fix and is refused after). **Gaps:** a local HTML file you open yourself can still read other files on its drive, as in other browsers. If the AppContainer cannot be used, the page process falls back to 0.3.0's Low integrity sandbox (5 of 7). | 4 of 6 (renderers at Untrusted integrity with a restricted token, which also blocks most file reads) |
-| Network process sandboxed | **Yes, with gaps.** WebKit's network process, which fetches every page and keeps the cookie database, runs at Low integrity with a restricted token, in a job that allows it no other processes. Of the same 7 checks it is blocked from 6 (5 in 0.11.0 to 0.13.1, 0 before): reading or writing your files, writing your registry, changing the browser's memory, taking its handles and starting programs (`trial\probe-shell.ps1 -Process network`). The seventh, opening network connections, is its job. When you open a local file, the browser process opens it for the network process, after checking that the tab may read it. A test build whose network process asked for files it should not get was given 2 of 32: the two requests for a file the open local page may read. **Gaps:** it can read folders that every account on the PC may read, which by default includes second drives such as D:. While a tab shows a local file, it can ask for other files on that file's drive. Other programs of yours that run at Low integrity can open the network process. If the restricted token cannot be used, it falls back to Low integrity (5 of 7). | Sandboxed |
+| Network process sandboxed | **Yes, with gaps.** WebKit's network process, which fetches every page and keeps the cookie database, runs at Low integrity with a restricted token, in a job that allows it no other processes. Of the same 7 checks it is blocked from 6 (5 in 0.11.0 to 0.13.1, 0 before): reading or writing your files, writing your registry, changing the browser's memory, taking its handles and starting programs (`trial\probe-shell.ps1 -Process network`). The seventh, opening network connections, is its job. When you open a local file, the browser process opens it for the network process, after checking that the tab may read it. A file you pick for an upload is handed over the same way: a handle that can only read that one file, usable only for the page process it was picked for. A test build whose network process asked for files it should not get was given 2 of 32: the two requests for a file the open local page may read. **Gaps:** it can read folders that every account on the PC may read, which by default includes second drives such as D:. While a tab shows a local file, it can ask for other files on that file's drive. Other programs of yours that run at Low integrity can open the network process. If the restricted token cannot be used, it falls back to Low integrity (5 of 7). | Sandboxed |
 | GPU process sandboxed | **Yes.** WebKit's GPU process, which draws every page from the drawing commands page processes send it, runs in its own AppContainer with no capabilities, in a job that allows it no other processes. It is blocked from all 7 checks (0 before; `trial\probe-shell.ps1 -Process gpu`). Its AppContainer is not the page process's, so a page process cannot open it either (its access list names only your account, administrators, the system and its own AppContainer). WebGL and the 2D canvas still draw and read back (`trial\gpu-shell.ps1`, 4 of 4). If the AppContainer cannot be used, it falls back to Low integrity. | Sandboxed |
 | Exploit protections | 13 of 16 (8 in 0.1.0): DEP, ASLR and Control Flow Guard on in all 4 processes, Arbitrary Code Guard on in the network process. The WebKit processes also block legacy DLL injection points and DLLs from network shares or low-integrity files, and inherit only their IPC handle (`trial\security-shell.ps1`, `trial\mitigations-shell.ps1`). Arbitrary Code Guard cannot go on in the page process while it runs a JavaScript JIT. WebKit's third-party libraries (curl, LibreSSL, SQLite and others from vcpkg) are not built with Control Flow Guard yet. | 22 of 28 |
 | crisp-guard score | 96 of 100 with a 5-minute idle test (sandbox 30/30, protections 16.25/20, idle traffic 20/20, Google contact 15/15, memory 15/15; `trial\results\guard-idle-crisp-blankpage.json`), against 86 in 0.11.0 (GPU process not sandboxed) and 76 in 0.9.0 (network process not sandboxed either). Without the idle test: 95, against 83 in 0.11.0, 70 in 0.9.0, 58 in 0.2.0 and 50 in 0.1.0. | 66 of 100 (idle traffic 0/20) |
@@ -27,6 +27,8 @@ revoked certificates and downloads on 2026-12-20 (patches 0027 and 0028):
 | Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 9 of 9 refused pages explained (the 8 above plus an unknown site), against 0 in 0.1.0. | Warning page |
 | Revoked certificates | **Checked on this PC, with gaps.** Crisp carries a list of 7,920,324 revoked certificates and looks every site up in it, so nobody is told which sites you visit. revoked.badssl.com is refused, with no way past it (it loaded up to 0.14.0). Of 153 test sites that certificate companies keep with a revoked certificate, the list catches 126; it flags none of their 157 test sites with a good one. **Gaps:** certificates issued by Google (YouTube, Discord and Notion use them) are not covered, because Crisp never contacts Google, and the list is only as new as your last update: 9% of its entries were less than a week old. See "Revoked certificates" below. | Partly checked |
 | Downloaded files | Never opened by Crisp. Each is marked as coming from the internet before its first byte arrives, so Windows can warn before running it (not on FAT or exFAT disks, which cannot hold the mark). Incomplete files are deleted. The network process can only write to the one file the browser process created for it (`trial\downloads-shell.ps1`, 28 of 28). **Gap:** files are not checked against a list of known malware, beyond what your antivirus does. | Marked, and checked with Safe Browsing |
+| Uploaded files | Only the files you pick, never their folder. The browser process opens each one for reading and hands it to the network process, which still cannot open your files itself. A page cannot open the file window without a click, and a file that changed after you picked it is not sent (`trial\upload-shell.ps1`, 26 of 26; on 0.16.0 picked files never reached the page). | Picked files only |
+| Bookmarks and history | Kept on this PC only, in a `Private` folder of the profile that the sandboxed network process can neither read nor write (`crisp-guard probe --dir`; it can in the rest of the profile). History is encrypted with Windows DPAPI for your account. Bookmarks are a plain HTML file, so other programs running as you can read them. Address bar suggestions come from these two files only: nothing you type is sent anywhere until you press Enter (`trial\library-shell.ps1`, 21 of 21; 3 of 21 on 0.16.0, all of them checks that pass when the feature is missing). | Kept on the PC; synced through Brave's servers if you turn Brave Sync on |
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". It does not yet flag HTTPS pages that pull in plain HTTP parts. | Yes |
 | Phishing and malware warnings | **None** (Safe Browsing is a Google service; no replacement yet). | Yes |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
@@ -48,7 +50,7 @@ documented behaviour, not measured here.
 `scripts\package.ps1` builds `dist\crisp-<version>-win64.zip` (about 9 seconds), with a
 `.sha256` file next to it. Unpack it into a folder you own, such as your Downloads or
 Documents folder, and run `crisp.exe` (tested there; an install under Program Files is not
-tested yet). Nothing is installed: settings, cookies and site data
+tested yet). Nothing is installed: settings, bookmarks, history, cookies and site data
 go to `%LOCALAPPDATA%\Crisp\Profile`. To remove Crisp, delete the unpacked folder and that
 profile folder.
 
@@ -56,7 +58,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.16.0: 116 files, 89.6 MB zipped, 201.3 MB unpacked): `crisp.exe`,
+- Contents (0.17.0: 116 files, 89.8 MB zipped, 201.5 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the list of revoked
@@ -64,7 +66,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,620 places in 0.16.0), so the zip does not carry the builder's
+  path of the same length (3,619 places in 0.17.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (8 of 8): the zip unpacks to a temporary folder outside
@@ -213,7 +215,7 @@ Google contact 15, memory 15. Categories that were not measured are left out of 
 cargo build --release
 target\release\crisp-guard.exe inspect --pid <PID> [--ram-cap-mb 1000] [--json report.json]
 target\release\crisp-guard.exe idle --exe <browser.exe> --seconds 300 --json report.json -- <browser args>
-target\release\crisp-guard.exe probe --pid <page process PID> [--browser <PID>] [--json report.json]
+target\release\crisp-guard.exe probe --pid <page process PID> [--browser <PID>] [--dir FOLDER] [--json report.json]
 target\release\crisp-guard.exe --help
 ```
 
@@ -224,7 +226,9 @@ start a program with a copy of another process's) and tries 7 things an exploite
 yours (one it creates in your Temp folder), write to your registry (HKCU), open the browser
 process to change its memory or take its handles, start a program, and connect to 127.0.0.1.
 Then it runs the same checks with its own token for comparison. The test folder, registry key
-and listener are crisp-guard's own and are removed afterwards; no existing file is touched.
+and listener are crisp-guard's own and are removed afterwards; no existing file is touched. `--dir`
+runs the two file checks in a folder you name instead, such as the profile's `Private` folder; only
+the two test files made there are removed.
 
 ### Requirements
 
@@ -287,7 +291,7 @@ Without them the status bar says "Ad blocking off" and pages load unfiltered.
 `crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--revoked-list FILE] [--compositing]`
 
 - `URL`: a web address or search words, the same as the address bar.
-- `--profile DIR`: where cookies, cache and site data are kept. Default
+- `--profile DIR`: where settings, bookmarks, history, cookies, cache and site data are kept. Default
   `%LOCALAPPDATA%\Crisp\Profile`.
 - `--filters FILE`: a filter list (Adblock Plus or uBlock Origin syntax) for ad and tracker
   blocking. Repeat it for more lists. Default: every `*.txt` file in the `filters\` folder next
@@ -308,7 +312,8 @@ new tab, Back, Forward, Reload and Stop, the address bar (a web address gets `ht
 text searches DuckDuckGo), page alerts and confirm boxes, page titles in tabs and the window,
 load progress in the status bar, the connection in the status bar ("Secure (HTTPS)", "Not
 secure (HTTP)" or "Not loaded"), an error page when a page cannot load (refused certificate,
-weak encryption, unknown site, no answer; there is no way past a refused certificate), and
+weak encryption, unknown site, no answer, a port browsers do not open; there is no way past a
+refused certificate), a light and a dark theme, and
 per-monitor DPI scaling. Network ad and tracker blocking:
 crisp-block turns the filter lists into one WebKit content rule list, which WebKit compiles
 once and keeps in the profile (`ContentRules`); later starts reuse it until a list changes.
@@ -341,7 +346,7 @@ while the window is open and not at all while it is closed.
 - Gaps are shown in red: score parts below full points, child processes that are not
   sandboxed, connections to Google-owned servers.
 - The RAM cap: type a size in MB (0 keeps every tab awake) and press Apply or Enter. It takes
-  effect at once and is saved in the profile (`settings.txt`), so the next start uses it.
+  effect at once and is saved in the profile (`Private\settings.txt`), so the next start uses it.
 - The version and build date, the date of the list of revoked certificates, and "Check for updates" (see "Updates" above). Nothing is asked
   of any server until you press it.
 
@@ -349,11 +354,29 @@ The dashboard reads Windows' own records (process tokens, memory counters, the T
 DNS cache). It sends nothing anywhere and reads no page content. Enter applies the cap and Esc
 closes the window.
 
+Look: Crisp draws its own title bar, with minimize, maximize and close buttons in the Win95 style.
+Dragging it, double-clicking it and resizing at the edges are left to Windows, so they work as in
+other programs. Menu, then Theme, has three choices: Match Windows (the default: dark when Windows is
+set to dark for apps), Light and Dark. Dark covers every Crisp window, box, menu and scroll bar, and
+Crisp's own pages. Web pages are told about it too, so a site that has a dark version shows it; a site
+without one stays as it is. Changing the theme needs no restart or reload. Windows' own file windows
+are not Crisp's to colour. Crisp's text follows Windows' "Text size" setting. With a Windows
+contrast theme Crisp uses that theme's colours (built, but not tested yet).
+
+A new tab shows your bookmarks (up to 24) and the pages you opened last (up to 12). The page is made on
+your PC from those two files and loads nothing from anywhere. With history turned off it shows
+bookmarks only.
+
+Keyboard: Tab goes through a page's links and fields, then the toolbar buttons and the address bar, and
+back to the page; Shift+Tab goes the other way. F10 or Alt+M opens the Menu. In Crisp's other windows,
+Alt and an underlined letter goes to that button or field.
+
 Keys: Ctrl+T new tab, Ctrl+W or Ctrl+F4 close tab, Ctrl+Tab and Ctrl+Shift+Tab switch tabs,
 Ctrl+L, Alt+D or F6 address bar, Enter go, Esc undo typing, F5 or Ctrl+R reload,
 Alt+Left and Alt+Right back and forward, Ctrl+F find, F3 and Shift+F3 (or Ctrl+G and
 Ctrl+Shift+G) next and previous match, Ctrl and plus, minus or the mouse wheel zoom, Ctrl+0
-actual size, Ctrl+J downloads, Ctrl+Shift+D privacy dashboard. The Menu button lists most of them.
+actual size, Ctrl+D bookmark this page, Ctrl+Shift+O bookmarks, Ctrl+H history, Ctrl+J
+downloads, Ctrl+Shift+D privacy dashboard. The Menu button lists most of them.
 
 Downloads: a link to a file, or "Save link as..." and "Save picture as..." in the right-click
 menu, asks where to save and starts in the folder used last (Windows' Downloads folder at
@@ -363,7 +386,33 @@ click straight to the last folder, adding a number when the name is taken. Even 
 about a file a page starts by itself, and about a second file within 2 seconds of the first.
 While a file is incomplete it is called `<name>.crisp-part`; it is deleted when the download fails,
 is stopped, or the browser closes (it asks first). Downloads cannot be resumed, and the list is
-forgotten when Crisp closes. The choice and the folder are kept in `settings.txt` in the profile.
+forgotten when Crisp closes. The choice and the folder are kept in `Private\settings.txt` in the
+profile.
+
+Bookmarks: Ctrl+D (or "Bookmark this page..." in the Menu) asks for a name and a folder: pick one you
+have, type a new one (`Shops / Shoes` for a folder in a folder) or leave it empty. On a page you bookmarked already it changes that bookmark.
+The Bookmarks window (Ctrl+Shift+O) searches, opens, changes and deletes them. "Import..." reads the
+bookmarks file another browser exports (in Brave: Bookmark manager, then Export bookmarks), keeps its
+folders, leaves out `javascript:` links and skips bookmarks you already have. "Export..." writes the
+same format.
+
+History: the History window (Ctrl+H) lists the pages you opened, newest first, to search, open or
+delete. It keeps 90 days and at most 10,000 pages. A page that changes its own address while you use
+it (a map you drag) leaves one entry. "Clear history..." deletes it; cookies and site data stay, so you
+stay signed in. Untick "Keep history on this PC" and no page is kept.
+
+Address bar: while you type, up to 8 pages from your history and bookmarks that contain every word
+are listed under it, bookmarks first, then pages you open often or lately. Up and Down pick one, Enter
+opens it, Esc closes the list. Nothing you type leaves the PC until you press Enter.
+
+Uploads: a "Choose file" button opens Windows' file window, titled with the site that asks and set to
+the file types it asks for. The page gets only the files you pick. A button for whole folders acts as
+a button for files, because folder uploads are not supported yet. Dropping files onto a page is not
+tested yet.
+
+A page's messages and questions (JavaScript `alert()`, `confirm()` and `prompt()`) come in a box titled
+with the site, so a page cannot pass its message off as Crisp's. A text question has the page's
+suggested answer filled in. Cancel gives the page nothing, as in other browsers.
 
 Find in page marks every match and counts up to 1,000. Upper and lower case are treated alike.
 
@@ -379,8 +428,7 @@ other sites that stream through Media Source Extensions play H.264 video with AA
 AV1 and Opus through Media Source (YouTube offers H.264 instead), playback speeds other than
 1x with sound (they play silently), and full screen.
 
-Not yet: page text prompts (answered as Cancel), file pickers (uploads), printing, saving a whole
-page, element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
+Not yet: printing, saving a whole page, folder uploads, element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
 started from the dashboard (run `crisp-guard idle` for now).
 
 Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\ram-shell.ps1`,
@@ -508,6 +556,16 @@ Security checks (the results feed the "Security status" table above):
   temporary folder.
 - `trial\page-shell.ps1`: zoom, find in page and what the right-click menu offers (20 checks, about
   30 seconds). `-Exe` runs either script on another build.
+- `trial\upload-shell.ps1`: uploads and the box for a page's questions (26 checks, about 25 seconds):
+  two files read and sent in every way a page can, an empty file, the file types a page asks for, a
+  form, Cancel, a file changed after it was picked, and a page that tries to open the file window
+  without a click. Files only come from a temporary folder.
+- `trial\library-shell.ps1`: bookmarks, history and address bar suggestions (21 checks, about 15
+  seconds), with a made-up bookmarks file to import, and whether the network process can open the
+  private folder.
+- `trial\theme-shell.ps1`: the title bar, the light and dark themes, the new tab page and the keyboard
+  (25 checks, about 45 seconds). It counts bright pixels in each window in both themes, looks for a
+  white flash when a dark tab opens, and repeats the toolbar at 150% text size.
 - `trial\revoked-shell.ps1`: revoked certificates, on revoked.badssl.com and with lists made for the
   test (about 90 seconds); see "Revoked certificates" above.
 - `trial\tls-shell.ps1`: broken HTTPS on badssl.com, one launch per case (about 3 minutes);
@@ -706,6 +764,20 @@ browser has chosen and created the file, the network process asks for it without
 and sends a handle that can only write to it. The patch also reports how much of a download has arrived
 and its full size, which WebKit's curl code left at 0.
 
+0029 makes uploads work with the sandboxed network process. When you pick files, the browser process
+opens each one for reading (others may still move or change it) and sends the handles to the network
+process (`NetworkProcess::AddPickedFiles`) for the page process that asked. The network process reads
+them through those handles (`PickedFiles`) for `fetch`, forms, `Blob` reads and slices, and IndexedDB;
+a request from any other page process that names such a file has it taken out. A file whose size or
+date changed since it was picked is refused, as in other browsers. The patch also stops WebKit's
+Windows code for temporary files from retrying for ever in a folder it cannot write to: it kept a whole
+processor core busy when a page stored a picked file in IndexedDB. crisp.exe gives WebKit's processes a
+`Temp` folder in the profile.
+
+0030 lets crisp.exe tell a page whether to use its dark look (`WKViewSetUseDarkAppearance`), which
+WebKit's Windows port took from nowhere. It sets what `prefers-color-scheme` answers and the colours of
+WebKit's own scroll bars and form controls, and works on a page that is already open.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 20 GB of disk.
@@ -761,8 +833,8 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    site list at least as well as the trial's WebKit, 0 self-initiated connections, 0 Google
    contact.
 3. **Daily use:** RAM cap with tab sleeping (done: 685 MB with 20 tabs), ad blocking that beats
-   Brave on measured counts, local-only bookmarks, history, downloads (done) and settings,
-   themes (the classic Win95-style look, a dark mode and others), and the basics for safe
+   Brave on measured counts, local-only bookmarks (done), history (done), downloads (done) and settings,
+   themes (the classic Win95-style look and a dark one are done; others may follow), and the basics for safe
    sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard
    (done for the network process), revocation checks (done, from a list on the PC), and a way to ship security updates

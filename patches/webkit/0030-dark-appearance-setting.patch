@@ -1,0 +1,99 @@
+diff --git a/Source/WebKit/UIProcess/API/C/win/WKView.cpp b/Source/WebKit/UIProcess/API/C/win/WKView.cpp
+index 13788d7e2b..5177256f1f 100644
+--- a/Source/WebKit/UIProcess/API/C/win/WKView.cpp
++++ b/Source/WebKit/UIProcess/API/C/win/WKView.cpp
+@@ -63,6 +63,11 @@ void WKViewSetIsInWindow(WKViewRef viewRef, bool isInWindow)
+     toImpl(viewRef)->setIsInWindow(isInWindow);
+ }
+ 
++void WKViewSetUseDarkAppearance(WKViewRef viewRef, bool useDarkAppearance)
++{
++    toImpl(viewRef)->setUseDarkAppearance(useDarkAppearance);
++}
++
+ void WKViewSetUsesOffscreenRendering(WKViewRef viewRef, bool enabled)
+ {
+     toImpl(viewRef)->setUsesOffscreenRendering(enabled);
+diff --git a/Source/WebKit/UIProcess/API/C/win/WKView.h b/Source/WebKit/UIProcess/API/C/win/WKView.h
+index a59a8a2f29..2875c55057 100644
+--- a/Source/WebKit/UIProcess/API/C/win/WKView.h
++++ b/Source/WebKit/UIProcess/API/C/win/WKView.h
+@@ -41,6 +41,7 @@ WK_EXPORT WKPageRef WKViewGetPage(WKViewRef view);
+ WK_EXPORT void WKViewSetParentWindow(WKViewRef view, HWND parentWindow);
+ WK_EXPORT void WKViewWindowAncestryDidChange(WKViewRef view);
+ WK_EXPORT void WKViewSetIsInWindow(WKViewRef view, bool isInWindow);
++WK_EXPORT void WKViewSetUseDarkAppearance(WKViewRef view, bool useDarkAppearance);
+ WK_EXPORT void WKViewSetUsesOffscreenRendering(WKViewRef view, bool enabled);
+ WK_EXPORT void WKViewSetScrollOffsetOnNextResize(WKViewRef view, WKSize scrollOffset);
+ 
+diff --git a/Source/WebKit/UIProcess/win/PageClientImpl.cpp b/Source/WebKit/UIProcess/win/PageClientImpl.cpp
+index 0ec4f66b00..628afecd68 100644
+--- a/Source/WebKit/UIProcess/win/PageClientImpl.cpp
++++ b/Source/WebKit/UIProcess/win/PageClientImpl.cpp
+@@ -94,6 +94,11 @@ bool PageClientImpl::isViewFocused()
+     return m_view.isFocused();
+ }
+ 
++bool PageClientImpl::effectiveAppearanceIsDark() const
++{
++    return m_view.useDarkAppearance();
++}
++
+ bool PageClientImpl::isActiveViewVisible()
+ {
+     return m_view.isVisible();
+diff --git a/Source/WebKit/UIProcess/win/PageClientImpl.h b/Source/WebKit/UIProcess/win/PageClientImpl.h
+index 85b82ed6e3..addbaeb436 100644
+--- a/Source/WebKit/UIProcess/win/PageClientImpl.h
++++ b/Source/WebKit/UIProcess/win/PageClientImpl.h
+@@ -70,6 +70,7 @@ private:
+     WebCore::IntSize viewSize() override;
+     bool isViewWindowActive() override;
+     bool isViewFocused() override;
++    bool effectiveAppearanceIsDark() const override;
+     bool isActiveViewVisible() override;
+     bool isViewInWindow() override;
+     void processDidExit() override;
+diff --git a/Source/WebKit/UIProcess/win/WebView.cpp b/Source/WebKit/UIProcess/win/WebView.cpp
+index 2957c75dea..b7adb3256c 100644
+--- a/Source/WebKit/UIProcess/win/WebView.cpp
++++ b/Source/WebKit/UIProcess/win/WebView.cpp
+@@ -845,6 +845,17 @@ void WebView::setIsInWindow(bool isInWindow)
+         m_page->activityStateDidChange(ActivityState::IsInWindow);
+ }
+ 
++// Pages see prefers-color-scheme: dark, and WebKit's own controls and scroll bars draw dark.
++// Kept here so a new page process starts with it too.
++void WebView::setUseDarkAppearance(bool useDarkAppearance)
++{
++    if (m_useDarkAppearance == useDarkAppearance)
++        return;
++    m_useDarkAppearance = useDarkAppearance;
++    if (m_page)
++        m_page->effectiveAppearanceDidChange();
++}
++
+ void WebView::setIsVisible(bool isVisible)
+ {
+     m_isVisible = isVisible;
+diff --git a/Source/WebKit/UIProcess/win/WebView.h b/Source/WebKit/UIProcess/win/WebView.h
+index c1f10ebb43..673d8fd1bf 100644
+--- a/Source/WebKit/UIProcess/win/WebView.h
++++ b/Source/WebKit/UIProcess/win/WebView.h
+@@ -60,6 +60,8 @@ public:
+     void windowAncestryDidChange();
+     WebCore::IntSize viewSize() { return m_viewSize; }
+     void setIsInWindow(bool);
++    void setUseDarkAppearance(bool);
++    bool useDarkAppearance() const { return m_useDarkAppearance; }
+     void setIsVisible(bool);
+     bool isWindowActive();
+     bool isFocused();
+@@ -149,6 +151,7 @@ private:
+     HCURSOR m_overrideCursor { nullptr };
+ 
+     bool m_isInWindow { false };
++    bool m_useDarkAppearance { false };
+     bool m_isVisible { false };
+     bool m_wasActivatedByMouseEvent { false };
+     bool m_trackingMouseLeave { false };

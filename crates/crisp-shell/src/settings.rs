@@ -1,7 +1,10 @@
-//! Settings the user changes in the browser, kept in `settings.txt` in the profile folder as
-//! one `key=value` per line: the RAM cap, the folder for downloads and whether to ask where each
-//! one goes. A command-line option wins over the file for that run and does not change it.
+//! Settings the user changes in the browser, kept in `settings.txt` in the profile's private folder
+//! (store.rs) as one `key=value` per line: the RAM cap, the folder for downloads, whether to ask
+//! where each one goes, whether to keep history and the theme. A command-line option wins over the file for
+//! that run and does not change it.
 
+use crate::store;
+use crate::theme;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +18,10 @@ pub struct Settings {
     pub download_folder: Option<PathBuf>,
     /// Downloads a click started go straight to that folder, without asking.
     pub download_without_asking: bool,
+    /// Pages visited are not recorded.
+    pub no_history: bool,
+    /// Colours of Crisp's own windows, and what pages are told.
+    pub theme: theme::Choice,
 }
 
 /// Reads settings text. Unknown keys, comments and bad values are skipped, so a file written
@@ -28,6 +35,8 @@ pub fn parse(text: &str) -> Settings {
             "ram-cap-mb" => s.ram_cap_mb = value.parse().ok().or(s.ram_cap_mb),
             "download-folder" if Path::new(value).is_absolute() => s.download_folder = Some(PathBuf::from(value)),
             "download-without-asking" => s.download_without_asking = value == "yes",
+            "keep-history" => s.no_history = value == "no",
+            "theme" => s.theme = theme::Choice::parse(value),
             _ => {}
         }
     }
@@ -35,7 +44,7 @@ pub fn parse(text: &str) -> Settings {
 }
 
 pub fn render(s: &Settings) -> String {
-    let mut out = String::from("# Crisp settings. Changed from the privacy dashboard and the Downloads window.\n");
+    let mut out = String::from("# Crisp settings. Changed from the Menu, the privacy dashboard and the Downloads and History windows.\n");
     if let Some(v) = s.ram_cap_mb {
         out.push_str(&format!("ram-cap-mb={v}\n"));
     }
@@ -45,11 +54,31 @@ pub fn render(s: &Settings) -> String {
     if s.download_without_asking {
         out.push_str("download-without-asking=yes\n");
     }
+    if s.no_history {
+        out.push_str("keep-history=no\n");
+    }
+    if s.theme != theme::Choice::default() {
+        out.push_str(&format!("theme={}\n", s.theme.key()));
+    }
     out
 }
 
 pub fn path(profile: &Path) -> PathBuf {
-    profile.join(FILE)
+    store::dir(profile).join(FILE)
+}
+
+/// Moves the settings of a Crisp before 0.17.0 out of the folder the network process can write to.
+/// Only for a private folder that was just made: after that, a file there is not ours.
+pub fn take_over(profile: &Path) -> io::Result<()> {
+    let old = profile.join(FILE);
+    match std::fs::read_to_string(&old) {
+        Ok(text) => {
+            save(profile, &parse(&text))?;
+            std::fs::remove_file(&old)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Missing or unreadable file: default settings.
@@ -57,13 +86,8 @@ pub fn load(profile: &Path) -> Settings {
     std::fs::read_to_string(path(profile)).map(|t| parse(&t)).unwrap_or_default()
 }
 
-/// Writes a temporary file and renames it over the old one, so a crash mid-write never
-/// leaves a half-written settings file.
 pub fn save(profile: &Path, s: &Settings) -> io::Result<()> {
-    std::fs::create_dir_all(profile)?;
-    let tmp = profile.join("settings.txt.new");
-    std::fs::write(&tmp, render(s))?;
-    std::fs::rename(&tmp, path(profile))
+    store::write(&path(profile), render(s).as_bytes())
 }
 
 #[cfg(test)]
@@ -72,7 +96,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let s = Settings { ram_cap_mb: Some(750), download_folder: Some(PathBuf::from(r"C:\My = files\new")), download_without_asking: true };
+        let s = Settings { ram_cap_mb: Some(750), download_folder: Some(PathBuf::from(r"C:\My = files\new")), download_without_asking: true, no_history: true, theme: theme::Choice::Dark };
         assert_eq!(parse(&render(&s)), s);
         assert_eq!(parse(&render(&Settings::default())), Settings::default());
     }
@@ -85,6 +109,7 @@ mod tests {
         assert_eq!(parse("").ram_cap_mb, None);
         assert_eq!(parse("download-folder=somewhere").download_folder, None, "only full paths");
         assert!(!parse("download-without-asking=maybe").download_without_asking, "asking is the default");
+        assert!(!parse("keep-history=yes").no_history && parse("keep-history=no").no_history);
     }
 
     #[test]
@@ -92,11 +117,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("crisp-settings-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(load(&dir), Settings::default(), "missing file gives defaults");
+        // Settings from before 0.17.0 move over, once.
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(FILE), "ram-cap-mb=640\n").unwrap();
+        assert!(store::prepare(&dir).unwrap());
+        take_over(&dir).unwrap();
+        take_over(&dir).unwrap();
+        assert_eq!(load(&dir).ram_cap_mb, Some(640));
+        assert!(!dir.join(FILE).exists());
         save(&dir, &Settings { ram_cap_mb: Some(0), ..Settings::default() }).unwrap();
         assert_eq!(load(&dir).ram_cap_mb, Some(0));
         save(&dir, &Settings { ram_cap_mb: Some(1200), ..Settings::default() }).unwrap();
         assert_eq!(load(&dir).ram_cap_mb, Some(1200));
-        assert!(!dir.join("settings.txt.new").exists());
+        assert_eq!(std::fs::read_dir(store::dir(&dir)).unwrap().count(), 1, "no temporary file left");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

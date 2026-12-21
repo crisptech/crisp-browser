@@ -92,7 +92,7 @@ pub fn score(i: &Inputs) -> Score {
         points: if i.google_endpoints == 0 { GOOGLE_MAX } else { 0.0 },
         max: GOOGLE_MAX,
         measured: true,
-        detail: format!("{} connection(s) to Google-owned servers.", i.google_endpoints),
+        detail: format!("{} connection{} to Google-owned servers.", i.google_endpoints, if i.google_endpoints == 1 { "" } else { "s" }),
     });
 
     let over = (i.private_working_set_mb - i.ram_cap_mb).max(0.0);

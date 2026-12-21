@@ -24,22 +24,33 @@
 #![windows_subsystem = "windows"]
 
 mod address;
+mod ask;
 #[cfg(feature = "automation")]
 mod automation;
 mod blocking;
-mod lowlabel;
+mod bookmarks;
 mod browser;
 mod dashboard;
 mod downloads;
+mod filedialog;
 mod filename;
+mod frame;
+mod history;
 mod keys;
+mod library;
+mod lowlabel;
 mod menu;
+mod newtab;
 mod revoked;
 mod security;
 mod settings;
 mod sleep;
+mod store;
+mod suggest;
 mod tabs;
+mod theme;
 mod update;
+mod upload;
 mod webkit;
 mod win32;
 

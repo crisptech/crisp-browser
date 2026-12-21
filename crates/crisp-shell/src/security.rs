@@ -18,7 +18,9 @@ pub enum Failure {
     Unreachable,
     /// Crisp's ad and tracker blocking refused the page itself.
     Blocked,
-    /// Anything else, shown with WebKit's own description.
+    /// The address names a port that browsers do not open pages on.
+    Port,
+    /// Anything else.
     Other,
 }
 
@@ -41,6 +43,7 @@ const CURLE_SSL_INVALIDCERTSTATUS: i32 = 91;
 
 /// WebKit's own codes (domain "WebKitErrorDomain" on Windows); see WKErrorRef.h and APIError.h.
 const WEBKIT_FRAME_LOAD_INTERRUPTED: i32 = 102;
+const WEBKIT_CANNOT_USE_RESTRICTED_PORT: i32 = 103;
 const WEBKIT_BLOCKED_BY_CONTENT_BLOCKER: i32 = 104;
 const WEBKIT_CANCELLED: i32 = 302;
 
@@ -63,6 +66,7 @@ pub fn classify(domain: &str, code: i32) -> Option<Failure> {
         "WebKitErrorDomain" | "WebKitPolicyError" | "WebKitNetworkError" => match code {
             WEBKIT_FRAME_LOAD_INTERRUPTED | WEBKIT_CANCELLED => None,
             WEBKIT_BLOCKED_BY_CONTENT_BLOCKER => Some(Failure::Blocked),
+            WEBKIT_CANNOT_USE_RESTRICTED_PORT => Some(Failure::Port),
             _ => Some(Failure::Other),
         },
         _ => Some(Failure::Other),
@@ -72,8 +76,23 @@ pub fn classify(domain: &str, code: i32) -> Option<Failure> {
 /// Start of every error page title; the test scripts look for it.
 pub const TITLE_PREFIX: &str = "Not loaded";
 
-/// The error page: (title, HTML). `detail` is WebKit's description, shown in small print.
-pub fn error_page(failure: Failure, url: &str, domain: &str, code: i32, detail: &str) -> (String, String) {
+/// Look of Crisp's own pages: gray with raised boxes, and the dark theme's colours in dark.
+pub const STYLE: &str = ":root{color-scheme:light dark;--back:#c0c0c0;--box:#fff;--ink:#000;--quiet:#555;--link:#0000a0;--up:#dfdfdf;--down:#707070}\
+     @media(prefers-color-scheme:dark){:root{--back:#1c1c1c;--box:#2b2b2b;--ink:#e6e6e6;--quiet:#a8a8a8;--link:#8ab8ff;--up:#606060;--down:#080808}}\
+     body{background:var(--back);color:var(--ink);font:14px Tahoma,Verdana,sans-serif;margin:0;padding:40px}\
+     a{color:var(--link)}.box{max-width:620px;margin:0 auto;background:var(--box);border:2px solid;border-color:var(--up) var(--down) var(--down) var(--up);padding:24px 28px}";
+
+/// The number the user can search for or report: "curl 60" or "WebKit 103".
+fn code_text(domain: &str, code: i32) -> String {
+    match domain {
+        "CurlErrorDomain" => format!("curl {code}"),
+        d if d.starts_with("WebKit") => format!("WebKit {code}"),
+        d => format!("{d} {code}"),
+    }
+}
+
+/// The error page: (title, HTML).
+pub fn error_page(failure: Failure, url: &str, domain: &str, code: i32) -> (String, String) {
     let host = host_of(url);
     let (short, lead, advice) = match failure {
         Failure::Certificate => (
@@ -111,25 +130,31 @@ pub fn error_page(failure: Failure, url: &str, domain: &str, code: i32, detail: 
             format!("Crisp blocked <b>{}</b>.", escape(&host)),
             "This address is on the ad and tracker filter lists. To open it anyway, start Crisp with --no-block.",
         ),
+        Failure::Port => (
+            "port not allowed",
+            format!("Crisp does not open <b>{}</b>.", escape(&host)),
+            "The number after the colon is a port used by other kinds of programs, such as mail or chat servers. \
+             Browsers refuse these so that a page cannot send them commands. \
+             If this is your own server, let it use another port, such as 8080.",
+        ),
         Failure::Other => (
-            "error",
-            format!("Crisp could not open <b>{}</b>.", escape(&host)),
-            "Press Reload to try again.",
+            "the page could not be loaded",
+            format!("Something went wrong while Crisp loaded <b>{}</b>.", escape(&host)),
+            "Press Reload to try again. If it keeps happening, the code below says what went wrong.",
         ),
     };
     let title = format!("{TITLE_PREFIX}: {short}");
     let html = format!(
-        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>{title}</title><style>\
-         body{{background:#c0c0c0;font:14px Tahoma,Verdana,sans-serif;margin:0;padding:40px}}\
-         .box{{max-width:620px;margin:0 auto;background:#fff;border:2px outset #dfdfdf;padding:24px 28px}}\
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
+         <title>{title}</title><style>{STYLE}\
          h1{{font-size:18px;margin:0 0 14px}}p{{line-height:1.45}}\
-         .url{{word-break:break-all;color:#333}}.small{{color:#555;font-size:12px;margin-top:22px}}\
+         .url{{word-break:break-all}}.small{{color:var(--quiet);font-size:12px;margin-top:22px}}\
          </style></head><body><div class=\"box\"><h1>{title}</h1><p>{lead}</p><p>{advice}</p>\
-         <p class=\"url\">{url}</p><p class=\"small\">{detail} ({domain} {code})</p></div></body></html>",
+         <p class=\"url\">{url}</p><p class=\"small\">Error code: {code}</p></div></body></html>",
         title = escape(&title),
         url = escape(url),
-        detail = escape(detail),
-        domain = escape(domain),
+        code = escape(&code_text(domain, code)),
     );
     (title, html)
 }
@@ -180,7 +205,7 @@ fn host_of(url: &str) -> String {
     if host.is_empty() { url.to_string() } else { host.to_string() }
 }
 
-fn escape(s: &str) -> String {
+pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -208,6 +233,7 @@ mod tests {
         assert_eq!(classify("CurlErrorDomain", 7), Some(Failure::Unreachable));
         assert_eq!(classify("CurlErrorDomain", 1), Some(Failure::Other));
         assert_eq!(classify("WebKitErrorDomain", 104), Some(Failure::Blocked));
+        assert_eq!(classify("WebKitErrorDomain", 103), Some(Failure::Port));
     }
 
     #[test]
@@ -219,16 +245,21 @@ mod tests {
 
     #[test]
     fn error_page_escapes_and_names_the_host() {
-        let (title, html) = error_page(Failure::Certificate, "https://a.example/<x>?q=\"1\"", "CurlErrorDomain", 60, "SSL <peer>");
+        let (title, html) = error_page(Failure::Certificate, "https://a.example/<x>?q=\"1\"", "CurlErrorDomain", 60);
         assert_eq!(title, "Not loaded: certificate refused");
         assert!(html.contains("<b>a.example</b>"));
         assert!(html.contains("https://a.example/&lt;x&gt;?q=&quot;1&quot;"));
-        assert!(html.contains("SSL &lt;peer&gt; (CurlErrorDomain 60)"));
+        assert!(html.contains("Error code: curl 60<"));
         assert!(!html.contains("<x>"));
         assert!(!html.to_lowercase().contains("continue to the site"));
-        let (title, html) = error_page(Failure::Revoked, "https://a.example/", "CurlErrorDomain", 91, "");
+        let (title, html) = error_page(Failure::Revoked, "https://a.example/", "CurlErrorDomain", 91);
         assert_eq!(title, "Not loaded: certificate revoked");
         assert!(html.contains("has been revoked") && html.contains("no way to continue"));
+        let (title, html) = error_page(Failure::Port, "http://a.example:6667/", "WebKitErrorDomain", 103);
+        assert_eq!(title, "Not loaded: port not allowed");
+        assert!(html.contains("<b>a.example:6667</b>") && html.contains("WebKit 103") && !html.contains("Reload"));
+        let (_, html) = error_page(Failure::Other, "http://a.example/", "<x>", 1);
+        assert!(html.contains("&lt;x&gt; 1") && !html.contains("<x>"));
     }
 
     #[test]

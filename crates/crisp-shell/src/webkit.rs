@@ -62,6 +62,7 @@ webkit_api! {
     WKWebsiteDataStoreCreateWithConfiguration: fn(Ref) -> Ref;
     WKPreferencesCreate: fn() -> Ref;
     WKPreferencesSetAcceleratedCompositingEnabled: fn(Ref, bool);
+    WKPreferencesSetTabsToLinks: fn(Ref, bool);
     WKPageConfigurationCreate: fn() -> Ref;
     WKPageConfigurationSetContext: fn(Ref, Ref);
     WKPageConfigurationSetPreferences: fn(Ref, Ref);
@@ -76,6 +77,8 @@ webkit_api! {
     WKViewGetWindow: fn(Ref) -> HWND;
     WKViewGetPage: fn(Ref) -> Ref;
     WKViewSetIsInWindow: fn(Ref, bool);
+    // Patch 0030: what prefers-color-scheme tells the page.
+    WKViewSetUseDarkAppearance: fn(Ref, bool);
     WKPageLoadURL: fn(Ref, Ref);
     WKPageReload: fn(Ref);
     WKPageStopLoading: fn(Ref);
@@ -85,6 +88,7 @@ webkit_api! {
     WKPageCanGoForward: fn(Ref) -> bool;
     WKPageCopyTitle: fn(Ref) -> Ref;
     WKPageCopyActiveURL: fn(Ref) -> Ref;
+    WKPageCopyCommittedURL: fn(Ref) -> Ref;
     WKPageGetEstimatedProgress: fn(Ref) -> f64;
     WKPageSetPageStateClient: fn(Ref, *const c_void);
     WKPageSetPageUIClient: fn(Ref, *const c_void);
@@ -97,6 +101,17 @@ webkit_api! {
     WKPageRunJavaScriptAlertResultListenerCall: fn(Ref);
     WKPageRunJavaScriptConfirmResultListenerCall: fn(Ref, bool);
     WKPageRunJavaScriptPromptResultListenerCall: fn(Ref, Ref);
+    WKSecurityOriginCopyProtocol: fn(Ref) -> Ref;
+    WKSecurityOriginCopyHost: fn(Ref) -> Ref;
+    WKSecurityOriginGetPort: fn(Ref) -> u16;
+    // Uploads.
+    WKFrameCopyURL: fn(Ref) -> Ref;
+    WKOpenPanelParametersGetAllowsDirectories: fn(Ref) -> bool;
+    WKOpenPanelParametersGetAllowsMultipleFiles: fn(Ref) -> bool;
+    WKOpenPanelParametersCopyAcceptedMIMETypes: fn(Ref) -> Ref;
+    WKOpenPanelParametersCopyAcceptedFileExtensions: fn(Ref) -> Ref;
+    WKOpenPanelResultListenerChooseFiles: fn(Ref, Ref, Ref);
+    WKOpenPanelResultListenerCancel: fn(Ref);
     // Tab sleeping. An odd context makes WKPageCopySessionState return a session object instead
     // of encoded data; a null filter keeps every history item.
     WKPageCopySessionState: fn(Ref, *const c_void, *const c_void) -> Ref;
@@ -269,6 +284,8 @@ pub struct UiClientV13 {
 /// `void* unusedN` placeholders too.
 pub mod ui {
     pub const CLOSE: usize = 2;
+    pub const TAKE_FOCUS: usize = 3;
+    pub const RUN_OPEN_PANEL: usize = 28;
     pub const CREATE_NEW_PAGE: usize = 57;
     pub const RUN_JAVASCRIPT_ALERT: usize = 58;
     pub const RUN_JAVASCRIPT_CONFIRM: usize = 59;

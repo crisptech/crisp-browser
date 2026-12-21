@@ -150,6 +150,19 @@ pub struct LVITEMW {
 }
 
 #[repr(C)]
+pub struct NMLVDISPINFOW {
+    pub hdr: NMHDR,
+    pub item: LVITEMW,
+}
+
+/// The start of NMLVKEYDOWN.
+#[repr(C)]
+pub struct NMLVKEYDOWN {
+    pub hdr: NMHDR,
+    pub wVKey: u16,
+}
+
+#[repr(C)]
 pub struct NMCUSTOMDRAW {
     pub hdr: NMHDR,
     pub dwDrawStage: u32,
@@ -170,16 +183,27 @@ pub struct NMLVCUSTOMDRAW {
 
 // Window styles and messages.
 pub const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+pub const WS_POPUP: u32 = 0x8000_0000;
+pub const WS_CAPTION: u32 = 0x00C0_0000;
+pub const WS_SYSMENU: u32 = 0x0008_0000;
+pub const WS_BORDER: u32 = 0x0080_0000;
 pub const WS_CHILD: u32 = 0x4000_0000;
 pub const WS_VISIBLE: u32 = 0x1000_0000;
 pub const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 pub const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
 pub const WS_TABSTOP: u32 = 0x0001_0000;
 pub const WS_EX_CLIENTEDGE: u32 = 0x0000_0200;
+pub const WS_EX_DLGMODALFRAME: u32 = 0x0000_0001;
+pub const WS_EX_TOPMOST: u32 = 0x0000_0008;
+pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+pub const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 pub const ES_AUTOHSCROLL: u32 = 0x0080;
 pub const ES_NUMBER: u32 = 0x2000;
 pub const SS_LEFT: u32 = 0;
+pub const SS_NOPREFIX: u32 = 0x80;
+pub const SS_EDITCONTROL: u32 = 0x2000;
 pub const BS_PUSHBUTTON: u32 = 0;
+pub const BS_DEFPUSHBUTTON: u32 = 1;
 pub const BS_AUTOCHECKBOX: u32 = 3;
 pub const SBARS_SIZEGRIP: u32 = 0x0100;
 pub const TCS_FOCUSNEVER: u32 = 0x8000;
@@ -188,9 +212,9 @@ pub const SW_SHOW: i32 = 5;
 pub const SW_HIDE: i32 = 0;
 pub const SW_RESTORE: i32 = 9;
 pub const IDC_ARROW: usize = 32512;
-pub const COLOR_BTNFACE: i32 = 15;
 
 pub const WM_DESTROY: u32 = 0x0002;
+pub const WM_MOVE: u32 = 0x0003;
 pub const WM_SIZE: u32 = 0x0005;
 pub const WM_SETFOCUS: u32 = 0x0007;
 pub const WM_CLOSE: u32 = 0x0010;
@@ -201,7 +225,11 @@ pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_SYSKEYDOWN: u32 = 0x0104;
 pub const WM_COMMAND: u32 = 0x0111;
 pub const WM_TIMER: u32 = 0x0113;
+pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_LBUTTONUP: u32 = 0x0202;
 pub const WM_MOUSEWHEEL: u32 = 0x020A;
+pub const WM_XBUTTONDBLCLK: u32 = 0x020D;
+pub const EN_KILLFOCUS: u16 = 0x0200;
 pub const EN_CHANGE: u16 = 0x0300;
 pub const BM_GETCHECK: u32 = 0x00F0;
 pub const BM_SETCHECK: u32 = 0x00F1;
@@ -209,10 +237,28 @@ pub const WM_MBUTTONUP: u32 = 0x0208;
 pub const WM_DPICHANGED: u32 = 0x02E0;
 pub const WM_APP: u32 = 0x8000;
 pub const EM_SETSEL: u32 = 0x00B1;
+pub const EM_SETLIMITTEXT: u32 = 0x00C5;
 pub const BN_CLICKED: u16 = 0;
 pub const IDCANCEL: i32 = 2;
 
+pub const LBS_NOINTEGRALHEIGHT: u32 = 0x0100;
+pub const LB_ADDSTRING: u32 = 0x0180;
+pub const LB_RESETCONTENT: u32 = 0x0184;
+pub const LB_SETCURSEL: u32 = 0x0186;
+pub const LB_GETCURSEL: u32 = 0x0188;
+pub const LB_GETITEMHEIGHT: u32 = 0x01A1;
+pub const LB_ITEMFROMPOINT: u32 = 0x01A9;
+
 pub const LVM_FIRST: u32 = 0x1000;
+pub const LVM_SETITEMSTATE: u32 = LVM_FIRST + 43;
+pub const LVM_SETITEMCOUNT: u32 = LVM_FIRST + 47;
+pub const LVSICF_NOSCROLL: isize = 2;
+pub const LVIS_SELECTED: u32 = 2;
+pub const LVN_ODSTATECHANGED: i32 = -115;
+pub const LVN_KEYDOWN: i32 = -155;
+pub const LVN_GETDISPINFOW: i32 = -177;
+pub const NM_DBLCLK: i32 = -3;
+pub const LVS_OWNERDATA: u32 = 0x1000;
 pub const LVM_DELETEITEM: u32 = LVM_FIRST + 8;
 pub const LVM_GETNEXTITEM: u32 = LVM_FIRST + 12;
 pub const LVNI_SELECTED: isize = 0x2;
@@ -260,7 +306,10 @@ pub const VK_TAB: u16 = 0x09;
 pub const VK_RETURN: u16 = 0x0D;
 pub const VK_ESCAPE: u16 = 0x1B;
 pub const VK_LEFT: u16 = 0x25;
+pub const VK_UP: u16 = 0x26;
 pub const VK_RIGHT: u16 = 0x27;
+pub const VK_DOWN: u16 = 0x28;
+pub const VK_DELETE: u16 = 0x2E;
 pub const VK_F3: u16 = 0x72;
 pub const VK_F4: u16 = 0x73;
 pub const VK_F5: u16 = 0x74;
@@ -270,14 +319,12 @@ pub const VK_SHIFT: i32 = 0x10;
 pub const VK_MENU: i32 = 0x12;
 
 pub const MB_OK: u32 = 0;
-pub const MB_OKCANCEL: u32 = 1;
-pub const MB_ICONINFORMATION: u32 = 0x40;
-pub const MB_ICONQUESTION: u32 = 0x20;
 pub const MB_ICONERROR: u32 = 0x10;
 pub const IDOK: i32 = 1;
 
 pub const MF_STRING: u32 = 0;
 pub const MF_SEPARATOR: u32 = 0x800;
+pub const MF_GRAYED: u32 = 0x1;
 
 /// Per-monitor DPI awareness v2.
 pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
@@ -320,7 +367,6 @@ unsafe extern "system" {
     pub fn GetFocus() -> HWND;
     pub fn MessageBoxW(h: HWND, text: *const u16, caption: *const u16, kind: u32) -> i32;
     pub fn LoadCursorW(instance: HINSTANCE, name: *const u16) -> HCURSOR;
-    pub fn GetSysColorBrush(index: i32) -> HBRUSH;
     pub fn GetDpiForWindow(h: HWND) -> u32;
     pub fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
     pub fn GetKeyState(key: i32) -> i16;
@@ -334,10 +380,263 @@ unsafe extern "system" {
     pub fn AppendMenuW(m: HMENU, flags: u32, id: usize, text: *const u16) -> i32;
     pub fn TrackPopupMenu(m: HMENU, flags: u32, x: i32, y: i32, reserved: i32, h: HWND, r: *const RECT) -> i32;
     pub fn DestroyMenu(m: HMENU) -> i32;
+    pub fn GetDC(h: HWND) -> *mut c_void;
+    pub fn ReleaseDC(h: HWND, dc: *mut c_void) -> i32;
+    pub fn DrawTextW(dc: *mut c_void, text: *const u16, len: i32, r: *mut RECT, format: u32) -> i32;
 }
 
 pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
+pub const SWP_SHOWWINDOW: u32 = 0x0040;
+pub const SWP_NOSIZE: u32 = 0x0001;
+pub const SWP_NOMOVE: u32 = 0x0002;
+pub const SWP_FRAMECHANGED: u32 = 0x0020;
+
+// Painting, the title bar and the theme.
+pub type HDC = *mut c_void;
+
+#[repr(C)]
+pub struct PAINTSTRUCT {
+    pub hdc: HDC,
+    pub fErase: i32,
+    pub rcPaint: RECT,
+    pub fRestore: i32,
+    pub fIncUpdate: i32,
+    pub rgbReserved: [u8; 32],
+}
+
+#[repr(C)]
+#[allow(non_camel_case_types)]
+pub struct NCCALCSIZE_PARAMS {
+    pub rgrc: [RECT; 3],
+    pub lppos: *mut c_void,
+}
+
+#[repr(C)]
+pub struct MONITORINFO {
+    pub cbSize: u32,
+    pub rcMonitor: RECT,
+    pub rcWork: RECT,
+    pub dwFlags: u32,
+}
+
+#[repr(C)]
+pub struct DRAWITEMSTRUCT {
+    pub CtlType: u32,
+    pub CtlID: u32,
+    pub itemID: u32,
+    pub itemAction: u32,
+    pub itemState: u32,
+    pub hwndItem: HWND,
+    pub hDC: HDC,
+    pub rcItem: RECT,
+    pub itemData: usize,
+}
+
+#[repr(C)]
+pub struct HDITEMW {
+    pub mask: u32,
+    pub cxy: i32,
+    pub pszText: *mut u16,
+    pub hbm: *mut c_void,
+    pub cchTextMax: i32,
+    pub fmt: i32,
+    pub lParam: LPARAM,
+    pub iImage: i32,
+    pub iOrder: i32,
+    pub type_: u32,
+    pub pvFilter: *mut c_void,
+    pub state: u32,
+}
+
+#[repr(C)]
+pub struct COMBOBOXINFO {
+    pub cbSize: u32,
+    pub rcItem: RECT,
+    pub rcButton: RECT,
+    pub stateButton: u32,
+    pub hwndCombo: HWND,
+    pub hwndItem: HWND,
+    pub hwndList: HWND,
+}
+
+#[repr(C)]
+pub struct HIGHCONTRASTW {
+    pub cbSize: u32,
+    pub dwFlags: u32,
+    pub lpszDefaultScheme: *mut u16,
+}
+
+pub const GWLP_WNDPROC: i32 = -4;
+pub const GWL_STYLE: i32 = -16;
+pub const WM_PAINT: u32 = 0x000F;
+pub const WM_ERASEBKGND: u32 = 0x0014;
+pub const WM_SETTEXT: u32 = 0x000C;
+pub const WM_GETFONT: u32 = 0x0031;
+pub const WM_SETTINGCHANGE: u32 = 0x001A;
+pub const WM_ENABLE: u32 = 0x000A;
+pub const WM_KILLFOCUS: u32 = 0x0008;
+pub const WM_DRAWITEM: u32 = 0x002B;
+pub const WM_NCDESTROY: u32 = 0x0082;
+pub const WM_NCCALCSIZE: u32 = 0x0083;
+pub const WM_NCHITTEST: u32 = 0x0084;
+pub const WM_NCPAINT: u32 = 0x0085;
+pub const WM_NCACTIVATE: u32 = 0x0086;
+pub const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+pub const WM_NCLBUTTONUP: u32 = 0x00A2;
+pub const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
+pub const WM_SYSCOMMAND: u32 = 0x0112;
+pub const WM_LBUTTONDOWN: u32 = 0x0201;
+pub const WM_CAPTURECHANGED: u32 = 0x0215;
+pub const WM_THEMECHANGED: u32 = 0x031A;
+pub const WM_SYSCOLORCHANGE: u32 = 0x0015;
+pub const WM_CTLCOLOREDIT: u32 = 0x0133;
+pub const WM_CTLCOLORLISTBOX: u32 = 0x0134;
+pub const WM_CTLCOLORBTN: u32 = 0x0135;
+pub const WM_CTLCOLORSTATIC: u32 = 0x0138;
+pub const WM_UPDATEUISTATE: u32 = 0x0128;
+pub const BM_GETSTATE: u32 = 0x00F2;
+pub const BM_SETSTATE: u32 = 0x00F3;
+pub const BM_SETSTYLE: u32 = 0x00F4;
+pub const BM_CLICK: u32 = 0x00F5;
+pub const BS_OWNERDRAW: u32 = 0x000B;
+pub const BS_TYPEMASK: u32 = 0x000F;
+pub const BST_PUSHED: isize = 0x0004;
+pub const ODT_BUTTON: u32 = 4;
+pub const ODS_SELECTED: u32 = 0x0001;
+pub const ODS_DISABLED: u32 = 0x0004;
+pub const ODS_FOCUS: u32 = 0x0010;
+pub const HTCLIENT: isize = 1;
+pub const HTCAPTION: isize = 2;
+pub const HTMINBUTTON: isize = 8;
+pub const HTMAXBUTTON: isize = 9;
+pub const HTTOP: isize = 12;
+pub const HTTOPLEFT: isize = 13;
+pub const HTTOPRIGHT: isize = 14;
+pub const HTCLOSE: isize = 20;
+pub const SC_MINIMIZE: usize = 0xF020;
+pub const SC_MAXIMIZE: usize = 0xF030;
+pub const SC_CLOSE: usize = 0xF060;
+pub const SC_RESTORE: usize = 0xF120;
+pub const WS_THICKFRAME: u32 = 0x0004_0000;
+pub const WS_MAXIMIZEBOX: u32 = 0x0001_0000;
+pub const WS_MINIMIZEBOX: u32 = 0x0002_0000;
+pub const WS_VSCROLL: u32 = 0x0020_0000;
+pub const SM_CYSIZEFRAME: i32 = 33;
+pub const SM_CXPADDEDBORDER: i32 = 92;
+pub const DT_CENTER: u32 = 0x1;
+pub const DT_RIGHT: u32 = 0x2;
+pub const DT_VCENTER: u32 = 0x4;
+pub const DT_WORDBREAK: u32 = 0x10;
+pub const DT_SINGLELINE: u32 = 0x20;
+pub const DT_CALCRECT: u32 = 0x400;
+pub const DT_NOPREFIX: u32 = 0x800;
+pub const DT_END_ELLIPSIS: u32 = 0x8000;
+pub const RDW_INVALIDATE: u32 = 0x1;
+pub const RDW_ERASE: u32 = 0x4;
+pub const RDW_ALLCHILDREN: u32 = 0x80;
+pub const RDW_FRAME: u32 = 0x400;
+pub const DC_BRUSH: i32 = 18;
+pub const TRANSPARENT: i32 = 1;
+pub const LVM_SETBKCOLOR: u32 = LVM_FIRST + 1;
+pub const LVM_GETITEMCOUNT: u32 = LVM_FIRST + 4;
+pub const LVM_GETHEADER: u32 = LVM_FIRST + 31;
+pub const LVM_GETITEMSTATE: u32 = LVM_FIRST + 44;
+pub const LVM_SETTEXTCOLOR: u32 = LVM_FIRST + 36;
+pub const LVM_SETTEXTBKCOLOR: u32 = LVM_FIRST + 38;
+pub const HDM_GETITEMCOUNT: u32 = 0x1200;
+pub const HDM_GETITEMRECT: u32 = 0x1207;
+pub const HDM_GETITEMW: u32 = 0x120B;
+pub const HDI_TEXT: u32 = 0x2;
+pub const HDI_FORMAT: u32 = 0x4;
+pub const TCM_GETITEMCOUNT: u32 = TCM_FIRST + 4;
+pub const TCM_GETITEMRECT: u32 = TCM_FIRST + 10;
+pub const TCM_GETITEMW: u32 = TCM_FIRST + 60;
+pub const SB_GETPARTS: u32 = 0x0400 + 6;
+pub const SB_GETRECT: u32 = 0x0400 + 10;
+pub const SB_GETTEXTLENGTHW: u32 = 0x0400 + 12;
+pub const SB_GETTEXTW: u32 = 0x0400 + 13;
+pub const CB_ADDSTRING: u32 = 0x0143;
+pub const CB_GETCOMBOBOXINFO: u32 = 0x0164;
+pub const CB_LIMITTEXT: u32 = 0x0141;
+pub const CBS_DROPDOWN: u32 = 0x0002;
+pub const CBS_AUTOHSCROLL: u32 = 0x0040;
+pub const CDIS_SELECTED: u32 = 0x0001;
+pub const MF_POPUP: u32 = 0x10;
+pub const VK_SPACE: u16 = 0x20;
+pub const VK_F10: u16 = 0x79;
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    pub fn SetWindowLongPtrW(h: HWND, index: i32, value: isize) -> isize;
+    pub fn GetWindowLongPtrW(h: HWND, index: i32) -> isize;
+    pub fn CallWindowProcW(prev: WNDPROC, h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT;
+    pub fn BeginPaint(h: HWND, ps: *mut PAINTSTRUCT) -> HDC;
+    pub fn EndPaint(h: HWND, ps: *const PAINTSTRUCT) -> i32;
+    pub fn FillRect(dc: HDC, r: *const RECT, brush: HBRUSH) -> i32;
+    pub fn GetWindowDC(h: HWND) -> HDC;
+    pub fn ScreenToClient(h: HWND, p: *mut POINT) -> i32;
+    pub fn ClientToScreen(h: HWND, p: *mut POINT) -> i32;
+    pub fn SetCapture(h: HWND) -> HWND;
+    pub fn ReleaseCapture() -> i32;
+    pub fn IsZoomed(h: HWND) -> i32;
+    pub fn IsWindowEnabled(h: HWND) -> i32;
+    pub fn IsWindowVisible(h: HWND) -> i32;
+    pub fn GetSystemMetricsForDpi(index: i32, dpi: u32) -> i32;
+    pub fn GetClassNameW(h: HWND, buf: *mut u16, max: i32) -> i32;
+    pub fn EnumThreadWindows(thread: u32, f: unsafe extern "system" fn(HWND, LPARAM) -> i32, l: LPARAM) -> i32;
+    pub fn EnumChildWindows(h: HWND, f: unsafe extern "system" fn(HWND, LPARAM) -> i32, l: LPARAM) -> i32;
+    pub fn RedrawWindow(h: HWND, r: *const RECT, region: *mut c_void, flags: u32) -> i32;
+    pub fn GetSysColor(index: i32) -> u32;
+    pub fn SystemParametersInfoW(action: u32, param: u32, value: *mut c_void, ini: u32) -> i32;
+    pub fn DrawFocusRect(dc: HDC, r: *const RECT) -> i32;
+    pub fn CheckMenuRadioItem(m: HMENU, first: u32, last: u32, check: u32, flags: u32) -> i32;
+    pub fn GetParent(h: HWND) -> HWND;
+    pub fn GetDlgItem(h: HWND, id: i32) -> HWND;
+    pub fn FindWindowExW(parent: HWND, after: HWND, class: *const u16, name: *const u16) -> HWND;
+    pub fn MonitorFromWindow(h: HWND, flags: u32) -> *mut c_void;
+    pub fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MONITORINFO) -> i32;
+}
+
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    pub fn SetTextColor(dc: HDC, color: u32) -> u32;
+    pub fn SetBkColor(dc: HDC, color: u32) -> u32;
+    pub fn SetBkMode(dc: HDC, mode: i32) -> i32;
+    pub fn GetStockObject(kind: i32) -> *mut c_void;
+    pub fn SetDCBrushColor(dc: HDC, color: u32) -> u32;
+    pub fn CreateSolidBrush(color: u32) -> HBRUSH;
+    pub fn CreateCompatibleDC(dc: HDC) -> HDC;
+    pub fn CreateCompatibleBitmap(dc: HDC, w: i32, h: i32) -> *mut c_void;
+    #[allow(clippy::too_many_arguments)]
+    pub fn BitBlt(to: HDC, x: i32, y: i32, w: i32, h: i32, from: HDC, fx: i32, fy: i32, how: u32) -> i32;
+    pub fn DeleteDC(dc: HDC) -> i32;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    pub fn GetCurrentThreadId() -> u32;
+}
+
+/// A function exported only by number from one of Windows' own DLLs (System32 only).
+pub fn system_ordinal(dll: &str, ordinal: u16) -> Option<*const c_void> {
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+    let name = wide(dll);
+    // SAFETY: a NUL-terminated name; an ordinal passed as the name pointer is what GetProcAddress
+    // documents for MAKEINTRESOURCE.
+    unsafe {
+        let module = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        let p = if module.is_null() { std::ptr::null() } else { GetProcAddress(module, ordinal as usize as *const u8) };
+        (!p.is_null()).then_some(p)
+    }
+}
+
+pub fn class_name(h: HWND) -> String {
+    let mut buf = [0u16; 64];
+    // SAFETY: the buffer's length is passed.
+    let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
 
 #[link(name = "gdi32")]
 unsafe extern "system" {
@@ -359,11 +658,14 @@ unsafe extern "system" {
         face: *const u16,
     ) -> HFONT;
     pub fn DeleteObject(obj: *mut c_void) -> i32;
+    pub fn SelectObject(dc: *mut c_void, obj: *mut c_void) -> *mut c_void;
 }
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
     pub fn GetModuleHandleW(name: *const u16) -> HMODULE;
+    pub fn GetSystemTimeAsFileTime(t: *mut u64);
+    pub fn FileTimeToLocalFileTime(utc: *const u64, local: *mut u64) -> i32;
     pub fn LoadLibraryW(name: *const u16) -> HMODULE;
     pub fn GetProcAddress(module: HMODULE, name: *const u8) -> *const c_void;
     pub fn SetDllDirectoryW(dir: *const u16) -> i32;
@@ -416,13 +718,14 @@ pub fn set_text(h: HWND, s: &str) {
     unsafe { SetWindowTextW(h, w.as_ptr()) };
 }
 
+/// Windows' own message box, for the time before there is a Crisp window. Later: ask.rs.
 pub fn message_box(owner: HWND, text: &str, caption: &str, kind: u32) -> i32 {
     let (t, c) = (wide(text), wide(caption));
     // SAFETY: both strings are NUL-terminated UTF-16.
     unsafe { MessageBoxW(owner, t.as_ptr(), c.as_ptr(), kind) }
 }
 
-/// The classic UI font (Microsoft Sans Serif) at a pixel height, already scaled for DPI.
+/// The classic UI font (Microsoft Sans Serif) at a pixel height, already scaled (theme::scale).
 pub fn ui_font(px: f64, weight: i32) -> HFONT {
     let face = wide("Microsoft Sans Serif");
     // SAFETY: plain GDI font creation with a NUL-terminated face name.

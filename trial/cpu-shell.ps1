@@ -97,7 +97,6 @@ try {
   }
 } finally {
   try { $server.StandardInput.Close(); $server.Kill() } catch {}
-  Get-CimInstance Win32_Process -Property ProcessId, ExecutablePath | Where-Object { $_.ExecutablePath -eq $Exe } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 1
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

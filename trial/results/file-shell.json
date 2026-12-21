@@ -1,35 +1,35 @@
 ﻿{
-    "date":  "2026-12-20T04:54:01",
+    "date":  "2026-12-20T23:52:44",
     "checks":  {
                    "local page":  {
                                       "pass":  true,
                                       "title":  "result small:true big:true picture:37 style:123px",
-                                      "ms":  610
+                                      "ms":  328
                                   },
                    "odd names":  {
                                      "pass":  true,
                                      "title":  "result odd",
-                                     "ms":  400
+                                     "ms":  281
                                  },
                    "video":  {
                                  "pass":  true,
                                  "title":  "result plays",
-                                 "ms":  1254
+                                 "ms":  1030
                              },
                    "missing file":  {
                                         "pass":  true,
-                                        "title":  "Not loaded: error",
-                                        "ms":  318
+                                        "title":  "Not loaded: the page could not be loaded",
+                                        "ms":  449
                                     },
                    "folder":  {
                                   "pass":  true,
-                                  "title":  "Not loaded: error",
-                                  "ms":  281
+                                  "title":  "Not loaded: the page could not be loaded",
+                                  "ms":  304
                               },
                    "web page":  {
                                     "pass":  true,
                                     "title":  "result refused",
-                                    "ms":  809
+                                    "ms":  317
                                 }
                },
     "passed":  6,
