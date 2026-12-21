@@ -1,6 +1,7 @@
-// Site compatibility run: node run-compat.js <brave|webkit|servo|crisp> [--only id1,id2] [--servo-args "-M -S"]
+// Site compatibility run: node run-compat.js <brave|webkit|servo|crisp> [--only id1,id2] [--servo-args "-M -S"] [--lanes 4]
 // Opens each site in sites.json in its own tab, one at a time, applies its check,
-// saves a screenshot, and writes results/compat-<engine>.json.
+// saves a screenshot, and writes results/compat-<engine>.json. --lanes (Crisp only) shares the sites
+// out over that many browsers running side by side, each with its own profile.
 const fs = require('fs');
 const path = require('path');
 const { makeDriver } = require('./drivers');
@@ -132,28 +133,35 @@ async function main() {
   const shotDir = path.join(ROOT, 'results', 'screens', engine);
   fs.mkdirSync(shotDir, { recursive: true });
 
-  const d = makeDriver(engine, { args: servoArgs ? servoArgs.split(' ') : [] });
-  await d.start();
-  console.log(`${engine} started, root pid ${d.rootPid}`);
+  const lanes = engine === 'crisp' ? Math.max(1, +arg('--lanes') || 1) : 1;
+  const queue = [...sites];
+  const byId = new Map();
+  await Promise.all(Array.from({ length: lanes }, (_, i) => runLane(i)));
+  const results = sites.map(s => byId.get(s.id));
 
-  const results = [];
-  for (const site of sites) {
-    let r;
-    try { r = await runSite(d, site, shotDir); }
-    catch (e) { r = { id: site.id, category: site.category, pass: false, error: String(e) }; }
-    results.push(r);
-    console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${site.category.padEnd(8)} ${site.id.padEnd(20)} ${r.totalMs}ms ${r.error || r.loadError || ''}`);
-    // If the browser died, restart it so one crash does not fail every later site.
-    const dead = r.error && /closed|ECONNREFUSED|fetch failed|Target page/i.test(r.error);
-    if (dead || !(await d.healthy())) {
-      console.log('  browser crashed or froze, restarting');
-      r.crashed = true;
-      r.pass = false;
-      await d.stop().catch(() => {});
-      await d.start();
+  async function runLane(lane) {
+    const d = makeDriver(engine, { args: servoArgs ? servoArgs.split(' ') : [], ...(lanes > 1 ? { port: 7112 + lane } : {}) });
+    await d.start();
+    console.log(`${engine} started, root pid ${d.rootPid}`);
+
+    for (let site; (site = queue.shift());) {
+      let r;
+      try { r = await runSite(d, site, shotDir); }
+      catch (e) { r = { id: site.id, category: site.category, pass: false, error: String(e) }; }
+      byId.set(site.id, r);
+      console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${site.category.padEnd(8)} ${site.id.padEnd(20)} ${r.totalMs}ms ${r.error || r.loadError || ''}`);
+      // If the browser died, restart it so one crash does not fail every later site.
+      const dead = r.error && /closed|ECONNREFUSED|fetch failed|Target page/i.test(r.error);
+      if (dead || !(await d.healthy())) {
+        console.log('  browser crashed or froze, restarting');
+        r.crashed = true;
+        r.pass = false;
+        await d.stop().catch(() => {});
+        await d.start();
+      }
     }
+    await d.stop();
   }
-  await d.stop();
 
   const byCat = {};
   for (const r of results) {

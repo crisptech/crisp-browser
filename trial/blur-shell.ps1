@@ -2,10 +2,10 @@
 # watch page, where the video sits on a blurred copy of its thumbnail). Without compositing, every
 # video frame repaints the video's area, which used to blur the backdrop under it again each time.
 # A local page (served on 127.0.0.1) loops media/colors.mp4 (muted) at 640x360 over a backdrop
-# with filter: blur(15px) that is 40 px larger on each side, next to a second blurred box. Both
-# blurred elements start yellow and turn cyan after 3 s: the window is captured (PrintWindow, this
-# window only) before and after, and the yellow and cyan pixels are counted, so a blur result kept
-# too long would show. Then the CPU time of each Crisp process is measured while the video plays.
+# with filter: blur(15px) that is 40 px larger on each side, next to a second blurred box, a
+# blurred box whose child changes and one in normal flow. All blurred elements start yellow and
+# turn cyan after 3 s: the window is captured (PrintWindow, this window only) before and after, and
+# the yellow and cyan pixels are counted, so a blur result kept too long would show. Then the CPU time of each Crisp process is measured while the video plays.
 # -Exe runs another build (e.g. dist\crisp-0.9.2-win64\crisp.exe for the before numbers).
 # Throwaway profile. About 30 s.
 param([int]$Seconds = 15, [string]$Exe = '', [string]$Label = 'run')
@@ -26,17 +26,22 @@ body { margin: 0; background: white; }
 .cyan { background: rgb(0, 255, 255); }
 #backdrop { position: absolute; left: 40px; top: 40px; width: 720px; height: 440px; filter: blur(15px); }
 #side { position: absolute; left: 860px; top: 120px; width: 300px; height: 240px; filter: blur(6px); }
+#inside { position: absolute; left: 60px; top: 580px; width: 300px; height: 120px; filter: blur(4px); }
+#inside div { height: 120px; }
+#flow { margin: 580px 0 0 460px; width: 300px; height: 120px; filter: blur(4px); }
 video { position: absolute; left: 80px; top: 80px; width: 640px; height: 360px; background: black; }
 </style></head><body>
 <div id="backdrop" class="yellow"></div>
 <div id="side" class="yellow"></div>
+<div id="inside"><div id="child" class="yellow"></div></div>
+<div id="flow" class="yellow"></div>
 <video src="colors.mp4" muted loop autoplay></video>
 <script>
 const v = document.querySelector('video');
 v.addEventListener('playing', () => {
   document.title = 'yellow';
   setTimeout(() => {
-    for (const id of ['backdrop', 'side']) document.getElementById(id).className = 'cyan';
+    for (const id of ['backdrop', 'side', 'child', 'flow']) document.getElementById(id).className = 'cyan';
     requestAnimationFrame(() => setTimeout(() => document.title = 'cyan', 500));
   }, 3000);
 }, { once: true });

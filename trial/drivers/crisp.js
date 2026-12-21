@@ -16,12 +16,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 class CrispDriver {
   constructor(opts = {}) {
-    this.port = opts.port || 7112;
+    this.port = opts.port || +process.env.TRIAL_CRISP_PORT || 7112;
   }
 
   async start() {
     if (!fs.existsSync(CRISP_EXE)) throw new Error(`no ${CRISP_EXE}: build it with --features automation (see trial/drivers/crisp.js)`);
-    const profile = path.join(ROOT, 'profiles', `crisp-${Date.now()}`);
+    const profile = path.join(ROOT, 'profiles', `crisp-${Date.now()}-${this.port}`);
     fs.mkdirSync(profile, { recursive: true });
     const filterDir = path.join(REPO, 'third_party', 'filters');
     const filters = fs.existsSync(filterDir) ? fs.readdirSync(filterDir).filter(f => f.endsWith('.txt')).flatMap(f => ['--filters', path.join(filterDir, f)]) : [];

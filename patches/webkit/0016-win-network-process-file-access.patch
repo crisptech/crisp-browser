@@ -1,5 +1,5 @@
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index 3862814092..3a24ce684d 100644
+index 5991e10791..f5f22bb750 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 @@ -1541,6 +1541,26 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
@@ -44,7 +44,7 @@ index 86dfeddd55..c984b6d7b7 100644
  
      NODELETE bool isAlwaysOnLoggingAllowed() const;
 diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-index 1cfe41a2ad..d891fe1a08 100644
+index 4e97200f0b..a4665ec965 100644
 --- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 @@ -3893,6 +3893,14 @@ void NetworkProcess::allowFileAccessFromWebProcess(WebCore::ProcessIdentifier pr
@@ -63,7 +63,7 @@ index 1cfe41a2ad..d891fe1a08 100644
      completionHandler();
  }
 diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
-index e5e7fb2cc2..ebfd593818 100644
+index 1576de0564..4a3a215dcb 100644
 --- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
 @@ -452,6 +452,13 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
@@ -95,10 +95,10 @@ index e5e7fb2cc2..ebfd593818 100644
      m_redirectResponse = redirectResponse;
      if (!m_firstResponseURL.isValid())
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
-index fd9613c967..2269f107d5 100644
+index c778552329..84667fc075 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
-@@ -2377,11 +2377,47 @@ static std::optional<URL> storageClassBaseURL(const URL& url)
+@@ -2378,11 +2378,47 @@ static std::optional<URL> storageClassBaseURL(const URL& url)
      return std::nullopt;
  }
  

@@ -18,6 +18,10 @@ $bin = Join-Path $repo 'third_party\WebKit\WebKitBuild\Release\bin'
 $webkit = Join-Path $repo 'third_party\WebKit'
 $vcpkgShare = Join-Path $repo 'third_party\WebKit\WebKitBuild\Release\vcpkg_installed\x64-windows-webkit\share'
 $release = Join-Path $repo 'target\release'
+$webkitDate = ((Get-Content (Join-Path $repo 'patches\webkit\BASE') -TotalCount 1) -split ' ')[1]
+$webkitDays = [int]((Get-Date) - [datetime]$webkitDate).TotalDays
+"WebKit of $webkitDate, $webkitDays days old"
+if ($webkitDays -gt 14) { Write-Warning "WebKit is more than 14 days old, so it misses security fixes: python scripts\webkit-update.py check" }
 $version = (Select-String -Path (Join-Path $repo 'Cargo.toml') -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 $name = "crisp-$version-win64"
 $dist = Join-Path $repo 'dist'
@@ -223,7 +227,7 @@ $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 Set-Content -Encoding ascii "$zip.sha256" "$hash  $name.zip"
 
 $files = Get-ChildItem $stage -Recurse -File
-'{0}: {1} files, {2:N1} MB unpacked, {3:N1} MB zipped' -f "$name.zip", $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB), ((Get-Item $zip).Length / 1MB)
+'{0}: {1} files, {2:N1} MB unpacked, {3:N1} MB zipped' -f "$name.zip", $files.Count, (($files | Measure-Object Length -Sum).Sum / 1e6), ((Get-Item $zip).Length / 1e6)
 "SHA-256 $hash"
 "build paths rewritten: $scrubbed"
 "from Windows: $($windows -join ', ')"

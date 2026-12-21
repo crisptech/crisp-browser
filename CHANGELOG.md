@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.17.1 - 2026-12-21
+
+- Newer WebKit: the engine that shows web pages is now from 2026-12-20, 246 changes newer than the one in
+  0.17.0. At least 6 of them look like security fixes by their titles, 3 of those for memory used after
+  it was freed. The sandbox checks give the same results as before, and speed is the same (JavaScript 64 ms,
+  was 65; building a page 166 ms, was 166; averages of 3 rounds).
+- For developers: `scripts\webkit-update.py` moves Crisp to a newer WebKit step by step, with a way back,
+  and `scripts\package.ps1` warns when WebKit is over 14 days old. All 30 patches still apply; 26 did not
+  change. `trial\check-all.ps1` runs every browser check in about 4 minutes, and the site list takes 2
+  minutes with `--lanes 4` (was 12).
+- For developers: `scripts\build-webkit.ps1` now lists every broken file in one run and uses the number of
+  jobs you give it. WebKit's own script ignored both on Windows.
+
 ## 0.17.0 - 2026-12-20
 
 - Dark theme. Menu, then Theme: Match Windows (the default), Light or Dark. It covers every Crisp

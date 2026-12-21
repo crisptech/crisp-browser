@@ -1,8 +1,8 @@
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index efa6b003a5..253d54d8d3 100644
+index 225403e351..62f5e7df78 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-@@ -5300,6 +5300,13 @@ void WebPage::updateIsInWindow(bool isInitialState)
+@@ -5301,6 +5301,13 @@ void WebPage::updateIsInWindow(bool isInitialState)
          // The WebProcess does not yet know about this page; no need to tell it we're leaving the window.
          if (!isInitialState)
              WebProcess::singleton().pageWillLeaveWindow(m_identifier);

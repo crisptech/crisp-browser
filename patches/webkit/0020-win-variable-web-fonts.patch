@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/platform/graphics/FontPlatformData.h b/Source/WebCore/platform/graphics/FontPlatformData.h
-index 430f243c6a..c9ab9b465a 100644
+index 5d6021c2dd..78811651e3 100644
 --- a/Source/WebCore/platform/graphics/FontPlatformData.h
 +++ b/Source/WebCore/platform/graphics/FontPlatformData.h
 @@ -124,9 +124,10 @@ struct FontPlatformDataAttributes {
@@ -35,7 +35,7 @@ index 430f243c6a..c9ab9b465a 100644
  
      using IPCData = Variant<FontPlatformSerializedData, CustomFontCreationData>;
  #if USE(CORE_TEXT)
-@@ -467,6 +475,9 @@ private:
+@@ -469,6 +477,9 @@ private:
  #if PLATFORM(WIN)
      void platformDataInit(HFONT, float size);
  #endif
@@ -45,7 +45,7 @@ index 430f243c6a..c9ab9b465a 100644
  
  #if USE(SKIA)
      void platformDataInit();
-@@ -478,6 +489,11 @@ private:
+@@ -480,6 +491,11 @@ private:
  
  #if PLATFORM(WIN)
      RefPtr<SharedGDIObject<HFONT>> m_hfont; // FIXME: Delete this in favor of m_hbFont
@@ -331,7 +331,7 @@ index 3589f3e9cc..6da32482f2 100644
      return fontPlatformData;
  }
 diff --git a/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
-index 4571ddbc35..72d4cf9f70 100644
+index 0b6a2bd12b..8910d59119 100644
 --- a/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
 +++ b/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
 @@ -53,6 +53,18 @@ static IDWriteGdiInterop* getDWriteGdiInterop()

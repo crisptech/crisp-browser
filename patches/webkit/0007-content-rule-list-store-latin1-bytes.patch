@@ -1,5 +1,5 @@
 diff --git a/Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp b/Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp
-index 0fd4ee8c74..09ee1d0058 100644
+index 64c552a6e8..793222c146 100644
 --- a/Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp
 +++ b/Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp
 @@ -337,7 +337,7 @@ static std::expected<MappedData, std::error_code> compiledToFile(WTF::String&& j

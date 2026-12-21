@@ -115,7 +115,7 @@ index 87615e8d10..2ea780e20c 100644
      SQLiteDatabase m_database;
      HashMap<String, std::unique_ptr<SQLiteStatement>> m_statements;
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index 3a24ce684d..c997111b9e 100644
+index f5f22bb750..d564ad7872 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 @@ -107,6 +107,10 @@
@@ -197,7 +197,7 @@ index 1245abb96b..f16f06af38 100644
  
  } // namespace WebKit
 diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
-index ebfd593818..f7df8442d7 100644
+index 4a3a215dcb..51a87ed2ca 100644
 --- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
 @@ -474,6 +474,7 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
@@ -210,7 +210,7 @@ index ebfd593818..f7df8442d7 100644
      // FIXME: Restart those loads through NetworkLoadChecker::check() instead, so that their
 diff --git a/Source/WebKit/NetworkProcess/win/NetworkDataTaskLocalFile.cpp b/Source/WebKit/NetworkProcess/win/NetworkDataTaskLocalFile.cpp
 new file mode 100644
-index 0000000000..d3be82d4bb
+index 0000000000..a5d41f9b37
 --- /dev/null
 +++ b/Source/WebKit/NetworkProcess/win/NetworkDataTaskLocalFile.cpp
 @@ -0,0 +1,182 @@
@@ -255,8 +255,8 @@ index 0000000000..d3be82d4bb
 +#include <WebCore/ResourceError.h>
 +#include <WebCore/SharedBuffer.h>
 +#include <curl/curl.h>
-+#include <pal/text/TextEncoding.h>
 +#include <wtf/RunLoop.h>
++#include <wtf/URLEscapeSequences.h>
 +#include <wtf/text/MakeString.h>
 +
 +namespace WebKit {
@@ -322,7 +322,7 @@ index 0000000000..d3be82d4bb
 +{
 +    if (!m_suggestedFilename.isEmpty())
 +        return m_suggestedFilename;
-+    return PAL::decodeURLEscapeSequences(firstRequest().url().lastPathComponent());
++    return decodeURLEscapeSequences(firstRequest().url().lastPathComponent());
 +}
 +
 +void NetworkDataTaskLocalFile::didOpen(Win32Handle&& file)
@@ -491,10 +491,10 @@ index 196c1c058a..c86e4d1f81 100644
      "${WEBKIT_DIR}/UIProcess/API/C/win"
      "${WEBKIT_DIR}/UIProcess/API/cpp/win"
 diff --git a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
-index 1f301791e8..380328669c 100644
+index baf9097165..ff4bf72ed4 100644
 --- a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
 +++ b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
-@@ -490,6 +490,10 @@
+@@ -489,6 +489,10 @@
      # the page's written count against them, and never reads outside the ring (AudioOutputRing.h).
      [NeedsReview] MessageParam WebProcessProxy.CreateAudioOutput ring
  
@@ -774,7 +774,7 @@ index ef9ed772a5..cccb00facb 100644
      }
      DWORD attributeCount = isSandboxed ? 3 : 2;
 diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
-index 5ab984ffe1..fb3ca5b2b9 100644
+index 70bc079e3e..8eb807e63a 100644
 --- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
 +++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
 @@ -2290,6 +2290,34 @@ void NetworkProcessProxy::addAllowedFilePaths(WebProcessProxy& webProcessProxy,
@@ -842,7 +842,7 @@ index 316b636418..61ac3bb3b7 100644
  
      DeleteWebsiteDataInWebProcessesForOrigin(OptionSet<WebKit::WebsiteDataType> websiteDataTypes, struct WebCore::ClientOrigin origin, PAL::SessionID sessionID, WebKit::WebPageProxyIdentifier webPageProxyID) -> ()
 diff --git a/Source/WebKit/UIProcess/WebProcessProxy.cpp b/Source/WebKit/UIProcess/WebProcessProxy.cpp
-index 322bc63e07..70e3ddb39a 100644
+index 587ee12207..e29fdb7c39 100644
 --- a/Source/WebKit/UIProcess/WebProcessProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebProcessProxy.cpp
 @@ -135,6 +135,10 @@

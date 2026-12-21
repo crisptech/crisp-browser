@@ -4,11 +4,15 @@
 # If one of its windows does show up on the visible desktop, the whole run is ended.
 # Ending this script ends everything it started.
 #   powershell -File trial\quiet.ps1 -Script trial\tabs-shell.ps1 [-Arguments '-Name x'] [-Cpu 15]
+# -Cpus 4-11 keeps everything on those logical processors. Without it Windows puts hidden work on the slow
+# efficiency cores of a hybrid processor, which made a WebKit build three times slower.
 # The clipboard is shared between desktops: do not run clipboard-shell.ps1 while the PC is in use.
-param([Parameter(Mandatory)][string]$Script, [string]$Arguments = '', [int]$Cpu = 15, [int]$TimeoutSeconds = 1800)
+param([Parameter(Mandatory)][string]$Script, [string]$Arguments = '', [int]$Cpu = 15, [int]$TimeoutSeconds = 1800, [string]$Cpus = '')
 
 $ErrorActionPreference = 'Stop'
 $Script = (Resolve-Path $Script).Path
+[uint64]$mask = 0
+if ($Cpus) { $a, $b = [int[]]($Cpus -split '-'); if ($null -eq $b) { $b = $a }; foreach ($i in $a..$b) { $mask = $mask -bor ([uint64]1 -shl $i) } }
 
 Add-Type @'
 using System; using System.Collections.Generic; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text;
@@ -83,7 +87,7 @@ public static class Quiet {
     }
   }
 
-  public static string Run(string command, string outFile, int cpu, int timeoutSeconds) {
+  public static string Run(string command, string outFile, int cpu, int timeoutSeconds, ulong cpus) {
     string name = "CrispTest-" + System.Diagnostics.Process.GetCurrentProcess().Id;
     IntPtr desktop = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
     Check(desktop != IntPtr.Zero, "CreateDesktop");
@@ -98,6 +102,7 @@ public static class Quiet {
 
       job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); Check(job != IntPtr.Zero, "CreateJobObject");
       var limits = new LIMITS(); limits.flags = 0x2000 | 0x20; limits.priority = 0x4000;  // end with this script, below normal
+      if (cpus != 0) { limits.flags |= 0x10; limits.affinity = (UIntPtr)cpus; }
       Check(SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits)), "job limits");
       var rate = new RATE(); rate.flags = 1 | 4; rate.rate = (uint)cpu * 100;
       Check(SetInformationJobObject(job, 15, ref rate, Marshal.SizeOf(rate)), "CPU limit");
@@ -140,7 +145,7 @@ public static class Quiet {
 
 $outFile = [IO.Path]::GetTempFileName()
 try {
-  $summary = [Quiet]::Run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Script`" $Arguments", $outFile, $Cpu, $TimeoutSeconds)
+  $summary = [Quiet]::Run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Script`" $Arguments", $outFile, $Cpu, $TimeoutSeconds, $mask)
   Get-Content $outFile
   $summary
 } finally { Remove-Item $outFile -Force -ErrorAction SilentlyContinue }

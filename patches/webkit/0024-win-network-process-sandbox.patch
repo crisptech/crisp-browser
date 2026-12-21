@@ -82,7 +82,7 @@ index 620638ca58..92f8b45192 100644
      if (auto* path = std::get_if<String>(&sslHandle.getCACertInfo()))
          setCACertPath(makeUTF8CString(*path));
 diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-index d891fe1a08..cb5d272d7e 100644
+index a4665ec965..1a532be84b 100644
 --- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 @@ -155,6 +155,10 @@
@@ -332,10 +332,10 @@ index 31517a4725..54c3d12a61 100644
  
  } // namespace WebKit
 diff --git a/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in b/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in
-index 1f07fe42c5..17194788e1 100644
+index e3105acee7..cbac57520d 100644
 --- a/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in
 +++ b/Source/WebKit/Shared/NetworkProcessConnectionParameters.serialization.in
-@@ -35,6 +35,9 @@ struct WebKit::NetworkProcessConnectionParameters {
+@@ -37,6 +37,9 @@ struct WebKit::NetworkProcessConnectionParameters {
  #if PLATFORM(COCOA)
      std::optional<WebKit::CoreIPCAuditToken> webProcessAuditToken;
  #endif
@@ -428,7 +428,7 @@ index 2a7cecc801..495776b1b0 100644
          IPC::Connection::Identifier identifier { serverIdentifier };
          identifier.trustedPeer = trustedPeer;
 diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
-index fc192fcc76..5ab984ffe1 100644
+index 320ee202c3..70bc079e3e 100644
 --- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
 +++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
 @@ -395,7 +395,15 @@ void NetworkProcessProxy::getNetworkProcessConnection(WebProcessProxy& webProces

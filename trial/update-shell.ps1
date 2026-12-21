@@ -34,7 +34,7 @@ $newExe = Join-Path $repo 'target\update-test\release\crisp.exe'
 $env:CRISP_VERSION_OVERRIDE = '99.0.0'
 # cargo reports progress on stderr, which PowerShell 5.1 turns into errors under 'Stop'.
 $ErrorActionPreference = 'Continue'
-cargo build --release -j 4 -p crisp-shell --target-dir (Join-Path $repo 'target\update-test') 2>&1 | Out-Null
+cargo build --manifest-path (Join-Path $repo 'Cargo.toml') --release -j 4 -p crisp-shell --target-dir (Join-Path $repo 'target\update-test') 2>&1 | Out-Null
 $built = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 Remove-Item Env:\CRISP_VERSION_OVERRIDE

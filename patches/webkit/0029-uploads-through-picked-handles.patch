@@ -58,7 +58,7 @@ index 9375876de8..eab7f2addd 100644
      platform/win/SystemInfo.h
      platform/win/WCDataObject.h
 diff --git a/Source/WebCore/fileapi/File.cpp b/Source/WebCore/fileapi/File.cpp
-index d273a21926..e23027236d 100644
+index d2cbec3ecb..837512c408 100644
 --- a/Source/WebCore/fileapi/File.cpp
 +++ b/Source/WebCore/fileapi/File.cpp
 @@ -40,6 +40,10 @@
@@ -228,7 +228,7 @@ index 7cdcf53965..f94f7712e9 100644
          return;
  
 diff --git a/Source/WebCore/platform/network/BlobRegistryImpl.cpp b/Source/WebCore/platform/network/BlobRegistryImpl.cpp
-index e624dc748f..fa4473c14c 100644
+index 5397c316a3..f63b54dfb9 100644
 --- a/Source/WebCore/platform/network/BlobRegistryImpl.cpp
 +++ b/Source/WebCore/platform/network/BlobRegistryImpl.cpp
 @@ -54,6 +54,10 @@
@@ -278,7 +278,7 @@ index e624dc748f..fa4473c14c 100644
                      LOG_ERROR("Failed copying File contents to a Blob temporary file (%s to %s)", filePath, path);
                      return false;
 diff --git a/Source/WebCore/platform/network/FormData.cpp b/Source/WebCore/platform/network/FormData.cpp
-index 4513f9b2e0..8310c37f77 100644
+index 0a18cf0b9e..9a0bb74ff5 100644
 --- a/Source/WebCore/platform/network/FormData.cpp
 +++ b/Source/WebCore/platform/network/FormData.cpp
 @@ -38,6 +38,10 @@
@@ -304,7 +304,7 @@ index 4513f9b2e0..8310c37f77 100644
          }, [&blobSize] (const FormDataElement::EncodedBlobData& blobData) {
              return blobSize(blobData.url);
          }, [] (const FormDataElement::PendingStreamData&) -> uint64_t {
-@@ -463,7 +471,11 @@ bool FormDataElement::EncodedFileData::fileModificationTimeMatchesExpectation()
+@@ -448,7 +456,11 @@ bool FormDataElement::EncodedFileData::fileModificationTimeMatchesExpectation()
      if (!expectedFileModificationTime)
          return true;
  
@@ -460,7 +460,7 @@ index 2290fd7b85..23089017fd 100644
  
 diff --git a/Source/WebCore/platform/win/PickedFiles.cpp b/Source/WebCore/platform/win/PickedFiles.cpp
 new file mode 100644
-index 0000000000..094f1ef7f1
+index 0000000000..f5956b68fc
 --- /dev/null
 +++ b/Source/WebCore/platform/win/PickedFiles.cpp
 @@ -0,0 +1,143 @@
@@ -564,7 +564,7 @@ index 0000000000..094f1ef7f1
 +    if (path.isEmpty())
 +        return;
 +    Locker locker { entriesLock };
-+    entries().set(path.isolatedCopy(), Entry { WTF::move(file), std::nullopt });
++    entries().set(path, Entry { WTF::move(file), std::nullopt });
 +}
 +
 +void remove(const String& path)
@@ -586,7 +586,7 @@ index 0000000000..094f1ef7f1
 +    if (path.isEmpty())
 +        return;
 +    Locker locker { entriesLock };
-+    entries().set(path.isolatedCopy(), Entry { nullptr, time });
++    entries().set(path, Entry { nullptr, time });
 +}
 +
 +std::optional<WallTime> fileModificationTime(const String& path)
@@ -688,7 +688,7 @@ index 0000000000..c8da42a613
 +
 +} // namespace WebCore
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index c997111b9e..d9547eeb63 100644
+index d564ad7872..8a6c874f0e 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 @@ -89,6 +89,7 @@
@@ -821,7 +821,7 @@ index c984b6d7b7..b2ae8e24b8 100644
      void registerBlobURLHandle(const URL&, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& topOrigin);
      void unregisterBlobURLHandle(const URL&, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& topOrigin);
 diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-index 7cff9a6f90..5206700bee 100644
+index 9ef8041252..16449eb30f 100644
 --- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 @@ -157,6 +157,7 @@
@@ -914,10 +914,10 @@ index 3e127ceccb..37f62c9dee 100644
      TerminateRemoteWorkerContextConnectionWhenPossible(enum:uint8_t WebKit::RemoteWorkerType workerType, PAL::SessionID sessionID,  WebCore::RegistrableDomain registrableDomain, WebCore::ProcessIdentifier processIdentifier);
      RunningOrTerminatingServiceWorkerCountForTesting(PAL::SessionID sessionID) -> (unsigned count)
 diff --git a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
-index d314d05a66..14efb688b3 100644
+index dea5ad594a..473a522f56 100644
 --- a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
 +++ b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
-@@ -498,6 +498,10 @@
+@@ -497,6 +497,10 @@
      # network process. The handle can only write.
      [NotSentFromWebContent] MessageParamReply DownloadProxy.OpenDestinationFile file
  
@@ -929,9 +929,18 @@ index d314d05a66..14efb688b3 100644
      [NotSentFromWebContent] MessageParam WebSWClientConnection.SetSWOriginTableSharedMemory handle
      [NotSentFromWebContent] MessageParam RemoteVideoFrameObjectHeapProxyProcessor.SetSharedVideoFrameMemory storageHandle
 diff --git a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
-index fb3ca5b2b9..848e36d9d0 100644
+index 8eb807e63a..b1c882b5c8 100644
 --- a/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
 +++ b/Source/WebKit/UIProcess/Network/NetworkProcessProxy.cpp
+@@ -2303,7 +2303,7 @@ void NetworkProcessProxy::openLocalFile(WebCore::ProcessIdentifier webProcessIde
+     // Not on the main thread: a network share can take long to answer.
+     static NeverDestroyed<Ref<ConcurrentWorkQueue>> queue = ConcurrentWorkQueue::create("Local file opener"_s);
+     String normalPath = FileSystem::lexicallyNormal(path.impl());
+-    queue.get()->dispatch([path = WTF::move(normalPath).isolatedCopy(), completionHandler = WTF::move(completionHandler)]() mutable {
++    queue.get()->dispatch([path = WTF::move(normalPath), completionHandler = WTF::move(completionHandler)]() mutable {
+         std::optional<Win32Handle> file;
+         HANDLE handle = ::CreateFileW(path.wideCharacters().span().data(), FILE_GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+         if (handle != INVALID_HANDLE_VALUE) {
 @@ -2316,6 +2316,38 @@ void NetworkProcessProxy::openLocalFile(WebCore::ProcessIdentifier webProcessIde
          });
      });
@@ -984,10 +993,10 @@ index 6bf19e480b..3327a56395 100644
  
      void fetchWebsiteData(PAL::SessionID, OptionSet<WebsiteDataType>, OptionSet<WebsiteDataFetchOption>, CompletionHandler<void(WebsiteData)>&&);
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
-index 2269f107d5..cfdb9e6e18 100644
+index 84667fc075..140c14bc5e 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
-@@ -17118,6 +17118,30 @@ void WebPageProxy::didChooseFilesForOpenPanel(const Vector<String>& fileURLs, co
+@@ -17142,6 +17142,30 @@ void WebPageProxy::didChooseFilesForOpenPanel(const Vector<String>& fileURLs, co
      if (!process)
          return;
  
@@ -1018,7 +1027,7 @@ index 2269f107d5..cfdb9e6e18 100644
      auto completionHandler = [weakThis = WeakPtr { *this }, openPanelResultListener = WTF::move(openPanelResultListener), fileURLs, allowedMIMETypes] () mutable {
          RefPtr protectedThis = weakThis.get();
          if (!protectedThis)
-@@ -17137,6 +17161,7 @@ void WebPageProxy::didChooseFilesForOpenPanel(const Vector<String>& fileURLs, co
+@@ -17161,6 +17185,7 @@ void WebPageProxy::didChooseFilesForOpenPanel(const Vector<String>& fileURLs, co
          openPanelResultListener->invalidate();
      };
      protect(protect(websiteDataStore())->networkProcess())->sendWithAsyncReply(Messages::NetworkProcess::AllowFilesAccessFromWebProcess(process->coreProcessIdentifier(), fileURLs), WTF::move(completionHandler));
@@ -1027,10 +1036,10 @@ index 2269f107d5..cfdb9e6e18 100644
  
  void WebPageProxy::didCancelForOpenPanel()
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index 253d54d8d3..20809b634e 100644
+index 62f5e7df78..0f26a67ea5 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-@@ -302,6 +302,9 @@
+@@ -303,6 +303,9 @@
  #include <WebCore/PageConfiguration.h>
  #include <WebCore/PageGroup.h>
  #include <WebCore/PageInspectorController.h>
@@ -1040,7 +1049,7 @@ index 253d54d8d3..20809b634e 100644
  #include <WebCore/PingLoader.h>
  #include <WebCore/PlatformKeyboardEvent.h>
  #include <WebCore/PlatformMediaSessionManager.h>
-@@ -7096,6 +7099,15 @@ void WebPage::didChooseFilesForOpenPanel(const Vector<String>& files, const Vect
+@@ -7097,6 +7100,15 @@ void WebPage::didChooseFilesForOpenPanel(const Vector<String>& files, const Vect
          activeOpenPanelResultListener->didChooseFiles(files, replacementFiles);
  }
  
@@ -1057,10 +1066,10 @@ index 253d54d8d3..20809b634e 100644
  {
      if (RefPtr activeOpenPanelResultListener = std::exchange(m_activeOpenPanelResultListener, nullptr))
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.h b/Source/WebKit/WebProcess/WebPage/WebPage.h
-index 0cdcd50b61..b7e93f13ed 100644
+index d303785b6c..d87180098e 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.h
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.h
-@@ -2792,6 +2792,9 @@ private:
+@@ -2793,6 +2793,9 @@ private:
  #endif
  
      void didChooseFilesForOpenPanel(const Vector<String>& files, const Vector<String>& replacementFiles);
@@ -1071,7 +1080,7 @@ index 0cdcd50b61..b7e93f13ed 100644
  
  #if PLATFORM(IOS_FAMILY)
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.messages.in b/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
-index 98b87e4f98..8d3732612b 100644
+index 519835784c..ccb1c35923 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
 @@ -502,6 +502,9 @@ messages -> WebPage WantsAsyncDispatchMessage {

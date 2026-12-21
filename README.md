@@ -14,7 +14,8 @@ details, or anything you would not want another program on your PC to read. Use 
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
-revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030):
+revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
+All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.17.1):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -37,8 +38,8 @@ revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (p
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
 What would change this verdict: above all security updates actually shipping through the new
-update path (the signing key and the first release exist since 0.9.0; WebKit is not yet kept
-current).
+update path (the signing key and the first release exist since 0.9.0; the first WebKit update made with
+the routine under "Keeping WebKit up to date" is in 0.17.1, and it has to go on like that).
 Crisp's 96 beats Brave's 66 on idle traffic (0 servers against 10) and on the sandbox (30 of 30
 against 20). The sandbox points count sandboxed processes, not what they can still do: Crisp's
 page and GPU processes pass all 7 probe checks and its network process 6.
@@ -58,7 +59,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.17.0: 116 files, 89.8 MB zipped, 201.5 MB unpacked): `crisp.exe`,
+- Contents (0.17.1: 116 files, 94.1 MB zipped, 211.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the list of revoked
@@ -66,7 +67,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,619 places in 0.17.0), so the zip does not carry the builder's
+  path of the same length (3,637 places in 0.17.1), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (8 of 8): the zip unpacks to a temporary folder outside
@@ -546,7 +547,9 @@ Security checks (the results feed the "Security status" table above):
 
 - Run any of the shell tests with `powershell -File trial\quiet.ps1 -Script trial\<name>.ps1` to keep them
   off your screen: they run on a separate desktop that is never shown, at low priority, with a
-  CPU limit (15% unless you pass `-Cpu`). `clipboard-shell.ps1` still uses your clipboard.
+  CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors). `clipboard-shell.ps1` still uses your clipboard.
+- `trial\check-all.ps1` runs all of these that way (25 runs in four lanes side by side, about 4
+  minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
   page from a web server that tries to load a local file.
@@ -609,11 +612,11 @@ Security checks (the results feed the "Security status" table above):
   stale pieces behind (about 1 minute; a 1 px self-check must be seen). Writes
   `trial\results\repaint-shell.json`.
 - `trial\blur-shell.ps1`: a video loops over a blurred backdrop (as on YouTube's watch page)
-  next to a second blurred box; both turn from yellow to cyan after 3 seconds and the window is
+  next to three other blurred boxes (one whose child changes, one in normal page flow); all turn from yellow to cyan after 3 seconds and the window is
   captured before and after, so a blurred result kept too long shows up as yellow pixels. Then
   it measures CPU per process while the video plays (about 30 seconds; `-Exe` runs another
   build, such as the 0.9.2 zip, for a before number). Screenshot in `trial\results\blur-shell.png`.
-- `node run-compat.js crisp` (in `trial`, about 5 minutes): the trial's 30 sites in Crisp, with a
+- `node run-compat.js crisp` (in `trial`, about 12 minutes, or 2 with `--lanes 4`): the trial's 30 sites in Crisp, with a
   throwaway profile and the filter lists the zip ships. It drives a test build with a control
   port: `cargo build --release -p crisp-shell --features automation --target-dir target\automation`.
   The port listens on 127.0.0.1 only when `CRISP_AUTOMATION_PORT` is set, and loads pages and
@@ -721,7 +724,10 @@ GPU compositing, anything that repaints over a blurred element made WebKit paint
 element again, even when nothing in it had changed: YouTube's player sits on a blurred copy of
 the thumbnail, which was blurred 30 times a second while a video played (216.4 s of CPU per
 minute, now 20.8 s). The saved result is used only when no repaint reached the blurred element
-and its size, position and filter are the same; anything else paints and blurs it again.
+and its size, position and filter are the same; anything else paints and blurs it again. Since the
+WebKit of 2026-12-20 a filtered element reports its own repaints to its parent only, so every repaint
+now marks the filtered layers it passes on the way up (without this, a positioned blurred box kept its
+old colour).
 
 0024 sandboxes WebKit's network process: it starts at Low integrity in a job that allows no
 further processes, so it cannot write your files or registry, open the browser process or
@@ -784,16 +790,42 @@ Developer Mode. About 20 GB of disk.
 
 ```powershell
 git init third_party/WebKit
-git -C third_party/WebKit fetch --depth 1 https://github.com/WebKit/WebKit.git 3d47c8ac574a23aaa7649aef2a53993ddea1d5d7
+git -C third_party/WebKit fetch --depth 1 https://github.com/WebKit/WebKit.git 47ee477c059d5c1422ca9ee3dd9addc10db3029b
 git -C third_party/WebKit checkout FETCH_HEAD
 powershell -File scripts\build-webkit.ps1        # uses 12 threads at below-normal priority
 powershell -File trial\smoke-minibrowser.ps1 -NoCompositing   # opens a page, screenshots it
 ```
 
 The build script turns vcpkg's usage reporting off and keeps every download and cache inside
-`third_party/`. The patches fit WebKit commit 3d47c8ac5 (2026-12-18) only, so fetch that commit
+`third_party/`. The patches fit WebKit commit 47ee477c0 (2026-12-20) only, so fetch that commit
 rather than the newest one. About 45 minutes of build time on a 16-thread machine, 13 GB build
 folder, 3.1 GB library cache.
+
+### Keeping WebKit up to date
+
+WebKit fixes security bugs every day, so an old copy is a risk. `patches\webkit\BASE` names the WebKit
+commit in use, and `scripts\package.ps1` prints its age and warns when it is over 14 days old.
+`scripts\webkit-update.py` (Python 3, git 2.40 or newer) moves Crisp to a newer one in steps:
+
+```powershell
+python scripts\webkit-update.py check     # how far behind, and titles that look like security fixes
+python scripts\webkit-update.py fetch     # downloads the newest commit
+python scripts\webkit-update.py fit       # merges the patches inside git's database; nothing on disk changes
+python scripts\webkit-update.py switch    # moves the source, keeps a copy of the built programs
+powershell -File scripts\build-webkit.ps1 -AsIs
+powershell -File trial\check-all.ps1      # every browser check, off the screen, about 4 minutes
+python scripts\webkit-update.py finish    # writes the patches for the new commit and proves them
+```
+
+`back` returns to the old source and programs at any point before `finish`, and keeps unfinished fixes as
+a patch. `fit` writes files it cannot merge to `third_party\webkit-update\` with both versions marked, and
+uses the solved file when it runs again. `finish` puts fixes made while building into the patch that
+touches the file (`-into 0023` or `-new name` for a file no patch touches yet), and only replaces the patches when the new ones give exactly the source that was built.
+The security titles are a guess by keywords, because WebKit does not label them.
+
+`python scripts\webkit-update-test.py` (16 checks, about 75 seconds) replays the update made for 0.13.0: of
+its 25 patches 19 fit as they were, 2 were merged and 4 needed a hand, and the result equals the source
+0.13.0 shipped with. It also runs every step on a small made-up repository.
 
 Known issues in the Cairo build: GPU compositing shows a black page, so run with it off
 (`-NoCompositing`). Text, fonts, SVG, CSS and PNG, JPEG and WebP images all draw.

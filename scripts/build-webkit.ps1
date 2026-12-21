@@ -1,9 +1,11 @@
 # Builds the WebKit Windows port from third_party\WebKit with Cairo instead of Skia.
 # Caches and downloads stay inside third_party\, vcpkg telemetry is off, and the build
 # uses at most 12 of 16 CPU threads at below-normal priority.
-# Tested with WebKit commit 3d47c8ac5 (2026-12-18); the patches in patches\webkit fit that commit.
-# Usage: powershell -File scripts\build-webkit.ps1 [-Jobs 12] [-Clean]
-param([int]$Jobs = 12, [switch]$Clean)
+# The patches in patches\webkit fit the WebKit commit named in patches\webkit\BASE.
+# Usage: powershell -File scripts\build-webkit.ps1 [-Jobs 12] [-Clean] [-AsIs]
+# -AsIs builds the source as it is on disk, without applying or checking the patches (while moving to a
+# newer WebKit with scripts\webkit-update.py, or while writing a patch).
+param([int]$Jobs = 12, [switch]$Clean, [switch]$AsIs)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -16,6 +18,10 @@ if (-not (Test-Path "$src\Tools\Scripts\build-webkit")) { throw "WebKit source n
 # change lines of earlier ones, so the whole series is checked at once: git's index is loaded with
 # all of them and compared with the checkout (then reset; files on disk are not touched).
 $patches = @(Get-ChildItem (Join-Path $repo 'patches\webkit\*.patch') | Sort-Object Name)
+if (-not $AsIs) {
+$head = git -C $src rev-parse HEAD
+$base = ((Get-Content (Join-Path $repo 'patches\webkit\BASE') -TotalCount 1) -split ' ')[0]
+if ($head -ne $base) { throw "the source is WebKit $head, the patches are for $base" }
 $patched = @($patches | ForEach-Object { Select-String -Path $_.FullName -Pattern '^\+\+\+ b/(.+)$' | ForEach-Object { $_.Matches[0].Groups[1].Value } } | Sort-Object -Unique)
 git -C $src reset -q
 foreach ($patch in $patches) {
@@ -35,6 +41,7 @@ if ($allApplied) {
         if ($LASTEXITCODE -ne 0) { throw "patch failed: $($patch.Name)" }
         "patch applied: $($patch.Name)"
     }
+}
 }
 
 function Find-First([string[]]$paths) { foreach ($p in $paths) { if (Test-Path $p) { return $p } }; throw "not found: $($paths -join ', ')" }
@@ -62,13 +69,15 @@ $env:NUMBER_OF_PROCESSORS = "$Jobs"
 $env:CC = 'clang-cl'
 $env:CXX = 'clang-cl'
 
-# -k 0 keeps compiling past failures so one run reports every broken file.
+# WebKit's script prepares the project; ninja is started here, because that script runs it without any
+# options on Windows. -k 0 keeps compiling past failures, so one run reports every broken file.
 # Content extensions (WebKit's content rule lists, used by crisp-block) and Media Source
 # Extensions (YouTube) are set explicitly because an older build cache may still hold OFF;
 # patches 0006 and 0022 make ON the Windows default.
-$buildArgs = "--release --no-skia --skip-library-update --makeargs=`"-k 0`" --cmakeargs=`"-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON -DENABLE_CONTENT_EXTENSIONS=ON -DENABLE_MEDIA_SOURCE=ON -DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$cache\buildtrees`""
-if ($Clean) { $buildArgs = "--clean $buildArgs" }
+$buildArgs = "--release --no-skia --skip-library-update --generate-project-only --cmakeargs=`"-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON -DENABLE_CONTENT_EXTENSIONS=ON -DENABLE_MEDIA_SOURCE=ON -DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$cache\buildtrees`""
 $cmd = "call `"$vcvars`" >nul && cd /d `"$src`" && perl Tools\Scripts\build-webkit $buildArgs > `"$log`" 2>&1"
+if ($Clean) { $cmd += " && ninja -C `"$src\WebKitBuild\Release`" -t clean >> `"$log`" 2>&1" }
+$cmd += " && ninja -C `"$src\WebKitBuild\Release`" -k 0 -j $Jobs >> `"$log`" 2>&1"
 
 "Building WebKit (Cairo, $Jobs jobs). Log: $log"
 $t0 = Get-Date

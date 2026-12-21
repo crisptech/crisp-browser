@@ -85,7 +85,7 @@ index 379dc0be48..c61c8fbed2 100644
          didFailDownload(cancelledError(m_firstRequest));
          return;
 diff --git a/Source/WebKit/NetworkProcess/NetworkDataTaskDataURL.cpp b/Source/WebKit/NetworkProcess/NetworkDataTaskDataURL.cpp
-index 343f6ea9f9..808cda9ce1 100644
+index 247e47f270..e00828621d 100644
 --- a/Source/WebKit/NetworkProcess/NetworkDataTaskDataURL.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkDataTaskDataURL.cpp
 @@ -159,7 +159,7 @@ void NetworkDataTaskDataURL::didDecodeDataURL(std::optional<WebCore::DataURLDeco
@@ -98,7 +98,7 @@ index 343f6ea9f9..808cda9ce1 100644
  #if USE(CURL)
          ResourceError error(CURLE_WRITE_ERROR, m_response.url());
 diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-index cb5d272d7e..7cff9a6f90 100644
+index 1a532be84b..9ef8041252 100644
 --- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 @@ -2863,18 +2863,33 @@ void NetworkProcess::findPendingDownloadLocation(NetworkDataTask& networkDataTas
@@ -144,7 +144,7 @@ index cb5d272d7e..7cff9a6f90 100644
  }
  
 diff --git a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp
-index 9198600b23..17e6168da0 100644
+index 0d06bff7d9..f63245b914 100644
 --- a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp
 +++ b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp
 @@ -206,7 +206,10 @@ void NetworkDataTaskCurl::curlDidReceiveData(CurlRequest&, Ref<SharedBuffer>&& b
@@ -181,10 +181,10 @@ index 34a4d1cd69..455a54ca62 100644
  
      bool m_blockingCookies { false };
 diff --git a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
-index 380328669c..d314d05a66 100644
+index ff4bf72ed4..dea5ad594a 100644
 --- a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
 +++ b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
-@@ -494,6 +494,10 @@
+@@ -493,6 +493,10 @@
      # the web process the load is for may read it. The handle can only read.
      [NotSentFromWebContent] MessageParamReply NetworkProcessProxy.OpenLocalFile file
  

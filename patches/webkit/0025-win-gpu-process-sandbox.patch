@@ -1,8 +1,8 @@
 diff --git a/Source/WebKit/GPUProcess/GPUProcess.cpp b/Source/WebKit/GPUProcess/GPUProcess.cpp
-index 5b6be716de..1a39fd6d7f 100644
+index 13a642733b..f8b303ff3c 100644
 --- a/Source/WebKit/GPUProcess/GPUProcess.cpp
 +++ b/Source/WebKit/GPUProcess/GPUProcess.cpp
-@@ -95,6 +95,10 @@
+@@ -98,6 +98,10 @@
  #include <WebCore/ScreenCaptureKitCaptureSource.h>
  #endif
  
@@ -13,7 +13,7 @@ index 5b6be716de..1a39fd6d7f 100644
  namespace WebKit {
  
  using namespace WebCore;
-@@ -136,6 +140,10 @@ void GPUProcess::createGPUConnectionToWebProcess(WebCore::ProcessIdentifier iden
+@@ -139,6 +143,10 @@ void GPUProcess::createGPUConnectionToWebProcess(WebCore::ProcessIdentifier iden
      if (!connectionHandle)
          return;
  
@@ -147,10 +147,10 @@ index df5af7540c..c357ab6671 100644
  
  #endif
 diff --git a/Source/WebKit/UIProcess/GPU/GPUProcessProxy.cpp b/Source/WebKit/UIProcess/GPU/GPUProcessProxy.cpp
-index 4333234483..4ced7e967e 100644
+index e6f5068be5..6c9796e540 100644
 --- a/Source/WebKit/UIProcess/GPU/GPUProcessProxy.cpp
 +++ b/Source/WebKit/UIProcess/GPU/GPUProcessProxy.cpp
-@@ -589,6 +589,15 @@ std::optional<GPUProcessMediaCodecCapabilities> GPUProcessProxy::s_gpuProcessMed
+@@ -593,6 +593,15 @@ std::optional<GPUProcessMediaCodecCapabilities> GPUProcessProxy::s_gpuProcessMed
  void GPUProcessProxy::createGPUProcessConnection(WebProcessProxy& webProcessProxy, IPC::Connection::Handle&& connectionIdentifier, GPUProcessConnectionParameters&& parameters)
  {
      parameters.mediaCodecCapabilities = s_gpuProcessMediaCodecCapabilities;

@@ -2222,10 +2222,10 @@ index 10b227a4a0..196c1c058a 100644
      WebProcess/win/WebProcessWin.cpp
  
 diff --git a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
-index 467d945fb5..1f301791e8 100644
+index a067aa2ac3..baf9097165 100644
 --- a/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
 +++ b/Source/WebKit/Scripts/webkit/opaque_ipc_types.tracking.in
-@@ -484,6 +484,12 @@
+@@ -483,6 +483,12 @@
      # frames copyExternalImageToTexture copies from a video element or a WebCodecs frame.
      [Legacy] MessageParam RemoteQueue.SetSharedVideoFrameMemory storageHandle
  
@@ -2313,7 +2313,7 @@ index 0000000000..cb05224526
 +
 +} // namespace WebKit
 diff --git a/Source/WebKit/UIProcess/WebProcessProxy.cpp b/Source/WebKit/UIProcess/WebProcessProxy.cpp
-index bb69a050b3..322bc63e07 100644
+index 6b6d13e7c2..587ee12207 100644
 --- a/Source/WebKit/UIProcess/WebProcessProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebProcessProxy.cpp
 @@ -170,6 +170,10 @@

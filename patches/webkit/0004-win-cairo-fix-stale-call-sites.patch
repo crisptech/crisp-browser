@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/page/win/DragControllerWin.cpp b/Source/WebCore/page/win/DragControllerWin.cpp
-index 612b3a4ea4..c996ccd4c7 100644
+index 9090d023d9..36498d581b 100644
 --- a/Source/WebCore/page/win/DragControllerWin.cpp
 +++ b/Source/WebCore/page/win/DragControllerWin.cpp
 @@ -37,6 +37,8 @@
@@ -8,9 +8,9 @@ index 612b3a4ea4..c996ccd4c7 100644
  #include "FontCascade.h"
 +#include "FontCascadeInlines.h"
 +#include "FontSelector.h"
+ #include "GlyphPainter.h"
  #include "GraphicsContextCairo.h"
  #include "HWndDC.h"
- #include "StringTruncator.h"
 diff --git a/Source/WebCore/platform/graphics/win/FontCacheWin.cpp b/Source/WebCore/platform/graphics/win/FontCacheWin.cpp
 index 31a4b824ee..37dda6727c 100644
 --- a/Source/WebCore/platform/graphics/win/FontCacheWin.cpp

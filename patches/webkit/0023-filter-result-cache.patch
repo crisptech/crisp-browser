@@ -79,10 +79,25 @@ index ced48711a3..eb30733d4b 100644
  
  } // namespace WebCore
 diff --git a/Source/WebCore/rendering/RenderLayerFilters.cpp b/Source/WebCore/rendering/RenderLayerFilters.cpp
-index 76a92dc754..38d2842ff3 100644
+index 76a92dc754..affa9a1cb3 100644
 --- a/Source/WebCore/rendering/RenderLayerFilters.cpp
 +++ b/Source/WebCore/rendering/RenderLayerFilters.cpp
-@@ -223,8 +223,17 @@ GraphicsContext* RenderLayerFilters::beginFilterEffect(RenderElement& renderer,
+@@ -125,6 +125,14 @@ IntOutsets RenderLayerFilters::calculateOutsets(RenderElement& renderer, const F
+     return CSSFilterRenderer::calculateOutsets(renderer, filter, targetBoundingBox);
+ }
+ 
++void RenderLayerFilters::setSourceChangedUpToContainer(RenderLayer* from, const RenderLayer* container)
++{
++    for (CheckedPtr layer = from; layer && layer != container; layer = layer->parent()) {
++        if (RefPtr filters = layer->m_filters)
++            filters->m_sourceChanged = true;
++    }
++}
++
+ GraphicsContext* RenderLayerFilters::beginFilterEffect(RenderElement& renderer, GraphicsContext& context, OptionSet<PaintBehavior> paintBehavior, const LayoutRect& filterBoxRect, const LayoutRect& layerBounds, const LayoutRect& dirtyRect, const LayoutRect& layerRepaintRect, const LayoutRect& clipRect, NOESCAPE const Function<void(GraphicsContext&)>& applyAdditionalDestinationClip)
+ {
+     auto preferredFilterRenderingModes = protect(renderer.page())->preferredFilterRenderingModes(context, renderer.style().filter().hasReferenceFilter() ? IsRenderingSVGFilter::Yes : IsRenderingSVGFilter::No);
+@@ -223,12 +231,21 @@ GraphicsContext* RenderLayerFilters::beginFilterEffect(RenderElement& renderer,
          return nullptr;
  
      Ref filter = *m_filter;
@@ -91,7 +106,7 @@ index 76a92dc754..38d2842ff3 100644
 +    // are still right: draw that output again instead of repainting the source and filtering it.
 +    // Without compositing this is what keeps a blurred backdrop under a playing video from being
 +    // blurred again for every frame.
-+    bool reuseResult = !usesSVGUserSpace && !hasUpdatedBackingStore && layerRepaintRect.isEmpty() && filter->hasFilterThatMovesPixels()
++    bool reuseResult = !usesSVGUserSpace && !hasUpdatedBackingStore && !m_sourceChanged && layerRepaintRect.isEmpty() && filter->hasFilterThatMovesPixels()
 +        && m_targetSwitcher && m_targetSwitcher->hasSourceImage() && m_targetSwitcher->hasCachedResult();
 +    if (reuseResult)
 +        m_repaintRect = { };
@@ -101,7 +116,20 @@ index 76a92dc754..38d2842ff3 100644
          m_repaintRect = filterRegion;
      else if (!filter->hasFilterThatMovesPixels())
          m_repaintRect = dirtyRect;
-@@ -257,11 +266,15 @@ GraphicsContext* RenderLayerFilters::beginFilterEffect(RenderElement& renderer,
+-    else if (hasUpdatedBackingStore || !hasSourceImage())
++    else if (hasUpdatedBackingStore || m_sourceChanged || !hasSourceImage())
+         m_repaintRect = filterRegion;
+     else {
+         m_repaintRect = dirtyRect;
+@@ -237,6 +254,7 @@ GraphicsContext* RenderLayerFilters::beginFilterEffect(RenderElement& renderer,
+     }
+ 
+     resetDirtySourceRect();
++    m_sourceChanged = false;
+ 
+     if (!m_targetSwitcher || hasUpdatedBackingStore) {
+         FloatRect sourceImageRect;
+@@ -257,11 +275,15 @@ GraphicsContext* RenderLayerFilters::beginFilterEffect(RenderElement& renderer,
  #endif
  
          m_targetSwitcher = GraphicsContextSwitcher::create(context, sourceImageRect, colorSpace, { WTF::move(filter) });
@@ -117,3 +145,56 @@ index 76a92dc754..38d2842ff3 100644
      m_targetSwitcher->beginClipAndDrawSourceImage(context, m_repaintRect, clipRect, applyAdditionalDestinationClip);
  
      return m_targetSwitcher->drawingContext(context);
+diff --git a/Source/WebCore/rendering/RenderLayerFilters.h b/Source/WebCore/rendering/RenderLayerFilters.h
+index 76ee94268b..be39a99943 100644
+--- a/Source/WebCore/rendering/RenderLayerFilters.h
++++ b/Source/WebCore/rendering/RenderLayerFilters.h
+@@ -53,6 +53,10 @@ public:
+     const LayoutRect& dirtySourceRect() const LIFETIME_BOUND { return m_dirtySourceRect; }
+     void expandDirtySourceRect(const LayoutRect& rect) { m_dirtySourceRect.unite(rect); }
+ 
++    // A repaint sent to container (null: the root) does not reach dirtySourceRect of the filtered layers it
++    // passes on the way up, from the layer it starts in. Their output from the last paint is out of date.
++    static void setSourceChangedUpToContainer(RenderLayer* from, const RenderLayer* container);
++
+     CSSFilterRenderer* filter() const LIFETIME_BOUND { return m_filter.get(); }
+     void clearFilter() { m_filter = nullptr; }
+     
+@@ -80,6 +84,7 @@ private:
+     Vector<Ref<Element>> m_internalSVGReferences;
+ 
+     LayoutRect m_dirtySourceRect;
++    bool m_sourceChanged { false };
+     LayoutRect m_repaintRect;
+ 
+     FloatSize m_lastUnclampedFilterScale { 1, 1 };
+diff --git a/Source/WebCore/rendering/RenderObject.cpp b/Source/WebCore/rendering/RenderObject.cpp
+index b6b96fb32c..af518c80be 100644
+--- a/Source/WebCore/rendering/RenderObject.cpp
++++ b/Source/WebCore/rendering/RenderObject.cpp
+@@ -30,6 +30,7 @@
+ #include "AXObjectCache.h"
+ #include "AXUtilities.h"
+ #include "BoundaryPointInlines.h"
++#include "CSSFilterRenderer.h"
+ #include "ContainerNodeInlines.h"
+ #include "EditingInlines.h"
+ #include "Editor.h"
+@@ -66,6 +67,7 @@
+ #include "RenderLayer.h"
+ #include "RenderLayerBacking.h"
+ #include "RenderLayerCompositor.h"
++#include "RenderLayerFilters.h"
+ #include "RenderLayerScrollableArea.h"
+ #include "RenderLineBreak.h"
+ #include "RenderMultiColumnFlow.h"
+@@ -1006,6 +1008,9 @@ void RenderObject::repaintUsingContainer(SingleThreadWeakPtr<const RenderLayerMo
+     CheckedPtr checkedRepaintContainer = repaintContainer.get();
+     requestCanvasPaintEventIfNeeded(*this, checkedRepaintContainer.get());
+ 
++    if (view().hasRenderersWithPixelMovingFilter())
++        RenderLayerFilters::setSourceChangedUpToContainer(CheckedPtr { enclosingLayer() }.get(), CheckedPtr { checkedRepaintContainer->layer() }.get());
++
+     if (CheckedPtr fragmentedFlow = dynamicDowncast<RenderFragmentedFlow>(*repaintContainer)) {
+         fragmentedFlow->repaintRectangleInFragments(r);
+         return;
