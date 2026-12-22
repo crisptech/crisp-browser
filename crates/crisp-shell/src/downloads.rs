@@ -6,7 +6,7 @@
 //! name once it is complete. WebKit's sandboxed network process only gets a handle that can write
 //! to that one file (patch 0028). Nothing is ever opened by itself, and the list is not kept.
 
-use crate::ask::{self, notice};
+use crate::ask::{confirm, notice};
 use crate::browser::{self, main_hwnd, wk};
 use crate::dashboard::update_list;
 use crate::filedialog::{self, ALL_FILES, com_ready};
@@ -114,6 +114,10 @@ pub fn adopt(dl: Ref, tab: usize, clicked: bool) {
         d.next_id
     });
     let mut client = DownloadClientV0 { version: 0, client_info: id as *const c_void, slots: [std::ptr::null(); 6] };
+    #[cfg(feature = "automation")]
+    {
+        client.slots[download::AUTHENTICATION_CHALLENGE] = crate::automation::challenge_callback();
+    }
     client.slots[download::DECIDE_DESTINATION] = on_decide as *const c_void;
     client.slots[download::DID_WRITE_DATA] = on_data as *const c_void;
     client.slots[download::DID_FINISH] = on_finish as *const c_void;
@@ -126,12 +130,33 @@ pub fn adopt(dl: Ref, tab: usize, clicked: bool) {
     }
 }
 
+/// The last site without encryption that a download came through: a file that passes one on its way is as
+/// open to changes as one that comes from there.
+fn plain_site(dl: Ref) -> Option<String> {
+    let wk = wk();
+    // SAFETY: dl is live; the array is ours (+1) and released, its items belong to it.
+    unsafe {
+        let chain = (wk.WKDownloadCopyRedirectChain)(dl);
+        let hosts = (0..(wk.WKArrayGetSize)(chain)).map(|i| {
+            let url = (wk.WKArrayGetItemAtIndex)(chain, i);
+            (wk.WKRetain)(url);
+            security::plain_host(&wk.take_url(url))
+        });
+        let last = hosts.flatten().last();
+        wk.release(chain);
+        last
+    }
+}
+
 /// Returns the file to write to (+1), or null to refuse the download.
-unsafe extern "C" fn on_decide(_dl: Ref, _response: Ref, suggested: Ref, info: *const c_void) -> Ref {
+unsafe extern "C" fn on_decide(dl: Ref, response: Ref, suggested: Ref, info: *const c_void) -> Ref {
     let wk = wk();
     let id = info as usize;
     let name = filename::safe(&wk.read_string(suggested));
-    match choose(id, &name) {
+    // SAFETY: response is live for this callback; the copied URL is released.
+    let from = unsafe { wk.take_url((wk.WKURLResponseCopyURL)(response)) };
+    let plain = security::plain_host(&from).or_else(|| plain_site(dl));
+    match choose(id, &name, plain) {
         Some(part) => {
             notify();
             wk.string(&part)
@@ -243,12 +268,26 @@ fn stop(id: usize) {
 
 // Where the file goes.
 
-/// Decides where download `id` is saved and creates the file. None refuses it.
-fn choose(id: usize, name: &str) -> Option<String> {
+/// Decides where download `id` is saved and creates the file. None refuses it. `plain` is the site without
+/// encryption that it came through, if there was one.
+fn choose(id: usize, name: &str, plain: Option<String>) -> Option<String> {
     let (tab, clicked) = with_item(id, |i| (i.tab, i.clicked))?;
     // A page cannot put a second question over the first, nor keep asking after a Cancel.
     if with(|d| d.asking) || (!clicked && browser::downloads_declined(tab)) {
         return None;
+    }
+    if let Some(host) = plain {
+        with(|d| d.asking = true);
+        let text = format!("{name} comes from {host} without encryption. Someone on the network could have changed it or put another file in its place.");
+        let save = confirm(main_hwnd(), &text, "Save anyway", "Do not save");
+        with(|d| d.asking = false);
+        if !save && !clicked {
+            browser::decline_downloads(tab);
+        }
+        // The question can stay open for long; the download may be over by now.
+        if !save || with_item(id, |i| i.state != State::Asking) != Some(false) {
+            return None;
+        }
     }
     let profile = browser::profile();
     let saved = settings::load(&profile);
@@ -449,7 +488,7 @@ pub fn may_close() -> bool {
     let n = running();
     let what = if n == 1 { "A download is still running.".to_string() } else { format!("{n} downloads are still running.") };
     let then = if n == 1 { "Closing Crisp stops it and deletes the unfinished file." } else { "Closing Crisp stops them and deletes the unfinished files." };
-    n == 0 || ask::confirm(main_hwnd(), &format!("{what} {then}"), "Close and stop", "Keep downloading")
+    n == 0 || confirm(main_hwnd(), &format!("{what} {then}"), "Close and stop", "Keep downloading")
 }
 
 /// Stops everything and deletes the incomplete files, for when the browser closes.

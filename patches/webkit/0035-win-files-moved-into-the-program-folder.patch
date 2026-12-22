@@ -1,0 +1,75 @@
+diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+index cccb00facb..577c4b053d 100644
+--- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
++++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+@@ -90,9 +90,49 @@ static Win32Handle lowIntegrityToken()
+     return token;
+ }
+ 
++constexpr DWORD readAndExecute = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
++
++static bool mayRead(PACL dacl, PSID reader)
++{
++    for (DWORD i = 0; dacl && i < dacl->AceCount; ++i) {
++        void* ace = nullptr;
++        if (!::GetAce(dacl, i, &ace) || static_cast<ACE_HEADER*>(ace)->AceType != ACCESS_ALLOWED_ACE_TYPE)
++            continue;
++        auto* allowed = static_cast<ACCESS_ALLOWED_ACE*>(ace);
++        if (::EqualSid(&allowed->SidStart, reader) && (allowed->Mask & readAndExecute) == readAndExecute)
++            return true;
++    }
++    return false;
++}
++
++// Whether everything in `directory` has the entry too. Files keep their ACL when they are moved, so
++// files that an update or the user moved in can lack what the directory passes on to new ones.
++static bool mayReadContents(const String& directory, PSID reader)
++{
++    WIN32_FIND_DATAW found;
++    HANDLE search = ::FindFirstFileW(makeString(directory, "\\*"_s).wideCharacters().span().data(), &found);
++    if (search == INVALID_HANDLE_VALUE)
++        return true;
++    auto closeSearch = makeScopeExit([&] { ::FindClose(search); });
++    do {
++        if (!wcscmp(found.cFileName, L".") || !wcscmp(found.cFileName, L"..") || (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
++            continue;
++        auto path = makeString(directory, '\\', String(found.cFileName));
++        PACL dacl = nullptr;
++        PSECURITY_DESCRIPTOR descriptor = nullptr;
++        if (::GetNamedSecurityInfoW(path.wideCharacters().span().data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &descriptor) != ERROR_SUCCESS)
++            continue;
++        bool allowed = mayRead(dacl, reader);
++        ::LocalFree(descriptor);
++        if (!allowed || ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !mayReadContents(path, reader)))
++            return false;
++    } while (::FindNextFileW(search, &found));
++    return true;
++}
++
+ // AppContainer processes can only open files whose ACL names them. Grants all AppContainers
+ // read and execute on `directory` and everything in it, as Windows does for Program Files,
+-// unless an entry already does. Not the page process's own AppContainer: an entry for one
++// unless entries already do. Not the page process's own AppContainer: an entry for one
+ // specific AppContainer stops Low integrity processes from reading the folder (measured on
+ // Windows 11 26200), and Low integrity is the page process's fallback sandbox.
+ static bool allowToRead(const WCHAR* directory, PSID reader)
+@@ -103,16 +143,10 @@ static bool allowToRead(const WCHAR* directory, PSID reader)
+         return false;
+     auto freeDescriptor = makeScopeExit([&] { ::LocalFree(descriptor); });
+ 
+-    constexpr DWORD readAndExecute = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+-    for (DWORD i = 0; dacl && i < dacl->AceCount; ++i) {
+-        void* ace = nullptr;
+-        if (!::GetAce(dacl, i, &ace) || static_cast<ACE_HEADER*>(ace)->AceType != ACCESS_ALLOWED_ACE_TYPE)
+-            continue;
+-        auto* allowed = static_cast<ACCESS_ALLOWED_ACE*>(ace);
+-        if (::EqualSid(&allowed->SidStart, reader) && (allowed->Mask & readAndExecute) == readAndExecute)
+-            return true;
+-    }
++    if (mayRead(dacl, reader) && mayReadContents(String(directory), reader))
++        return true;
+ 
++    // Setting the entry again also hands it to everything in the directory.
+     EXPLICIT_ACCESSW access { };
+     access.grfAccessPermissions = readAndExecute;
+     access.grfAccessMode = GRANT_ACCESS;

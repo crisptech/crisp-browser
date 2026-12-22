@@ -10,6 +10,9 @@
 //! - `EVAL <script>`: runs the script in the active tab's page (as a user gesture); its value must
 //!   be a string (wrap objects in `JSON.stringify`).
 //!
+//! `CRISP_TEST_NET=http://127.0.0.1:<port>` sends all traffic through that proxy and accepts any
+//! certificate, so that a test can play made-up HTTPS and HTTP sites (`trial\mixed-shell.ps1`).
+//!
 //! Requests are posted to the window procedure (`WM_AUTOMATION`), like every other event.
 
 use crate::webkit::Ref;
@@ -63,6 +66,56 @@ fn functions() -> Option<Functions> {
             string_type_id: std::mem::transmute::<*const c_void, StringTypeIdFn>(string_type_id),
         })
     }
+}
+
+/// The proxy of a test that plays its own sites. Only this PC can be named.
+fn test_net() -> Option<String> {
+    std::env::var("CRISP_TEST_NET").ok().filter(|v| v.starts_with("http://127.0.0.1:"))
+}
+
+fn exported<F: Copy>(name: &std::ffi::CStr) -> Option<F> {
+    let dll = wide("WebKit2.dll");
+    // SAFETY: names are NUL-terminated; F is a function pointer type matching WebKit's header, checked
+    // by the callers below.
+    unsafe {
+        let f = GetProcAddress(GetModuleHandleW(dll.as_ptr()), name.as_ptr().cast());
+        assert_eq!(size_of::<F>(), size_of_val(&f));
+        (!f.is_null()).then(|| std::mem::transmute_copy(&f))
+    }
+}
+
+/// Sends the data store's traffic through the test's proxy.
+pub fn use_test_net(api: &crate::webkit::Api, store: Ref) {
+    let Some(proxy) = test_net() else { return };
+    let Some(set) = exported::<unsafe extern "C" fn(Ref, Ref, Ref)>(c"WKWebsiteDataStoreEnableCustomNetworkProxySettings") else { return };
+    let (url, ignore) = (api.url(&proxy), api.string(""));
+    // SAFETY: live objects; WebKit copies the address and the text.
+    unsafe { set(store, url, ignore) };
+    api.release(url);
+    api.release(ignore);
+}
+
+/// The navigation client's answer to a certificate that cannot be verified: null (refused, as in every
+/// release) unless a test plays its own sites.
+pub fn challenge_callback() -> *const c_void {
+    if test_net().is_some() { accept as *const c_void } else { std::ptr::null() }
+}
+
+unsafe extern "C" fn accept(_page: Ref, challenge: Ref, _info: *const c_void) {
+    let api = crate::browser::wk();
+    let (Some(listener), Some(credential), Some(answer)) = (
+        exported::<unsafe extern "C" fn(Ref) -> Ref>(c"WKAuthenticationChallengeGetDecisionListener"),
+        exported::<unsafe extern "C" fn(Ref, Ref, u32) -> Ref>(c"WKCredentialCreate"),
+        exported::<unsafe extern "C" fn(Ref, Ref)>(c"WKAuthenticationDecisionListenerUseCredential"),
+    ) else { return };
+    let text = api.string("test");
+    // SAFETY: the challenge is live for this callback; what is created here is released.
+    unsafe {
+        let c = credential(text, text, 0);
+        answer(listener(challenge), c);
+        api.release(c);
+    }
+    api.release(text);
 }
 
 /// Starts listening when `CRISP_AUTOMATION_PORT` is set.

@@ -148,6 +148,13 @@ webkit_api! {
     // Downloads.
     WKNavigationActionShouldPerformDownload: fn(Ref) -> bool;
     WKNavigationActionHasUnconsumedUserGesture: fn(Ref) -> bool;
+    WKNavigationActionIsRedirect: fn(Ref) -> bool;
+    WKNavigationActionGetNavigationType: fn(Ref) -> u32;
+    WKNavigationActionCopyRequest: fn(Ref) -> Ref;
+    WKNavigationActionCopySourceFrameInfo: fn(Ref) -> Ref;
+    WKNavigationActionCopyTargetFrameInfo: fn(Ref) -> Ref;
+    WKURLRequestCopyURL: fn(Ref) -> Ref;
+    WKURLRequestCopyHTTPMethod: fn(Ref) -> Ref;
     WKNavigationResponseCanShowMIMEType: fn(Ref) -> bool;
     WKNavigationResponseCopyResponse: fn(Ref) -> Ref;
     WKURLResponseIsAttachment: fn(Ref) -> bool;
@@ -159,6 +166,7 @@ webkit_api! {
     WKFramePolicyListenerIgnore: fn(Ref);
     WKDownloadSetClient: fn(Ref, *const c_void);
     WKDownloadGetWasUserInitiated: fn(Ref) -> bool;
+    WKDownloadCopyRedirectChain: fn(Ref) -> Ref;
     WKDownloadCancel: fn(Ref, *const c_void, unsafe extern "C" fn(Ref, *const c_void));
 }
 
@@ -320,6 +328,8 @@ pub mod nav {
     pub const DECIDE_POLICY_FOR_RESPONSE: usize = 1;
     pub const DID_FAIL_PROVISIONAL_NAVIGATION: usize = 5;
     pub const DID_COMMIT_NAVIGATION: usize = 6;
+    #[cfg(feature = "automation")]
+    pub const AUTHENTICATION_CHALLENGE: usize = 14;
     pub const ACTION_BECAME_DOWNLOAD: usize = 24;
     pub const RESPONSE_BECAME_DOWNLOAD: usize = 25;
     pub const CONTEXT_MENU_CREATED_DOWNLOAD: usize = 26;
@@ -336,6 +346,8 @@ pub struct DownloadClientV0 {
 
 /// Slots in WKDownloadClientV0.
 pub mod download {
+    #[cfg(feature = "automation")]
+    pub const AUTHENTICATION_CHALLENGE: usize = 1;
     pub const DECIDE_DESTINATION: usize = 2;
     pub const DID_WRITE_DATA: usize = 3;
     pub const DID_FINISH: usize = 4;

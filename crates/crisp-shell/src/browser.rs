@@ -301,6 +301,11 @@ struct App {
     store: Ref,
     tabs: Tabs<Tab>,
     next_id: usize,
+    /// The question about a form without encryption is open.
+    asking_form: bool,
+    /// Where the user let a form go without encryption, until something else loads: that site may send
+    /// it on to another of its addresses without a second question.
+    agreed_form: Option<String>,
     block: Block,
     ram_cap: u64,
     /// The profile folder, where the dashboard saves settings.
@@ -422,6 +427,8 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 store: std::ptr::null(),
                 tabs: Tabs::new(),
                 next_id: 1,
+                asking_form: false,
+                agreed_form: None,
                 block: Block::default(),
                 ram_cap: ram_cap_mb.saturating_mul(1 << 20),
                 profile: opts.profile.clone(),
@@ -618,6 +625,8 @@ fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
         }
         let store = (wk.WKWebsiteDataStoreCreateWithConfiguration)(conf);
         wk.release(conf);
+        #[cfg(feature = "automation")]
+        crate::automation::use_test_net(wk, store);
 
         let preferences = (wk.WKPreferencesCreate)();
         // GPU compositing renders a black page in the Cairo build, so it is off by default.
@@ -1071,6 +1080,10 @@ unsafe fn install_clients(page: Ref, id: usize) {
     nav.slots[webkit::nav::CONTEXT_MENU_CREATED_DOWNLOAD] = on_menu_download as *const c_void;
     nav.slots[webkit::nav::DID_FAIL_PROVISIONAL_NAVIGATION] = on_load_failed as *const c_void;
     nav.slots[webkit::nav::DID_COMMIT_NAVIGATION] = on_commit as *const c_void;
+    #[cfg(feature = "automation")]
+    {
+        nav.slots[webkit::nav::AUTHENTICATION_CHALLENGE] = crate::automation::challenge_callback();
+    }
     let find = webkit::FindClientV0 {
         version: 0,
         client_info: id as *const c_void,
@@ -1091,11 +1104,82 @@ unsafe fn install_clients(page: Ref, id: usize) {
     }
 }
 
-/// Links with a download attribute are saved; everything else goes on to its response.
-unsafe extern "C" fn on_decide_action(_page: Ref, action: Ref, listener: Ref, _user_data: Ref, _info: *const c_void) {
+const FORM_SUBMITTED: u32 = 1;
+
+/// Links with a download attribute are saved; everything else goes on to its response. A form that a
+/// secure page sends without encryption only goes when the user says so.
+unsafe extern "C" fn on_decide_action(page: Ref, action: Ref, listener: Ref, _user_data: Ref, _info: *const c_void) {
     let wk = wk();
+    // SAFETY: page and action are live for this callback; what is copied from them is released.
+    let (to, method, form, redirect, main_frame, new_window, shown) = unsafe {
+        let request = (wk.WKNavigationActionCopyRequest)(action);
+        let target = (wk.WKNavigationActionCopyTargetFrameInfo)(action);
+        let out = (
+            wk.take_url((wk.WKURLRequestCopyURL)(request)),
+            wk.take_string((wk.WKURLRequestCopyHTTPMethod)(request)),
+            (wk.WKNavigationActionGetNavigationType)(action) == FORM_SUBMITTED,
+            (wk.WKNavigationActionIsRedirect)(action),
+            !target.is_null() && (wk.WKFrameInfoGetIsMainFrame)(target),
+            target.is_null(),
+            from_page((wk.WKNavigationActionCopySourceFrameInfo)(action)).unwrap_or_else(|| wk.take_url((wk.WKPageCopyCommittedURL)(page))),
+        );
+        wk.release(request);
+        wk.release(target);
+        out
+    };
+    if !redirect {
+        with_app(|a| a.agreed_form = None);
+    }
+    // WebKit itself refuses plain frames in a secure page.
+    if (main_frame || new_window) && let Some(host) = security::form_in_the_clear(&shown, &to, form, redirect, &method) && !send_in_the_clear(&shown, &host) {
+        // SAFETY: listener is live for this callback.
+        unsafe { (wk.WKFramePolicyListenerIgnore)(listener) };
+        return;
+    }
     // SAFETY: action and listener are live for this callback.
     unsafe { if (wk.WKNavigationActionShouldPerformDownload)(action) { (wk.WKFramePolicyListenerDownload)(listener) } else { (wk.WKFramePolicyListenerUse)(listener) } }
+}
+
+/// The address of the site whose page or frame asked for a navigation. That can be another tab than the one
+/// that navigates: a form can be sent into a window its page opened. Takes over `frame`.
+fn from_page(frame: Ref) -> Option<String> {
+    if frame.is_null() {
+        return None;
+    }
+    let wk = wk();
+    // SAFETY: frame is ours (+1) and released here, like what is copied from it; its page is not ours.
+    unsafe {
+        let origin = (wk.WKFrameInfoCopySecurityOrigin)(frame);
+        let scheme = if origin.is_null() { String::new() } else { wk.take_string((wk.WKSecurityOriginCopyProtocol)(origin)) };
+        let site = if scheme.is_empty() {
+            // A sandboxed frame does not say where it is from: go by the page it is in.
+            let page = (wk.WKFrameInfoGetPage)(frame);
+            (!page.is_null()).then(|| wk.take_url((wk.WKPageCopyCommittedURL)(page)))
+        } else {
+            Some(format!("{scheme}://{}/", site_of(origin)))
+        };
+        wk.release(origin);
+        wk.release(frame);
+        site
+    }
+}
+
+/// Asks before a form leaves a secure page without encryption. While one such question is open a page
+/// cannot put a second one over it.
+fn send_in_the_clear(page: &str, host: &str) -> bool {
+    if with_app(|a| a.agreed_form.as_deref() == Some(host)) == Some(true) {
+        return true;
+    }
+    if with_app(|a| std::mem::replace(&mut a.asking_form, true)) != Some(false) {
+        return false;
+    }
+    let text = format!("What you entered on {} would be sent to {host} without encryption. Anyone on the network could read it or change it.", security::host_of(page));
+    let send = ask::confirm(main_hwnd(), &text, "Send anyway", "Do not send");
+    with_app(|a| {
+        a.asking_form = false;
+        a.agreed_form = send.then(|| host.to_string());
+    });
+    send
 }
 
 /// What the site marks as an attachment, or WebKit cannot show, is saved instead of shown.

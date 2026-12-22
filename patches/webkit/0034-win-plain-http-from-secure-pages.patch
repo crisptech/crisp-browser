@@ -1,0 +1,128 @@
+diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+index 51a87ed2ca..06bf96ad01 100644
+--- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+@@ -2025,6 +2025,16 @@ void NetworkResourceLoader::continueWillSendRedirectedRequestAfterContentFilteri
+     });
+ }
+ 
++// The web process blocks redirects from a secure page to plain HTTP. This is for the ones it is not asked about:
++// loads that outlive their page (a beacon, a ping, fetch() with keepalive) and synchronous ones. The document's
++// address counts too, because the origin of a sandboxed document says nothing.
++static bool isPlainRedirectFromSecurePage(const NetworkResourceLoadParameters& parameters, const URL& url)
++{
++    auto isSecure = [](const RefPtr<SecurityOrigin>& origin) { return origin && origin->protocol() == "https"_s; };
++    return parameters.options.mode != FetchOptions::Mode::Navigate && url.protocolIs("http"_s)
++        && (isSecure(parameters.sourceOrigin) || isSecure(parameters.topOrigin) || parameters.documentURL.protocolIs("https"_s));
++}
++
+ void NetworkResourceLoader::continueWillSendRedirectedRequestAfterLocalNetworkAccessCheck(ResourceRequest&& request, ResourceRequest&& redirectRequest, ResourceResponse&& redirectResponse, IsFromServiceWorker isFromServiceWorker, CompletionHandler<void(WebCore::ResourceRequest&&)>&& completionHandler)
+ {
+     std::optional<WebCore::PCM::AttributionTriggerData> privateClickMeasurementAttributionTriggerData;
+@@ -2093,6 +2103,10 @@ void NetworkResourceLoader::continueWillSendRedirectedRequestAfterLocalNetworkAc
+         }
+ 
+         if (this->isSynchronous()) {
++            if (isPlainRedirectFromSecurePage(m_parameters, result->redirectRequest.url())) {
++                this->didFailLoading(ResourceError { errorDomainWebKitInternal, 0, result->redirectRequest.url(), "Not allowed to load over plain HTTP"_s, ResourceError::Type::AccessControl });
++                return completionHandler({ });
++            }
+             if (storedCredentialsPolicy != m_networkLoadChecker->storedCredentialsPolicy()) {
+                 // We need to restart the load to update the session according the new credential policy.
+                 LOADER_RELEASE_LOG("willSendRedirectedRequest: Restarting network load due to credential policy change for synchronous load");
+@@ -2128,6 +2142,10 @@ void NetworkResourceLoader::continueWillSendRedirectedRequest(ResourceRequest&&
+     }
+ 
+     if (m_isKeptAlive) {
++        if (isPlainRedirectFromSecurePage(m_parameters, redirectRequest.url())) {
++            didFailLoading(ResourceError { errorDomainWebKitInternal, 0, redirectRequest.url(), "Not allowed to load over plain HTTP"_s, ResourceError::Type::AccessControl });
++            return completionHandler({ });
++        }
+         continueWillSendRequest(WTF::move(redirectRequest), false, WTF::move(completionHandler));
+         return;
+     }
+diff --git a/Source/WebKit/UIProcess/API/C/WKDownloadRef.cpp b/Source/WebKit/UIProcess/API/C/WKDownloadRef.cpp
+index a3a23dbb45..1c9d2d2551 100644
+--- a/Source/WebKit/UIProcess/API/C/WKDownloadRef.cpp
++++ b/Source/WebKit/UIProcess/API/C/WKDownloadRef.cpp
+@@ -30,6 +30,7 @@
+ #include "APIClient.h"
+ #include "APIData.h"
+ #include "APIDownloadClient.h"
++#include "APIURL.h"
+ #include "APIURLRequest.h"
+ #include "DownloadProxy.h"
+ #include "WKAPICast.h"
+@@ -54,6 +55,14 @@ WKURLRequestRef WKDownloadCopyRequest(WKDownloadRef download)
+     return toAPILeakingRef(API::URLRequest::create(toImpl(download)->request()));
+ }
+ 
++WKArrayRef WKDownloadCopyRedirectChain(WKDownloadRef download)
++{
++    auto urls = toImpl(download)->redirectChain().map([](const URL& url) -> RefPtr<API::Object> {
++        return API::URL::create(url.string());
++    });
++    return toAPILeakingRef(API::Array::create(WTF::move(urls)));
++}
++
+ void WKDownloadCancel(WKDownloadRef download, const void* functionContext, WKDownloadCancelCallback callback)
+ {
+     return protect(toImpl(download))->cancel([functionContext, callback](auto* resumeData) {
+diff --git a/Source/WebKit/UIProcess/API/C/WKDownloadRef.h b/Source/WebKit/UIProcess/API/C/WKDownloadRef.h
+index c058d67eff..f5be7de896 100644
+--- a/Source/WebKit/UIProcess/API/C/WKDownloadRef.h
++++ b/Source/WebKit/UIProcess/API/C/WKDownloadRef.h
+@@ -40,6 +40,8 @@ extern "C" {
+ WK_EXPORT WKTypeID WKDownloadGetTypeID();
+ 
+ WK_EXPORT WKURLRequestRef WKDownloadCopyRequest(WKDownloadRef download);
++// Every address the download came through (WKURLRef), the first one included.
++WK_EXPORT WKArrayRef WKDownloadCopyRedirectChain(WKDownloadRef download);
+ 
+ typedef void (*WKDownloadCancelCallback)(WKDataRef resumeData, const void* functionContext);
+ WK_EXPORT void WKDownloadCancel(WKDownloadRef download, const void* functionContext, WKDownloadCancelCallback callback);
+diff --git a/Source/WebKit/UIProcess/API/C/WKNavigationActionRef.cpp b/Source/WebKit/UIProcess/API/C/WKNavigationActionRef.cpp
+index 927cf536b9..5696bdae31 100644
+--- a/Source/WebKit/UIProcess/API/C/WKNavigationActionRef.cpp
++++ b/Source/WebKit/UIProcess/API/C/WKNavigationActionRef.cpp
+@@ -49,6 +49,13 @@ bool WKNavigationActionGetShouldOpenExternalSchemes(WKNavigationActionRef action
+     return WebKit::toImpl(action)->shouldOpenExternalSchemes();
+ }
+ 
++WKFrameInfoRef WKNavigationActionCopySourceFrameInfo(WKNavigationActionRef action)
++{
++    if (RefPtr sourceFrame = WebKit::toImpl(action)->sourceFrame())
++        return WebKit::toAPILeakingRef(sourceFrame.releaseNonNull());
++    return nullptr;
++}
++
+ WKFrameInfoRef WKNavigationActionCopyTargetFrameInfo(WKNavigationActionRef action)
+ {
+     if (RefPtr targetFrame = WebKit::toImpl(action)->targetFrame())
+@@ -61,6 +68,11 @@ WKFrameNavigationType WKNavigationActionGetNavigationType(WKNavigationActionRef
+     return WebKit::toAPI(WebKit::toImpl(action)->navigationType());
+ }
+ 
++bool WKNavigationActionIsRedirect(WKNavigationActionRef action)
++{
++    return WebKit::toImpl(action)->isRedirect();
++}
++
+ WK_EXPORT bool WKNavigationActionHasUnconsumedUserGesture(WKNavigationActionRef action)
+ {
+     return WebKit::toImpl(action)->isProcessingUnconsumedUserGesture();
+diff --git a/Source/WebKit/UIProcess/API/C/WKNavigationActionRef.h b/Source/WebKit/UIProcess/API/C/WKNavigationActionRef.h
+index 9c175e7969..f23d7cb82e 100644
+--- a/Source/WebKit/UIProcess/API/C/WKNavigationActionRef.h
++++ b/Source/WebKit/UIProcess/API/C/WKNavigationActionRef.h
+@@ -38,8 +38,10 @@ WK_EXPORT WKTypeID WKNavigationActionGetTypeID();
+ WK_EXPORT bool WKNavigationActionShouldPerformDownload(WKNavigationActionRef action);
+ WK_EXPORT WKURLRequestRef WKNavigationActionCopyRequest(WKNavigationActionRef action);
+ WK_EXPORT bool WKNavigationActionGetShouldOpenExternalSchemes(WKNavigationActionRef action);
++WK_EXPORT WKFrameInfoRef WKNavigationActionCopySourceFrameInfo(WKNavigationActionRef action);
+ WK_EXPORT WKFrameInfoRef WKNavigationActionCopyTargetFrameInfo(WKNavigationActionRef action);
+ WK_EXPORT WKFrameNavigationType WKNavigationActionGetNavigationType(WKNavigationActionRef action);
++WK_EXPORT bool WKNavigationActionIsRedirect(WKNavigationActionRef action);
+ WK_EXPORT bool WKNavigationActionHasUnconsumedUserGesture(WKNavigationActionRef action);
+ 
+ #ifdef __cplusplus

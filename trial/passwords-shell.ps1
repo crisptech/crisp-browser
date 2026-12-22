@@ -162,6 +162,8 @@ try {
   # The Passwords window shows one, and it is still there after a restart.
   [U]::PostMessage($main, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
   $clean = $p.WaitForExit(10000) -and $p.ExitCode -eq 0
+  # The network process ends a moment later and takes its scratch files with it: wait, then look at what stays.
+  Wait { -not (Get-ChildItem $profile -Recurse -File -Force -Filter '*.db-shm') } 10 | Out-Null
   $found = 0; $files = @(Get-ChildItem $profile -Recurse -File -Force)
   foreach ($f in $files) {
     $bytes = [IO.File]::ReadAllBytes($f.FullName)

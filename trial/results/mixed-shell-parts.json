@@ -1,0 +1,20 @@
+{
+    "checks":  {
+                   "the made-up secure site works":  true,
+                   "a plain page gets its plain parts":  true,
+                   "plain parts, asked for directly":  true,
+                   "plain parts, through a redirect":  true,
+                   "plain parts, from a frame written in the page":  true,
+                   "plain parts, from a sandboxed frame":  true,
+                   "plain parts, from a data: frame":  true,
+                   "plain parts, from a blob: frame":  true,
+                   "plain parts, from a frame filled by a script":  true,
+                   "plain parts, from a secure frame of another site":  true,
+                   "plain parts, from a secure frame in a plain page":  true,
+                   "pictures and video come over HTTPS when the site has it":  true,
+                   "the same from a page without an origin":  true,
+                   "pictures and video whose address moved to plain come over HTTPS":  true,
+                   "data sent while leaving, plain address in the answer":  true,
+                   "plain parts, from service and shared workers":  true
+               }
+}

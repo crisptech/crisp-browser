@@ -3,7 +3,8 @@
 A low-memory, zero-telemetry browser for Windows by Crisp Tech, with a built-in privacy
 dashboard that shows how safe the browser really is, measured rather than claimed.
 
-No Google, no Chromium and no Firefox code or services. Status: early development. The engine
+Crisp never contacts Google by itself, and it is not built on Chromium or Firefox. A few libraries inside
+were written by Google and get replaced over time (see the roadmap). Status: early development. The engine
 trial (below) found no engine that meets every goal yet; the first build uses WebKit (with Cairo instead of Skia), and the
 dashboard shows its gaps in red until they are fixed.
 
@@ -16,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.18.0):
+All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.19.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -32,7 +33,8 @@ All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.1
 | Uploaded files | Only the files you pick, never their folder. The browser process opens each one for reading and hands it to the network process, which still cannot open your files itself. A page cannot open the file window without a click, and a file that changed after you picked it is not sent (`trial\upload-shell.ps1`, 26 of 26; on 0.16.0 picked files never reached the page). | Picked files only |
 | Bookmarks and history | Kept on this PC only, in a `Private` folder of the profile that the sandboxed network process can neither read nor write (`crisp-guard probe --dir`; it can in the rest of the profile). History is encrypted with Windows DPAPI for your account. Bookmarks are a plain HTML file, so other programs running as you can read them. Address bar suggestions come from these two files only: nothing you type is sent anywhere until you press Enter (`trial\library-shell.ps1`, 21 of 21; 3 of 21 on 0.16.0, all of them checks that pass when the feature is missing). | Kept on the PC; synced through Brave's servers if you turn Brave Sync on |
 | Saved passwords | Kept on this PC only, in `Private\passwords.bin`, encrypted with Windows DPAPI for your account, sites and user names included; each password is encrypted once more by itself and opened only to be filled in, shown or compared. Offered only after you sign in, and only on HTTPS pages (and servers on this PC). Filled in only after you click, and only on the exact site it was saved for: same host name and port. The page's own scripts cannot see or reach the part of Crisp that fills the form. In 20 seconds of pressing "Fill in" while two sites kept replacing each other, the right one got its password and the other never did (`trial\passwords-shell.ps1`, 31 of 31). **Gaps:** as with cookies, other programs running as you can ask Windows to open the file. Windows does not ask for your PIN or password before Crisp shows one. A script a hostile page managed to run on the right site can read what you fill in there, as in other browsers. No one outside Crisp Tech has checked this code. | Encrypted; synced if you turn Brave Sync on |
-| HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". It does not yet flag HTTPS pages that pull in plain HTTP parts. | Yes |
+| HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". | Yes |
+| Plain HTTP on HTTPS pages | **Blocked, or asked first.** Of 33 ways a page can ask for a part (scripts, styles, pictures, video, frames, sockets, workers and more) none got through over plain HTTP, whether asked for directly, through a redirect or from nested frames; pictures, video and sound are tried over HTTPS instead. Data that a page sends while you leave it, and requests a page waits for (synchronous XMLHttpRequest), no longer follow a redirect to plain HTTP (4 of 4 kinds did in 0.18.0). A form or a download that would go over plain HTTP asks first, with "Do not send" or "Do not save" chosen (0.18.0 never asked). `trial\mixed-shell.ps1`, 33 of 33. **Gap:** on a page that is not secure itself, a file that passes a plain site inside a frame, or from a link that says "download", is not asked about when a secure site delivers it. Nor is a form that puts what you typed into the address (a search, for example) when the secure site it went to sends you on to a plain one. | Not measured |
 | Phishing and malware warnings | **None** (Safe Browsing is a Google service; no replacement yet). | Yes |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
 | Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 12 of 12 on this PC). 0.9.0 is the first version with the signing key built in and the first published release; 0.8.0 and older cannot update themselves. 0.9.1 is the first update a copy can receive. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
@@ -45,7 +47,7 @@ The warning at the top goes when all of these are true:
 |---|---|
 | WebKit's security fixes reach you within 14 days, three WebKit updates in a row | 1 of 3 (0.17.1, one day old) |
 | Crisp warns about known phishing and malware sites, without asking Google | No |
-| HTTPS pages that load parts over plain HTTP are blocked or marked | No |
+| Parts that HTTPS pages load over plain HTTP are blocked or marked | Yes (0.19.0) |
 | Passwords and cookies are encrypted on disk, and filling is tested against hostile pages | Yes (0.18.0) |
 | Pages, the network process and the GPU process are sandboxed | Yes, with the gaps in the table |
 | Someone outside Crisp Tech has looked for holes in the sandbox and the passwords | No |
@@ -72,7 +74,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.18.0: 116 files, 94.1 MB zipped, 211.3 MB unpacked): `crisp.exe`,
+- Contents (0.19.0: 116 files, 94.1 MB zipped, 211.3 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the list of revoked
@@ -80,10 +82,10 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,637 places in 0.18.0), so the zip does not carry the builder's
+  path of the same length (3,637 places in 0.19.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
-Checked by `trial\package-shell.ps1` (8 of 8): the zip unpacks to a temporary folder outside
+Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
 the repo and starts with PATH cut down to Windows' own folders; an HTTPS page loads and shows
 "Secure (HTTPS)" (certificates come from Windows' store); the bundled lists block (112,715
 rules); the page process runs in its AppContainer; of the DLLs the browser's processes
@@ -392,6 +394,10 @@ Ctrl+Shift+G) next and previous match, Ctrl and plus, minus or the mouse wheel z
 actual size, Ctrl+D bookmark this page, Ctrl+Shift+O bookmarks, Ctrl+H history, Ctrl+J
 downloads, Ctrl+Shift+D privacy dashboard. The Menu button lists most of them.
 
+Forms and files without encryption: when a secure (HTTPS) page is about to send what you typed over plain HTTP,
+or a file comes over plain HTTP, Crisp asks first. "Do not send" and "Do not save" are chosen, so Enter is the
+safe answer. Servers on this PC (localhost) are not asked about.
+
 Downloads: a link to a file, or "Save link as..." and "Save picture as..." in the right-click
 menu, asks where to save and starts in the folder used last (Windows' Downloads folder at
 first). Nothing is opened afterwards. The Downloads window (Ctrl+J) shows progress, stops a
@@ -581,7 +587,7 @@ Security checks (the results feed the "Security status" table above):
 - Run any of the shell tests with `powershell -File trial\quiet.ps1 -Script trial\<name>.ps1` to keep them
   off your screen: they run on a separate desktop that is never shown, at low priority, with a
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors). `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (26 runs in four lanes side by side, about 4
+- `trial\check-all.ps1` runs all of these that way (29 runs in four lanes side by side, about 6
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -602,6 +608,10 @@ Security checks (the results feed the "Security status" table above):
 - `trial\library-shell.ps1`: bookmarks, history and address bar suggestions (21 checks, about 15
   seconds), with a made-up bookmarks file to import, and whether the network process can open the
   private folder.
+- `trial\mixed-shell.ps1`: what an HTTPS page gets when it asks for parts over plain HTTP, and the questions
+  before a form or a download goes over it (33 checks, about 40 seconds in two halves side by side). It plays
+  made-up sites through a proxy on this PC, which needs the test build (`cargo build --release -p crisp-shell
+  --features automation --target-dir target\automation`). Releases have no such switch.
 - `trial\passwords-shell.ps1`: saving, filling, replacing, showing and deleting passwords (31 checks, about
   85 seconds), with made-up logins and local pages. Some of those pages try to get a password they should not:
   another port, a frame, a sandboxed page, a page without encryption, one that replaces the functions a
@@ -844,6 +854,16 @@ script calls and send messages in its name. Crisp's script finds sign-in forms a
 answer comes when you click, and WebKit delivers it only to the document that asked. The browser process decides
 which site it is from the address it loaded itself.
 
+0034 blocks redirects from an HTTPS page to plain HTTP in the network process where WebKit does not ask the page:
+a beacon, a ping or a `keepalive` fetch that is answered after the page has gone, and synchronous requests. All
+of these were sent on in the clear. It also lets crisp.exe ask which frame started a navigation, whether it is a
+redirect, and which addresses a download came through (`WKNavigationActionCopySourceFrameInfo`,
+`WKNavigationActionIsRedirect`, `WKDownloadCopyRedirectChain`), for the questions about forms and files.
+
+0035 looks at every file in the program folder before it starts a sandboxed process, not only at the folder. Files
+that are moved in keep their old permissions, so after an update that was unpacked within seconds of a folder's
+first start, the sandboxed processes could not read their own files and no page loaded any more.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 20 GB of disk.
@@ -927,7 +947,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
 3. **Daily use:** RAM cap with tab sleeping (done: 685 MB with 20 tabs), ad blocking that beats
    Brave on measured counts, local-only bookmarks (done), history (done), downloads (done) and settings,
    saved passwords (done), themes (the classic Win95-style look and a dark one are done; others may follow), and the basics for safe
-   sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies
+   sign-in: a certificate error page (done), an HTTPS indicator (done), plain HTTP on HTTPS pages blocked (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard
    (done for the network process), revocation checks (done, from a list on the PC), and a way to ship security updates
    (built: signed updates on request; 0.9.0 is the first release that can receive one).

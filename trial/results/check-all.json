@@ -1,49 +1,49 @@
 {
-    "date":  "2026-12-21T20:27:17",
-    "minutes":  9.3,
-    "passed":  26,
-    "total":  28,
+    "date":  "2026-12-21T23:25:34",
+    "minutes":  6.1,
+    "passed":  28,
+    "total":  30,
     "speed":  null,
     "checks":  [
                    {
                        "name":  "audio",
                        "pass":  true,
-                       "seconds":  13
+                       "seconds":  11
                    },
                    {
                        "name":  "block",
                        "pass":  true,
-                       "seconds":  15
+                       "seconds":  9
                    },
                    {
                        "name":  "blur",
                        "pass":  true,
-                       "seconds":  35
+                       "seconds":  23
                    },
                    {
                        "name":  "cookie",
                        "pass":  true,
-                       "seconds":  30
+                       "seconds":  10
                    },
                    {
                        "name":  "dashboard",
                        "pass":  true,
-                       "seconds":  109
+                       "seconds":  97
                    },
                    {
                        "name":  "downloads",
                        "pass":  true,
-                       "seconds":  119
+                       "seconds":  84
                    },
                    {
                        "name":  "file",
                        "pass":  true,
-                       "seconds":  36
+                       "seconds":  9
                    },
                    {
                        "name":  "gpu",
                        "pass":  true,
-                       "seconds":  38
+                       "seconds":  3
                    },
                    {
                        "name":  "library",
@@ -53,17 +53,27 @@
                    {
                        "name":  "mitigations",
                        "pass":  true,
-                       "seconds":  22
+                       "seconds":  10
+                   },
+                   {
+                       "name":  "mixed-asks",
+                       "pass":  false,
+                       "seconds":  73
+                   },
+                   {
+                       "name":  "mixed-parts",
+                       "pass":  true,
+                       "seconds":  37
                    },
                    {
                        "name":  "net",
                        "pass":  true,
-                       "seconds":  6
+                       "seconds":  3
                    },
                    {
                        "name":  "package",
                        "pass":  true,
-                       "seconds":  58
+                       "seconds":  38
                    },
                    {
                        "name":  "page",
@@ -73,77 +83,77 @@
                    {
                        "name":  "passwords",
                        "pass":  true,
-                       "seconds":  75
+                       "seconds":  70
                    },
                    {
                        "name":  "probe-gpu",
                        "pass":  true,
-                       "seconds":  16
+                       "seconds":  13
                    },
                    {
                        "name":  "probe-network",
                        "pass":  true,
-                       "seconds":  11
+                       "seconds":  10
                    },
                    {
                        "name":  "probe-page",
                        "pass":  true,
-                       "seconds":  16
+                       "seconds":  13
                    },
                    {
                        "name":  "repaint",
                        "pass":  true,
-                       "seconds":  84
+                       "seconds":  38
                    },
                    {
                        "name":  "revoked",
                        "pass":  false,
-                       "seconds":  75
+                       "seconds":  51
                    },
                    {
                        "name":  "security",
                        "pass":  true,
-                       "seconds":  41
+                       "seconds":  9
                    },
                    {
                        "name":  "sleep",
                        "pass":  true,
-                       "seconds":  38
+                       "seconds":  33
                    },
                    {
                        "name":  "smoke",
                        "pass":  true,
-                       "seconds":  25
+                       "seconds":  16
                    },
                    {
                        "name":  "tabs",
                        "pass":  true,
-                       "seconds":  23
+                       "seconds":  17
                    },
                    {
                        "name":  "theme",
                        "pass":  true,
-                       "seconds":  48
+                       "seconds":  45
                    },
                    {
                        "name":  "tls",
                        "pass":  true,
-                       "seconds":  233
+                       "seconds":  118
                    },
                    {
                        "name":  "update",
                        "pass":  true,
-                       "seconds":  83
+                       "seconds":  41
                    },
                    {
                        "name":  "upload",
                        "pass":  true,
-                       "seconds":  25
+                       "seconds":  20
                    },
                    {
                        "name":  "video",
-                       "pass":  false,
-                       "seconds":  40
+                       "pass":  true,
+                       "seconds":  11
                    }
                ]
 }

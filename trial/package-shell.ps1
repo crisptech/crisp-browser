@@ -8,7 +8,9 @@
 #     never from this repo or its WebKit build;
 #  6. a local MP4 plays and its frames reach the page (second start, rules reused);
 #  7. the profile went to the default place, %LOCALAPPDATA%\Crisp\Profile (a throwaway one);
-#  8. the bundled list of revoked certificates is used: revoked.badssl.com is refused.
+#  8. the bundled list of revoked certificates is used: revoked.badssl.com is refused;
+#  9. pages still load after program files were moved in from another folder, as an update does. Moved
+#     files keep their permissions, so the sandboxed processes could not read them up to 0.18.0.
 # Writes results\package-shell.json. The temporary folder is removed at the end.
 param([string]$Zip = '')
 
@@ -164,10 +166,23 @@ try {
   $p = Start-Packaged "http://127.0.0.1:$($server.StandardOutput.ReadLine())/index.html"
   $video = Wait-Title $p '^played ' 25
   Stop-Packaged $p
+
+  # Run 3: the same files again, unpacked elsewhere and moved in one by one.
+  $again = Join-Path $work 'again'
+  [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $again)
+  $from = (Get-ChildItem $again -Directory).FullName
+  $moved = 0
+  foreach ($f in Get-ChildItem $from -Recurse -File) { $to = $app + $f.FullName.Substring($from.Length); [IO.File]::Delete($to); [IO.File]::Move($f.FullName, $to); $moved++ }
+  $server2 = [Diagnostics.Process]::Start($spsi)
+  $p = Start-Packaged "http://127.0.0.1:$($server2.StandardOutput.ReadLine())/index.html"
+  $facts.afterMovingFiles = "$moved files, '$(Wait-Title $p '^played ' 25)'"
+  Stop-Packaged $p
+  $server2.StandardInput.Close(); $server2.WaitForExit(3000) | Out-Null
 } finally { $server.StandardInput.Close(); $server.WaitForExit(3000) | Out-Null }
 $facts.video = $video
 $checks.video_plays = $video -match '^played (\d+\.\d) RB' -and [double]$Matches[1] -ge 2
 
+$checks.files_moved_in_still_load = $facts.afterMovingFiles -match "'played \d"
 $checks.profile_in_localappdata = Test-Path "$home2\AppData\Local\Crisp\Profile"
 
 $passed = @($checks.Values | Where-Object { $_ }).Count

@@ -252,8 +252,14 @@ try {
   $facts.oldEnded = $p.HasExited
   if ($new) {
     $t1 = Get-Date
-    do { Start-Sleep -Milliseconds 200; $new.Refresh() } while ($new.MainWindowTitle -notmatch 'Before the update' -and ((Get-Date) - $t1).TotalSeconds -lt 15)
+    # Usually 0.2 s. Up to 30 s when the first browser was closed before its block lists were compiled: they are compiled again.
+    do { Start-Sleep -Milliseconds 200; $new.Refresh() } while ($new.MainWindowTitle -notmatch 'Before the update' -and ((Get-Date) - $t1).TotalSeconds -lt 60)
     $facts.newTitle = $new.MainWindowTitle
+    $facts.titleMs = [int]((Get-Date) - $t1).TotalMilliseconds
+    if ($facts.newTitle -notmatch 'Before the update') { $facts.serverSaw = (Get-Content $log -Tail 5) -join ' '
+      $facts.statusNow = [U]::Text([U]::FindWindowExW($new.MainWindowHandle, [IntPtr]::Zero, 'msctls_statusbar32', [NullString]::Value))
+      $facts.processesNow = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) } |
+        ForEach-Object { "$($_.Name) $($_.ProcessId) of $($_.ParentProcessId), started $([int]($_.CreationDate - $t0).TotalMilliseconds) ms, cpu $([int](($_.KernelModeTime + $_.UserModeTime) / 10000)) ms, $($_.ThreadCount) threads, $([IO.Path]::GetDirectoryName($_.ExecutablePath).Substring($app.Length))" }) }
     $dash2 = Open-Dash $new.MainWindowHandle
     Start-Sleep -Milliseconds 300
     $facts.newText = Get-UpdateText $dash2
@@ -307,6 +313,7 @@ try {
     $facts.listOffered = (Wait-Text $dash 'is available' 15).Text
     Press $dash
     $facts.changedList = (Wait-Text $dash 'failed' 60).Text
+    $facts.changedListLeft = "list kept: $((Hash "$app\crisp-revoked.bin") -eq $listBefore), leftovers: $(@(Get-ChildItem "$app\.update" -Force -ErrorAction SilentlyContinue).Name -join ' ')"
     $checks.changed_list_refused = $facts.listOffered -match 'newer list of revoked certificates' -and $facts.changedList -match 'does not match the signed size and SHA-256' -and
       (Hash "$app\crisp-revoked.bin") -eq $listBefore -and -not (Test-Path "$app\.update")
 

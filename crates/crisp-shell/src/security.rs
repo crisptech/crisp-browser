@@ -197,7 +197,30 @@ impl Connection {
     }
 }
 
-fn host_of(url: &str) -> String {
+/// The site behind an address without encryption: anyone on the network between here and there can read
+/// and change what goes over it. None for encrypted addresses and for this PC, which has no network
+/// in between.
+pub fn plain_host(url: &str) -> Option<String> {
+    let url = url.trim();
+    if !url.get(..7)?.eq_ignore_ascii_case("http://") {
+        return None;
+    }
+    let host = host_of(url).to_ascii_lowercase();
+    let name = if host.starts_with('[') { host.split_inclusive(']').next() } else { host.split(':').next() }.unwrap_or("").trim_end_matches('.');
+    let here = name == "localhost" || name.ends_with(".localhost") || name == "[::1]" || name.parse::<std::net::Ipv4Addr>().is_ok_and(|a| a.is_loopback());
+    (!here).then_some(host)
+}
+
+/// Whether to ask before a page sends what was typed into it: a form of a secure page goes to a plain
+/// address. `method` is that of this request; a redirect that turned it into a GET carries
+/// only what the secure site put into the address.
+pub fn form_in_the_clear(page: &str, to: &str, form: bool, redirect: bool, method: &str) -> Option<String> {
+    let secure = page.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"));
+    let carries = if redirect { !method.eq_ignore_ascii_case("GET") } else { form };
+    if secure && carries { plain_host(to) } else { None }
+}
+
+pub fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let host = &rest[..end];
@@ -234,6 +257,34 @@ mod tests {
         assert_eq!(classify("CurlErrorDomain", 1), Some(Failure::Other));
         assert_eq!(classify("WebKitErrorDomain", 104), Some(Failure::Blocked));
         assert_eq!(classify("WebKitErrorDomain", 103), Some(Failure::Port));
+    }
+
+    #[test]
+    fn plain_addresses_are_known_and_this_pc_is_not_one() {
+        for (url, host) in [("http://a.example/x", "a.example"), ("HTTP://A.example:8080/", "a.example:8080"), ("http://user@a.example?q", "a.example"), ("http://127.0.0.1.evil.example/", "127.0.0.1.evil.example"),
+            ("http://localhost.evil.example/", "localhost.evil.example"), ("http://192.168.1.1/", "192.168.1.1"), ("http://[2001:db8::1]:80/", "[2001:db8::1]:80"), ("http://notlocalhost/", "notlocalhost")] {
+            assert_eq!(plain_host(url).as_deref(), Some(host), "{url}");
+        }
+        for url in ["https://a.example/", "http://localhost:3000/", "http://LOCALHOST./", "http://dev.localhost/", "http://127.0.0.1:80/", "http://127.9.9.9/", "http://[::1]:8080/", "blob:http://a.example/1", "data:,x", "about:blank", "", "http:/"] {
+            assert_eq!(plain_host(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn only_data_from_a_secure_page_is_asked_about() {
+        let (page, plain) = ("https://a.example/form", "http://b.example/do");
+        let asks = |page, to, form, redirect, method| form_in_the_clear(page, to, form, redirect, method).is_some();
+        assert!(asks(page, plain, true, false, "POST"));
+        assert!(asks(page, plain, true, false, "GET"));
+        // The form went to a secure address, which sent it on.
+        assert!(asks(page, plain, true, true, "POST"));
+        assert!(!asks(page, plain, true, true, "GET"));
+        // Links, secure targets, pages that are not secure to begin with, and no page at all.
+        assert!(!asks(page, plain, false, false, "GET"));
+        assert!(!asks(page, "https://b.example/do", true, false, "POST"));
+        assert!(!asks("http://a.example/form", plain, true, false, "POST"));
+        assert!(!asks("", plain, true, false, "POST"));
+        assert!(!asks(page, "http://localhost:3000/do", true, false, "POST"));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 ﻿{
-    "zip":  "crisp-0.18.0-win64.zip",
-    "passed":  8,
-    "of":  8,
+    "zip":  "crisp-0.19.0-win64.zip",
+    "passed":  9,
+    "of":  9,
     "checks":  {
                    "starts_from_the_zip":  true,
                    "https_page_loads":  true,
@@ -10,14 +10,15 @@
                    "nothing_loaded_from_the_build":  true,
                    "revoked_site_refused":  true,
                    "video_plays":  true,
+                   "files_moved_in_still_load":  true,
                    "profile_in_localappdata":  true
                },
     "facts":  {
                   "zipMB":  89.8,
-                  "unzipMs":  1359,
+                  "unzipMs":  1364,
                   "files":  116,
                   "unpackedMB":  201.5,
-                  "windowMs":  135,
+                  "windowMs":  139,
                   "title":  "Web browser - Wikipedia - Crisp",
                   "connection":  "Secure (HTTPS)",
                   "blocking":  "Blocking 112,715 rules",
@@ -44,6 +45,7 @@
                               },
                   "revokedSite":  "Not loaded: certificate revoked - Crisp",
                   "revokedSiteAttempts":  1,
+                  "afterMovingFiles":  "116 files, \u0027played 4.0 RB - Crisp\u0027",
                   "video":  "played 4.0 RB - Crisp"
               }
 }

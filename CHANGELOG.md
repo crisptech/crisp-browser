@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.19.0 - 2026-12-21
+
+- Crisp asks before a form on a secure page sends what you typed without encryption. "Do not send" is the
+  button that is chosen. Up to 0.18.0 such forms went out without a word.
+- Crisp asks before it saves a file that comes over plain HTTP, or passed a plain HTTP site on its way,
+  because someone on the network could have swapped it. Files from this PC (localhost) are not asked about.
+- Closed a leak: data that a page sends while you leave it (3 kinds), and requests that a page waits for, followed
+  a redirect from HTTPS to plain HTTP. They are blocked now, like other parts of a secure page.
+- Fixed: after an update that was downloaded within seconds of Crisp's first start in a new folder, no page loaded
+  any more, not even after a restart. This version also repairs a copy that is already in that state.
+- Measured for the first time: 33 kinds of page parts asked for over plain HTTP by secure pages, directly,
+  through redirects and from frames and workers. None get through now; the leak above is what 0.18.0 let through.
+- One more condition for the README's warning about real accounts is true: 3 of 6. The warning stays for now.
+- The README said there is no Google code in Crisp. That was wrong: ANGLE and some image, font and compression
+  libraries were written by Google. It says so now. Crisp still never contacts Google by itself.
+- For developers: `trial\mixed-shell.ps1` checks all of this with made-up sites (33 checks), and
+  `trial\video-shell.ps1` takes `-Exe`.
+
 ## 0.18.0 - 2026-12-21
 
 - Crisp can save passwords and fill them in. After you sign in to a site, a bar at the bottom offers to save

@@ -1,0 +1,22 @@
+{
+    "checks":  {
+                   "the made-up secure site works":  true,
+                   "a form: asks, and No sends nothing":  true,
+                   "a form in the address: asks, and No sends nothing":  true,
+                   "a form sent on by a secure site: asks, and No sends nothing":  true,
+                   "a form a script sends: asks, and No sends nothing":  true,
+                   "a form for a new tab: asks, and No sends nothing":  true,
+                   "a form for a window the page opened: asks, and No sends nothing":  true,
+                   "a form in a secure frame of a plain page: asks, and No sends nothing":  true,
+                   "a form of a sandboxed frame for a window it opened: asks, and No sends nothing":  true,
+                   "Yes sends the form, asked once though the site sends it on":  true,
+                   "no question for a secure form, a later plain page, or a plain page\u0027s form":  true,
+                   "a plain file: asks first":  true,
+                   "a file a secure site sends on: asks first":  true,
+                   "a secure file by way of a plain site: asks first":  true,
+                   "a link that saves, sent on; Yes saves: asks first":  true,
+                   "Save link as, plain address sent on to a secure one: asks first":  true,
+                   "no question for a secure file":  true,
+                   "asked again after No and another click":  true
+               }
+}

@@ -2,6 +2,7 @@
 # side by side, then the speed test alone because it measures time. About 5 minutes; each lane may use
 # 15% of the processor. Prints one line per check, writes results\check-all.json, and ends with
 # exit code 1 if anything failed. The full output of each check is in tmp\check-all\.
+# The two mixed checks need the test build as well (see mixed-shell.ps1).
 # Usage: powershell -File trial\check-all.ps1 [-Only theme,tls] [-Package] [-NoSpeed]
 #   -Only     just the checks whose name contains one of these words
 #   -Package  also the packaged zip in dist\ (scripts\package.ps1 first)
@@ -14,13 +15,13 @@ $counted = '(?m)^\s*(\d+) of \1 checks passed'
 $passLine = '(?m)^PASS'
 # name, script, arguments, what the output must contain
 $lanes = @(
-    @(  @('theme', 'theme-shell', '', $counted), @('downloads', 'downloads-shell', '', $counted), @('sleep', 'sleep-shell', '', $counted),
+    @(  @('theme', 'theme-shell', '', $counted), @('downloads', 'downloads-shell', '', $counted), @('sleep', 'sleep-shell', '', $counted), @('mixed-asks', 'mixed-shell', '-Part asks', $counted),
         @('mitigations', 'mitigations-shell', '', '(?m)^WebKitNetworkProcess\.exe\s+True\s+True\s+True\s+True\s+True'),
         @('security', 'security-shell', '', '(?m)^score: (9\d|100) of 100')),
     @(  @('upload', 'upload-shell', '', $counted), @('library', 'library-shell', '', $counted), @('page', 'page-shell', '', $counted), @('net', 'net-shell', '', $counted),
         @('tabs', 'tabs-shell', '', $counted), @('repaint', 'repaint-shell', '', $counted), @('video', 'video-shell', '', '(?s)(\d+) of \1 videos played.*Media Source[^\n]*frames drawn: RBR'),
         @('audio', 'audio-shell', '', $passLine), @('gpu', 'gpu-shell', '', $counted), @('smoke', 'smoke-shell', '', 'score (9\d|100)/100')),
-    @(  @('revoked', 'revoked-shell', '', $counted), @('probe-page', 'probe-shell', '', 'this process: 7 of 7 blocked'),
+    @(  @('revoked', 'revoked-shell', '', $counted), @('mixed-parts', 'mixed-shell', '-Part parts', $counted), @('probe-page', 'probe-shell', '', 'this process: 7 of 7 blocked'),
         @('probe-gpu', 'probe-shell', '-Process gpu', 'this process: 7 of 7 blocked'), @('probe-network', 'probe-shell', '-Process network', 'this process: 6 of 7 blocked'),
         @('file', 'file-shell', '', $counted), @('block', 'block-shell', '', $passLine), @('blur', 'blur-shell', '', $passLine),
         @('cookie', 'cookie-shell', '', 'on disk: no; read back after restart: yes')),
