@@ -1,0 +1,16 @@
+{
+    "checks":  {
+                   "300 small files at once":  true,
+                   "three 20 MB files at once":  true,
+                   "gzip":  true,
+                   "answers in pieces":  true,
+                   "no length, ended by closing":  true,
+                   "headers after the body":  true,
+                   "redirect with a body":  true,
+                   "empty answers":  true,
+                   "cut off after 10 bytes":  true,
+                   "cut off after 300 kB":  true,
+                   "80 stopped by the page":  true,
+                   "multipart image":  true
+               }
+}

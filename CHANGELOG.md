@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.17.2 - 2026-12-21
+
+- Excalidraw rarely stays blank now. Its drawing area often never appeared: 16 of 20 loads with
+  0.17.1, 1 of 50 with this version. Its connection often stops for good when a browser sends
+  anything in the middle of a large download, and Crisp did so on every visit. The one blank load
+  got stuck on the same large file, for a reason not found yet. (Brave got stuck too, in 8 of 12
+  loads, when a test asked for more files during the download on purpose.)
+- Crisp no longer downloads the file that describes a site as an installable app, because it cannot
+  install sites. That is one request less on every site that has one.
+- For developers: `trial\net-shell.ps1` checks that everything a server sends reaches the page (12 checks).
+
 ## 0.17.1 - 2026-12-21
 
 - Newer WebKit: the engine that shows web pages is now from 2026-12-20, 246 changes newer than the one in

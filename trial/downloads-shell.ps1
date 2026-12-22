@@ -200,6 +200,15 @@ try {
   if ($q) { foreach ($m in 0x0466, 0x0111) { [U]::PostMessage($q, $m, [IntPtr]7, [IntPtr]::Zero) | Out-Null }; Start-Sleep -Seconds 1 }
   $d = Dialog 2; if ($d -ne [IntPtr]::Zero) { Cancel $d }
 
+  # The 40 MB keep coming while the dialog is open: Crisp keeps the first part and then makes the server wait.
+  Pause
+  Click 50 370
+  $d = Dialog
+  Start-Sleep -Seconds 2
+  Save-As $d "$outside\big.bin"
+  $sha = if (Wait { Test-Path "$outside\big.bin" } 30) { (Get-FileHash "$outside\big.bin").Hash } else { 'not saved' }
+  Check '40 MB after a slow answer to the dialog' ($sha -eq $want) $sha.Substring(0, [math]::Min(16, $sha.Length))
+
   # The network process dying: the download ends and leaves nothing.
   Set-Asking $false
   Pause

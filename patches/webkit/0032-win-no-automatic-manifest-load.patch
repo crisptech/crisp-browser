@@ -1,0 +1,17 @@
+diff --git a/Source/WebCore/html/HTMLLinkElement.cpp b/Source/WebCore/html/HTMLLinkElement.cpp
+index 9a478d95a3..335c7948aa 100644
+--- a/Source/WebCore/html/HTMLLinkElement.cpp
++++ b/Source/WebCore/html/HTMLLinkElement.cpp
+@@ -418,8 +418,12 @@ void HTMLLinkElement::process()
+ 
+ #if ENABLE(APPLICATION_MANIFEST)
+     if (isApplicationManifest()) {
++        // Nothing on Windows installs sites as apps, so the manifest is only loaded when the browser asks for it
++        // (WebPage::getApplicationManifest()), not for every page that has one.
++#if !PLATFORM(WIN)
+         if (RefPtr loader = document->loader())
+             loader->loadApplicationManifest({ });
++#endif
+         return;
+     }
+ #endif // ENABLE(APPLICATION_MANIFEST)

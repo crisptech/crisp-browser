@@ -15,7 +15,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.17.1):
+All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.17.2):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -59,7 +59,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.17.1: 116 files, 94.1 MB zipped, 211.2 MB unpacked): `crisp.exe`,
+- Contents (0.17.2: 116 files, 94.1 MB zipped, 211.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the list of revoked
@@ -67,7 +67,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,637 places in 0.17.1), so the zip does not carry the builder's
+  path of the same length (3,637 places in 0.17.2), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (8 of 8): the zip unpacks to a temporary folder outside
@@ -553,10 +553,13 @@ Security checks (the results feed the "Security status" table above):
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
   page from a web server that tries to load a local file.
-- `trial\downloads-shell.ps1`: downloads from a local server (28 checks, about 75 seconds): hostile
+- `trial\downloads-shell.ps1`: downloads from a local server (29 checks, about 80 seconds): hostile
   names, a connection cut off, a refused certificate, downloads a page starts by itself, the Save As
-  dialog, stopping, closing the tab or the browser, and the network process dying. Files only go to a
+  dialog (also with 40 MB on the way while it is open), stopping, closing the tab or the browser, and the network process dying. Files only go to a
   temporary folder.
+- `trial\net-shell.ps1`: everything a local server sends reaches the page, whole and in order (12 checks,
+  about 6 seconds): 300 small files at once, three of 20 MB, packed answers, answers in pieces, without a
+  length, cut off, or stopped by the page.
 - `trial\page-shell.ps1`: zoom, find in page and what the right-click menu offers (20 checks, about
   30 seconds). `-Exe` runs either script on another build.
 - `trial\upload-shell.ps1`: uploads and the box for a page's questions (26 checks, about 25 seconds):
@@ -783,6 +786,17 @@ processor core busy when a page stored a picked file in IndexedDB. crisp.exe giv
 0030 lets crisp.exe tell a page whether to use its dark look (`WKViewSetUseDarkAppearance`), which
 WebKit's Windows port took from nowhere. It sets what `prefers-color-scheme` answers and the colours of
 WebKit's own scroll bars and form controls, and works on a page that is already open.
+
+0031 and 0032 fix pages that stayed blank on excalidraw.com. Measured from this PC with a small program
+that uses the same curl library, with Node and with Brave: the whole connection to that server often goes
+dead, without an error, when the browser sends anything while a lot of data is on the way. Windows' counters show the
+message sent again and never confirmed. The same test on two other hosts never failed (0 of 32 runs).
+WebKit's curl code paused every download at its first bytes until the page had accepted the answer, a few
+milliseconds later, and then had to tell the server to go on. 0031 keeps those bytes in memory instead and
+only pauses after 4 MB, for example while a Save As dialog is open. 0032 stops WebKit from fetching the web
+app manifest of every page, which nothing in Crisp uses. Blank pages in 20 loads each, side by side: 16
+before, 5 with 0032 alone, 0 with both. In 30 more loads with both, 1 stayed blank: the same large script
+never finished, and what set it off is not known yet.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows

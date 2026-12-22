@@ -16,19 +16,19 @@
                    "newer_list_goes_in":  true
                },
     "facts":  {
-                  "oldZip":  "crisp-0.17.1-win64.zip",
+                  "oldZip":  "crisp-0.17.2-win64.zip",
                   "newZipMB":  96.8,
-                  "builtInKeyText":  "Crisp 0.17.1, built 2026-12-21. Revoked certificates as of 2026-12-20. Crisp checks only when you press the button (it asks github.com).",
+                  "builtInKeyText":  "Crisp 0.17.2, built 2026-12-21. Revoked certificates as of 2026-12-20. Crisp checks only when you press the button (it asks github.com).",
                   "builtInKey":  "d7bfe621169873fd...",
-                  "idleText":  "Crisp 0.17.1, built 2026-12-21. Revoked certificates as of 2026-12-20. Crisp checks only when you press the button (it asks github.com).",
+                  "idleText":  "Crisp 0.17.2, built 2026-12-21. Revoked certificates as of 2026-12-20. Crisp checks only when you press the button (it asks github.com).",
                   "changedFile":  "Update failed: the update file\u0027s signature is not valid: refused",
-                  "checkMs":  105,
+                  "checkMs":  110,
                   "changedZip":  "Update failed: the download does not match the signed size and SHA-256: refused",
                   "escapingZip":  "Update failed: the zip holds files outside its folder: refused",
                   "installText":  "Crisp 99.0.0 is downloaded and checked. It goes in when you restart or close Crisp.",
-                  "installMs":  889,
+                  "installMs":  1110,
                   "zipRequests":  3,
-                  "restartMs":  496,
+                  "restartMs":  554,
                   "oldEnded":  true,
                   "newTitle":  "Before the update - Crisp",
                   "newText":  "Crisp 99.0.0, built 2026-12-21. Revoked certificates as of 2026-12-20. Crisp checks only when you press the button (it asks github.com).",
@@ -39,7 +39,7 @@
                   "listOffered":  "Crisp 99.0.0 is the newest version. A newer list of revoked certificates is available (2026-12-21, 25.5 MB, signature checked).",
                   "changedList":  "Update failed: the download does not match the signed size and SHA-256: refused",
                   "listInstalled":  "The list of revoked certificates of 2026-12-21 is in place. Crisp uses it after a restart.",
-                  "listInstallMs":  215,
+                  "listInstallMs":  107,
                   "listAfterRestart":  "Crisp 99.0.0, built 2026-12-21. Revoked certificates as of 2026-12-21. Crisp checks only when you press the button (it asks github.com)."
               }
 }

@@ -1,0 +1,193 @@
+diff --git a/Source/WebCore/platform/network/curl/CurlRequest.cpp b/Source/WebCore/platform/network/curl/CurlRequest.cpp
+index bac5cc204d..1a14dcd380 100644
+--- a/Source/WebCore/platform/network/curl/CurlRequest.cpp
++++ b/Source/WebCore/platform/network/curl/CurlRequest.cpp
+@@ -104,7 +104,7 @@ void CurlRequest::resume()
+     // In the file scheme, invokeDidReceiveResponse() is done first. 
+     // Then StartWithJobManager is called with completeDidReceiveResponse and start transfer with libcurl.
+ 
+-    // http : didReceiveHeader => didReceiveData[PAUSE] => invokeDidReceiveResponse => (MainThread)curlDidReceiveResponse => completeDidReceiveResponse[RESUME] => didReceiveData
++    // http : didReceiveHeader => didReceiveData[KEEP DATA] => invokeDidReceiveResponse => (MainThread)curlDidReceiveResponse => completeDidReceiveResponse => deliverData
+     // file : invokeDidReceiveResponseForFile => (MainThread)curlDidReceiveResponse => completeDidReceiveResponse => didReceiveData
+ 
+     ASSERT(isMainThread());
+@@ -364,41 +364,87 @@ size_t CurlRequest::didReceiveData(std::span<const uint8_t> receivedData)
+ #endif
+ 
+     if (needToInvokeDidReceiveResponse()) {
+-        // Pause until completeDidReceiveResponse() is called.
++        // Data is kept until completeDidReceiveResponse() is called.
++        m_isWaitingForResponseCompletion = true;
+         invokeDidReceiveResponse(m_response, [this] {
+             runOnWorkerThreadIfRequired([this, protectedThis = Ref { *this }]() {
+-                if (isCompletedOrCancelled() || !m_curlHandle)
+-                    return;
+-
+-                // Unpause a connection
+-                m_curlHandle->pause(CURLPAUSE_CONT);
++                deliverDataReceivedBeforeResponseCompletion();
+             });
+         });
+-
+-        return CURL_WRITEFUNC_PAUSE;
+     }
+ 
+-    m_totalReceivedSize += receivedData.size();
++    if (m_isWaitingForResponseCompletion) {
++        // The answer usually takes milliseconds. Pausing right away would make curl close and reopen the
++        // HTTP/2 stream's window, which sends the server a message in the middle of the download. Some servers
++        // stop answering on the whole connection then. So only pause when the answer takes long (a question
++        // to the user, for example) and much data comes in.
++        static constexpr size_t maximumSizeToKeep = 4 * MB;
++        if (m_dataReceivedBeforeResponseCompletion.size() + receivedData.size() > maximumSizeToKeep) {
++            m_isPausedForResponseCompletion = true;
++            return CURL_WRITEFUNC_PAUSE;
++        }
+ 
+-    if (receivedData.size()) {
+-        if (m_multipartHandle) {
+-            m_multipartHandle->didReceiveMessage(receivedData);
+-            if (m_multipartHandle->hasError())
++        m_dataReceivedBeforeResponseCompletion.append(receivedData);
++        return receivedData.size();
++    }
++
++    if (!deliverData(receivedData))
+ #if LIBCURL_VERSION_NUM >= 0x075700
+-                return CURL_WRITEFUNC_ERROR;
++        return CURL_WRITEFUNC_ERROR;
+ #else
+-                return 0;
++        return 0;
+ #endif
+-        } else {
+-            callClient([buffer = SharedBuffer::create(receivedData)](CurlRequest& request, CurlRequestClient& client) mutable {
+-                client.curlDidReceiveData(request, WTF::move(buffer));
+-            });
+-        }
+-    }
+ 
+     return receivedData.size();
+ }
+ 
++bool CurlRequest::deliverData(std::span<const uint8_t> receivedData)
++{
++    m_totalReceivedSize += receivedData.size();
++
++    if (!receivedData.size())
++        return true;
++
++    if (m_multipartHandle) {
++        m_multipartHandle->didReceiveMessage(receivedData);
++        return !m_multipartHandle->hasError();
++    }
++
++    callClient([buffer = SharedBuffer::create(receivedData)](CurlRequest& request, CurlRequestClient& client) mutable {
++        client.curlDidReceiveData(request, WTF::move(buffer));
++    });
++    return true;
++}
++
++void CurlRequest::deliverDataReceivedBeforeResponseCompletion()
++{
++    ASSERT(m_isWaitingForResponseCompletion);
++
++    m_isWaitingForResponseCompletion = false;
++    bool isPaused = std::exchange(m_isPausedForResponseCompletion, false);
++    auto data = std::exchange(m_dataReceivedBeforeResponseCompletion, { });
++    auto result = std::exchange(m_resultReceivedBeforeResponseCompletion, std::nullopt);
++    m_mustInvokeCancelTransfer = false;
++
++    if (isCompletedOrCancelled() || !m_curlHandle) {
++        // The scheduler no longer knows a transfer that has ended, so it does not clean up after it.
++        if (result)
++            finalizeTransfer();
++        return;
++    }
++
++    bool isDelivered = deliverData(data.span());
++
++    if (result) {
++        didCompleteTransfer(isDelivered ? *result : CURLE_WRITE_ERROR);
++        return;
++    }
++
++    // Data that could not be delivered makes the next call of didReceiveData() or didCompleteTransfer() fail.
++    if (isPaused)
++        m_curlHandle->pause(CURLPAUSE_CONT);
++}
++
+ void CurlRequest::didReceiveHeaderFromMultipart(Vector<String>&& headers)
+ {
+     if (isCompletedOrCancelled())
+@@ -449,6 +495,19 @@ void CurlRequest::didCompleteTransfer(CURLcode result)
+         return;
+     }
+ 
++    if (m_isWaitingForResponseCompletion) {
++        // The client gets the response and the data first. From here on the scheduler does not know this
++        // transfer, so cancel() has to clean up. It may have run just before it could see that.
++        m_resultReceivedBeforeResponseCompletion = result;
++        m_mustInvokeCancelTransfer = true;
++        if (isCancelled())
++            didCancelTransfer();
++        return;
++    }
++
++    if (result == CURLE_OK && m_multipartHandle && m_multipartHandle->hasError())
++        result = CURLE_WRITE_ERROR;
++
+     // Newer versions of curl/OpenSSL report CURLE_RECV_ERROR or CURLE_PARTIAL_FILE
+     // when a server closes the connection to signal end-of-body on responses with
+     // no Content-Length and no chunked encoding. This is valid HTTP/1.1 behavior,
+@@ -522,6 +581,7 @@ void CurlRequest::finalizeTransfer()
+     m_formDataStream.clean();
+     m_multipartHandle = nullptr;
+     m_curlHandle = nullptr;
++    m_dataReceivedBeforeResponseCompletion = { };
+ }
+ 
+ int CurlRequest::didReceiveDebugInfo(curl_infotype type, std::span<const char> data)
+diff --git a/Source/WebCore/platform/network/curl/CurlRequest.h b/Source/WebCore/platform/network/curl/CurlRequest.h
+index 3b060605bb..a892969376 100644
+--- a/Source/WebCore/platform/network/curl/CurlRequest.h
++++ b/Source/WebCore/platform/network/curl/CurlRequest.h
+@@ -32,6 +32,7 @@
+ #include "CurlResponse.h"
+ #include "ProtectionSpace.h"
+ #include "ResourceRequest.h"
++#include <atomic>
+ #include <wtf/MonotonicTime.h>
+ #include <wtf/Noncopyable.h>
+ #include <wtf/TZoneMalloc.h>
+@@ -107,6 +108,8 @@ private:
+     size_t willSendData(char*, size_t, size_t);
+     size_t didReceiveHeader(String&&);
+     size_t didReceiveData(std::span<const uint8_t>);
++    bool deliverData(std::span<const uint8_t>);
++    void deliverDataReceivedBeforeResponseCompletion();
+     void didReceiveHeaderFromMultipart(Vector<String>&&) override;
+     void didReceiveDataFromMultipart(std::span<const uint8_t>) override;
+     void didCompleteFromMultipart() override;
+@@ -158,7 +161,7 @@ private:
+     bool m_didReceiveResponse { false };
+     bool m_didNotifyResponse { false };
+     bool m_didReturnFromNotify { false };
+-    bool m_mustInvokeCancelTransfer { false };
++    std::atomic<bool> m_mustInvokeCancelTransfer { false };
+     Function<void()> m_responseCompletionHandler;
+ 
+     bool m_captureExtraMetrics;
+@@ -166,6 +169,12 @@ private:
+     HTTPHeaderMap m_requestHeaders;
+     MonotonicTime m_performStartTime;
+     size_t m_totalReceivedSize { 0 };
++
++    // Used on the worker thread only: what arrives between the response and completeDidReceiveResponse().
++    bool m_isWaitingForResponseCompletion { false };
++    bool m_isPausedForResponseCompletion { false };
++    Vector<uint8_t> m_dataReceivedBeforeResponseCompletion;
++    std::optional<CURLcode> m_resultReceivedBeforeResponseCompletion;
+ };
+ 
+ } // namespace WebCore
