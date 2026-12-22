@@ -70,6 +70,19 @@ webkit_api! {
     WKPageConfigurationSetUserContentController: fn(Ref, Ref);
     WKUserContentControllerCreate: fn() -> Ref;
     WKUserContentControllerAddUserContentFilter: fn(Ref, Ref);
+    // Patch 0033: a script and its messages in a world the page cannot reach. The second argument
+    // of the script is the time (0: before the page's own scripts), the third main frames only.
+    WKUserScriptCreateWithSourceInWorld: fn(Ref, u32, bool, Ref) -> Ref;
+    WKUserContentControllerAddUserScript: fn(Ref, Ref);
+    WKUserContentControllerAddScriptMessageHandlerInWorld: fn(Ref, Ref, Ref, unsafe extern "C" fn(Ref, Ref, *const c_void), *const c_void);
+    WKScriptMessageGetBody: fn(Ref) -> Ref;
+    WKScriptMessageGetFrameInfo: fn(Ref) -> Ref;
+    WKFrameInfoGetIsMainFrame: fn(Ref) -> bool;
+    WKFrameInfoCopySecurityOrigin: fn(Ref) -> Ref;
+    WKFrameInfoGetPage: fn(Ref) -> Ref;
+    WKCompletionListenerComplete: fn(Ref, Ref);
+    WKGetTypeID: fn(Ref) -> u32;
+    WKStringGetTypeID: fn() -> u32;
     WKUserContentExtensionStoreCreate: fn(Ref) -> Ref;
     WKUserContentExtensionStoreCompile: fn(Ref, Ref, Ref, *const c_void, RuleListFunction);
     WKUserContentExtensionStoreLookup: fn(Ref, Ref, *const c_void, RuleListFunction);

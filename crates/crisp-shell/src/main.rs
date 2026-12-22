@@ -41,6 +41,7 @@ mod library;
 mod lowlabel;
 mod menu;
 mod newtab;
+mod passwords;
 mod revoked;
 mod security;
 mod settings;
@@ -95,6 +96,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
 }
 
 fn main() {
+    passwords::keep_out_of_crash_reports();
     let opts = parse_args(std::env::args().skip(1)).and_then(|o| revoked::use_list(o.revoked_list.clone()).map(|_| o));
     let opts = match opts {
         Ok(o) => o,

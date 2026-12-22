@@ -17,6 +17,7 @@ use crate::history;
 use crate::keys::{self, Action};
 use crate::library::{self, View};
 use crate::menu;
+use crate::passwords::{self, Secret};
 use crate::security::{self, Connection};
 use crate::settings;
 use crate::sleep;
@@ -64,7 +65,14 @@ const WM_MENU_ITEM: u32 = WM_APP + 11;
 const WM_NEW_TAB_PAGE: u32 = WM_APP + 12;
 /// wParam: 1 when Tab went past the end of the page, 0 when Shift+Tab went past its start.
 const WM_TAKE_FOCUS: u32 = WM_APP + 13;
+/// wParam: a tab whose sign-in form or typed password changed.
+const WM_PASSWORDS: u32 = WM_APP + 14;
 const BLANK: &str = "about:blank";
+/// Finds sign-in forms and fills them. The page's own scripts cannot reach its world.
+const PASSWORD_SCRIPT: &str = include_str!("passwords.js");
+const PASSWORD_WORLD: &str = "Crisp";
+/// An offer to save a password stays over the pages a sign-in leads through for this long.
+const OFFER_TIME: Duration = Duration::from_secs(60);
 /// More matches than this are shown as "more than".
 const MAX_MATCHES: u32 = 1000;
 
@@ -94,6 +102,12 @@ const ID_FIND_COUNT: u16 = 130;
 const ID_BOOKMARK_PAGE: u16 = 131;
 const ID_BOOKMARKS: u16 = 132;
 const ID_HISTORY: u16 = 133;
+const ID_PASSWORDS: u16 = 140;
+const ID_LOGIN_LABEL: u16 = 141;
+const ID_LOGIN_USER: u16 = 142;
+const ID_LOGIN_DO: u16 = 143;
+const ID_LOGIN_NEVER: u16 = 144;
+const ID_LOGIN_CLOSE: u16 = 145;
 /// The themes, in the order of the menu.
 const ID_THEMES: u16 = 134;
 const THEMES: [(theme::Choice, &str); 3] = [(theme::Choice::System, "Match Windows"), (theme::Choice::Light, "Light"), (theme::Choice::Dark, "Dark")];
@@ -158,6 +172,61 @@ struct Tab {
     new: bool,
     /// The new tab page was requested; the next commit is that page.
     new_pending: bool,
+    /// The sign-in form the page shows, waiting to be filled.
+    form: Option<Form>,
+    /// What was typed into a form of this tab, until the user says whether to save it.
+    offer: Option<Offer>,
+    /// A WM_PASSWORDS for the tab is on its way.
+    passwords_posted: bool,
+}
+
+/// The page's question what to fill in. It is answered once: by a click on Fill, or with nothing
+/// when it is dropped. The answer reaches the document that asked and no other.
+struct Reply(Ref);
+
+impl Reply {
+    fn send(self, text: &str) {
+        let wk = wk();
+        let s = wk.string(text);
+        // SAFETY: the listener is ours and was not answered yet; forgetting self keeps Drop from
+        // answering it again.
+        unsafe { (wk.WKCompletionListenerComplete)(self.0, s) };
+        wk.release(s);
+        wk.release(self.0);
+        std::mem::forget(self);
+    }
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        // SAFETY: as in send; null is JavaScript's undefined.
+        unsafe { (wk().WKCompletionListenerComplete)(self.0, std::ptr::null()) };
+        wk().release(self.0);
+    }
+}
+
+struct Form {
+    site: String,
+    reply: Reply,
+    /// The user closed the bar or used it already. The shortcut still fills.
+    quiet: bool,
+}
+
+struct Offer {
+    /// Tells offers apart, so the bar never shows the name of another one.
+    number: usize,
+    site: String,
+    /// The user name to show, and the one the page had.
+    user: String,
+    typed: String,
+    password: Secret,
+    /// The form was one to change a password.
+    change: bool,
+    at: Instant,
+    /// The form was sent for sure, or something happened since that says so.
+    sent: bool,
+    /// Checked against what is saved: whether it changes a login that is there.
+    known: Option<bool>,
 }
 
 impl Tab {
@@ -178,7 +247,31 @@ struct Controls {
     menu: HWND,
     tabs: HWND,
     find: FindBar,
+    login: LoginBar,
     status: HWND,
+}
+
+/// The bar that offers to save a password or to fill one in, above the find bar.
+#[derive(Clone, Copy)]
+struct LoginBar {
+    label: HWND,
+    user: HWND,
+    action: HWND,
+    never: HWND,
+    close: HWND,
+}
+
+impl LoginBar {
+    fn all(&self) -> [HWND; 5] {
+        [self.label, self.user, self.action, self.never, self.close]
+    }
+}
+
+/// What the login bar is about.
+#[derive(Clone, Copy, PartialEq)]
+enum Login {
+    Save,
+    Fill,
 }
 
 /// The bar above the status bar, hidden until Ctrl+F.
@@ -213,6 +306,14 @@ struct App {
     /// The profile folder, where the dashboard saves settings.
     profile: PathBuf,
     finding: bool,
+    login: Option<Login>,
+    /// When the login bar came up. It moves what is under the mouse, so it takes no click at first.
+    login_since: Instant,
+    /// The offer whose user name is in the bar.
+    offer_shown: usize,
+    next_offer: usize,
+    /// The last trouble with the password file, so it is told once and not on every page.
+    password_trouble: String,
     /// The right-click menu that is open: its tab and the link and picture under the mouse.
     menu: (usize, String, String),
     /// Ctrl+wheel movement not yet turned into a zoom step.
@@ -325,6 +426,11 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 ram_cap: ram_cap_mb.saturating_mul(1 << 20),
                 profile: opts.profile.clone(),
                 finding: false,
+                login: None,
+                login_since: Instant::now(),
+                offer_shown: 0,
+                next_offer: 1,
+                password_trouble: String::new(),
                 menu: Default::default(),
                 wheel: 0,
                 saving: false,
@@ -342,6 +448,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
             let dir = wk.string(&rules_dir.to_string_lossy());
             let r = ((wk.WKUserContentControllerCreate)(), (wk.WKUserContentExtensionStoreCreate)(dir));
             wk.release(dir);
+            watch_sign_ins(r.0);
             r
         };
         with_app(|a| {
@@ -426,6 +533,13 @@ unsafe fn create_controls(hwnd: HWND, instance: HINSTANCE) -> Controls {
             count: child("STATIC", "", SS_LEFT, 0, ID_FIND_COUNT),
             close: child("BUTTON", "Close", button, 0, ID_FIND_CLOSE),
         },
+        login: LoginBar {
+            label: child("STATIC", "", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 0, ID_LOGIN_LABEL),
+            user: child("EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, ID_LOGIN_USER),
+            action: child("BUTTON", "Save", button, 0, ID_LOGIN_DO),
+            never: child("BUTTON", "Never for this site", button, 0, ID_LOGIN_NEVER),
+            close: child("BUTTON", "Not now", button, 0, ID_LOGIN_CLOSE),
+        },
         status: child("msctls_statusbar32", "", SBARS_SIZEGRIP, 0, ID_STATUS),
     }
 }
@@ -436,7 +550,7 @@ fn make_font(scale: f64) -> HFONT {
 
 fn set_font(c: &Controls, font: HFONT) {
     let bar = [c.back, c.forward, c.reload, c.address, c.go, c.new_tab, c.close_tab, c.privacy, c.menu, c.tabs, c.status];
-    for h in bar.into_iter().chain(c.find.all()) {
+    for h in bar.into_iter().chain(c.find.all()).chain(c.login.all()) {
         // SAFETY: h is a live child window; WM_SETFONT takes the font handle.
         unsafe { SendMessageW(h, WM_SETFONT, font as usize, 1) };
     }
@@ -556,6 +670,9 @@ fn open_tab(config: Option<Ref>, opener: Option<usize>, url: Option<&str>, activ
             has_files: false,
             new: false,
             new_pending: false,
+            form: None,
+            offer: None,
+            passwords_posted: false,
         };
         // Opened in the background; select_tab below hides the old view and shows this one.
         let at = a.tabs.open(tab, false);
@@ -630,7 +747,12 @@ fn sleep_tab(id: usize) {
     let Some((view, page, hwnd)) = with_app(|a| {
         let i = a.tabs.position(|t| t.id == id)?;
         let t = a.tabs.get(i)?;
-        (i != a.tabs.active() && !t.asleep).then_some((t.view, t.page, t.hwnd))
+        if i == a.tabs.active() || t.asleep {
+            return None;
+        }
+        let t = a.tabs.get_mut(i)?;
+        t.form = None;
+        Some((t.view, t.page, t.hwnd))
     })
     .flatten() else {
         return;
@@ -750,7 +872,7 @@ fn check_memory() {
                 let waiting = a.block.pending.iter().any(|(id, _)| *id == t.id);
                 let has_opener = t.opener.is_some_and(|o| a.tabs.position(|x| x.id == o).is_some());
                 let has_popup = a.tabs.position(|x| x.opener == Some(t.id)).is_some();
-                Seen { id: t.id, page: t.page, idle_ms: t.left_at.elapsed().as_millis() as u64, asleep: t.asleep, keep: i == active || waiting || has_opener || has_popup || t.has_files }
+                Seen { id: t.id, page: t.page, idle_ms: t.left_at.elapsed().as_millis() as u64, asleep: t.asleep, keep: i == active || waiting || has_opener || has_popup || t.has_files || t.offer.as_ref().is_some_and(|o| o.known.is_some()) }
             })
             .collect();
         (a.ram_cap, seen)
@@ -1185,6 +1307,305 @@ fn close_find() {
     layout();
 }
 
+/// Adds the script that finds sign-in forms to every page, and hears what it says.
+fn watch_sign_ins(controller: Ref) {
+    let wk = wk();
+    let (source, world, name) = (wk.string(PASSWORD_SCRIPT), wk.string(PASSWORD_WORLD), wk.string("crisp"));
+    // SAFETY: controller is live; WebKit keeps what it needs of the strings and the script.
+    unsafe {
+        let script = (wk.WKUserScriptCreateWithSourceInWorld)(source, 0, true, world);
+        (wk.WKUserContentControllerAddUserScript)(controller, script);
+        (wk.WKUserContentControllerAddScriptMessageHandlerInWorld)(controller, name, world, on_sign_in, std::ptr::null());
+        wk.release(script);
+    }
+    [source, world, name].into_iter().for_each(|s| wk.release(s));
+}
+
+/// The site whose passwords the page of `tab` may use or save, from the address WebKit committed,
+/// not from anything the page says.
+fn password_site(id: usize) -> Option<String> {
+    let page = with_tab(id, |t| (!t.asleep && !t.error && !t.is_new()).then_some(t.page)).flatten().filter(|p| !p.is_null())?;
+    // SAFETY: page belongs to a live tab.
+    passwords::site(&wk().take_url(unsafe { (wk().WKPageCopyCommittedURL)(page) }))
+}
+
+/// The script in a page saw a sign-in form, or one being sent.
+unsafe extern "C" fn on_sign_in(message: Ref, listener: Ref, _info: *const c_void) {
+    let wk = wk();
+    // SAFETY: message and listener are live for this callback. The listener is retained for Reply,
+    // which answers it once whatever happens below.
+    let (reply, page, claimed, text) = unsafe {
+        let reply = Reply((wk.WKRetain)(listener));
+        let (frame, body) = ((wk.WKScriptMessageGetFrameInfo)(message), (wk.WKScriptMessageGetBody)(message));
+        if frame.is_null() || body.is_null() || !(wk.WKFrameInfoGetIsMainFrame)(frame) || (wk.WKGetTypeID)(body) != (wk.WKStringGetTypeID)() {
+            return;
+        }
+        let origin = (wk.WKFrameInfoCopySecurityOrigin)(frame);
+        let (scheme, host, port) = (wk.take_string((wk.WKSecurityOriginCopyProtocol)(origin)), wk.take_string((wk.WKSecurityOriginCopyHost)(origin)), (wk.WKSecurityOriginGetPort)(origin));
+        wk.release(origin);
+        // An IPv6 host comes without its brackets.
+        let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host };
+        let claimed = if port == 0 { format!("{scheme}://{host}") } else { format!("{scheme}://{host}:{port}") };
+        (reply, (wk.WKFrameInfoGetPage)(frame), claimed, wk.read_string(body))
+    };
+    let text = Secret::new(text);
+    let Some(id) = with_app(|a| a.tabs.iter().find(|t| !t.page.is_null() && t.page == page).map(|t| t.id)).flatten() else { return };
+    // Both the address of the tab and the origin of the document must agree on the site. A page
+    // locked in by its server's sandbox has no origin and gets nothing.
+    let Some(site) = password_site(id).filter(|s| passwords::site(&claimed).as_ref() == Some(s)) else { return };
+    let mut parts = text.text().splitn(4, '\n');
+    let number = with_app(|a| {
+        a.next_offer += 1;
+        a.next_offer
+    })
+    .unwrap_or_default();
+    let kind = parts.next().unwrap_or_default();
+    with_tab(id, |t| match kind {
+        "form" | "again" => t.form = Some(Form { site, reply, quiet: kind == "again" }),
+        "noform" => t.form = None,
+        "gone" => {
+            if let Some(o) = t.offer.as_mut().filter(|o| o.site == site) {
+                o.sent = true;
+            }
+        }
+        "used" | "maybe" => {
+            let change = parts.next() == Some("change");
+            let (user, password) = (parts.next().unwrap_or_default().trim().to_string(), Secret::new(parts.next().unwrap_or_default().to_string()));
+            let sent = kind == "used";
+            match &mut t.offer {
+                // The same once more: what the user may have typed in the bar stays.
+                Some(o) if o.site == site && o.typed == user && o.password.text() == password.text() => o.sent |= sent,
+                // A PIN or code asked for after the sign-in, not the password.
+                Some(o) if o.site == site && o.sent && !o.typed.is_empty() && user.is_empty() && !change => {}
+                _ => t.offer = Some(Offer { number, site, user: user.clone(), typed: user, password, change, at: Instant::now(), sent, known: None }),
+            }
+        }
+        _ => {}
+    });
+    post_passwords(id);
+}
+
+/// One message is enough however often the page speaks up before it is handled.
+fn post_passwords(id: usize) {
+    if with_tab(id, |t| std::mem::replace(&mut t.passwords_posted, true)) == Some(false) {
+        // SAFETY: posting to our own window; the tab id travels in wParam.
+        unsafe { PostMessageW(main_hwnd(), WM_PASSWORDS, id, 0) };
+    }
+}
+
+/// Decides whether an offer to save is worth showing, then shows what there is for the tab.
+fn passwords_changed(id: usize) {
+    // Most pages have no sign-in form; the file is not opened for them.
+    let wanted = with_tab(id, |t| {
+        t.passwords_posted = false;
+        t.form.is_some() || t.offer.is_some()
+    }) == Some(true);
+    let trouble = if wanted { library::read_passwords().err().unwrap_or_default() } else { String::new() };
+    let is_news = with_app(|a| !trouble.is_empty() && std::mem::replace(&mut a.password_trouble, trouble.clone()) != trouble);
+    if is_news == Some(true) {
+        notice(main_hwnd(), &trouble);
+    }
+    // Taken out while it is checked: that asks Windows to open saved passwords.
+    // With the file out of reach nothing is known, so nothing is offered until it is.
+    if trouble.is_empty() && let Some(mut o) = with_tab(id, |t| t.offer.take()).flatten() {
+        let worth = o.known.is_some() || !o.sent || {
+            let found = library::worth_saving(&o.site, &o.user, &o.password, o.change);
+            if let Some((user, known)) = found.clone() {
+                (o.user, o.known) = (user, Some(known));
+            }
+            found.is_some()
+        };
+        with_tab(id, |t| {
+            if worth && t.offer.is_none() {
+                t.offer = Some(o);
+            }
+        });
+    }
+    if with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.id)).flatten() == Some(id) {
+        show_login_bar();
+    }
+}
+
+/// Shows, changes or hides the bar for the tab that is shown.
+fn show_login_bar() {
+    let site = with_app(|a| a.tabs.get(a.tabs.active()).and_then(|t| t.form.as_ref().filter(|f| !f.quiet).map(|f| f.site.clone()))).flatten();
+    let users = site.as_deref().map(library::users).unwrap_or_default();
+    let changed = with_app(|a| {
+        let bar = a.c.login;
+        let t = a.tabs.get(a.tabs.active())?;
+        let offer = t.offer.as_ref().and_then(|o| Some((o, o.known?)));
+        let before = window_text(bar.label);
+        let now = match (offer, site.as_deref()) {
+            (Some((o, known)), _) => {
+                let site = passwords::shown(&o.site);
+                let label = if known { format!("Replace the saved password for {site}? User name:") } else { format!("Save this password for {site}? User name:") };
+                // Only for another offer: the user may have corrected the name.
+                if std::mem::replace(&mut a.offer_shown, o.number) != o.number {
+                    set_text(bar.user, &o.user);
+                }
+                set_text(bar.label, &label);
+                set_text(bar.action, if known { "Replace" } else { "Save" });
+                set_text(bar.close, "Not now");
+                Some(Login::Save)
+            }
+            (None, Some(site)) if !users.is_empty() => {
+                let site = passwords::shown(site);
+                let label = match users.as_slice() {
+                    [u] if u.is_empty() => format!("There is a saved password for {site}."),
+                    [u] => format!("There is a saved password for {u} on {site}."),
+                    _ => format!("There are {} saved passwords for {site}.", users.len()),
+                };
+                set_text(bar.label, &label);
+                set_text(bar.action, if users.len() == 1 { "Fill in" } else { "Fill in..." });
+                set_text(bar.close, "Close");
+                Some(Login::Fill)
+            }
+            _ => None,
+        };
+        let other = std::mem::replace(&mut a.login, now) != now;
+        if other {
+            a.login_since = Instant::now();
+        }
+        Some((other || now.is_some() && window_text(bar.label) != before, t.hwnd))
+    });
+    if let Some(Some((true, view))) = changed {
+        layout();
+        // What is hidden now must not keep the keyboard.
+        // SAFETY: plain queries, live windows.
+        unsafe {
+            let focus = GetFocus();
+            if IsWindowVisible(focus) == 0 && with_app(|a| a.c.login.all().contains(&focus)) == Some(true) {
+                SetFocus(view);
+            }
+        }
+    }
+}
+
+/// The bar's first button, or Enter in its text box.
+fn login_action() {
+    const SETTLED: Duration = Duration::from_millis(500);
+    if with_app(|a| a.login_since.elapsed() < SETTLED) == Some(true) {
+        return;
+    }
+    match with_app(|a| a.login).flatten() {
+        Some(Login::Save) => save_offer(),
+        Some(Login::Fill) => fill_password(),
+        None => {}
+    }
+}
+
+fn save_offer() {
+    let Some((id, user, mut offer)) = with_app(|a| {
+        let i = a.tabs.active();
+        let user = window_text(a.c.login.user).trim().to_string();
+        let t = a.tabs.get_mut(i)?;
+        Some((t.id, user, t.offer.take()?))
+    })
+    .flatten() else {
+        return;
+    };
+    let replace = offer.known == Some(true) && user == offer.user;
+    let mut saved = library::save_password(&offer.site, &user, &offer.password, replace);
+    // Not what the bar said: the name was changed to one that has a password, or another window saved it.
+    if saved == Ok(false) && ask::confirm(main_hwnd(), &format!("There is a password for {user} on {} already. Replace it?", passwords::shown(&offer.site)), "Replace", "Cancel") {
+        saved = library::save_password(&offer.site, &user, &offer.password, true);
+    }
+    if saved != Ok(true) {
+        // Kept, so nothing typed is lost and it can be tried again.
+        offer.at = Instant::now();
+        with_tab(id, |t| {
+            t.offer.get_or_insert(offer);
+        });
+    }
+    if let Err(e) = saved {
+        notice(main_hwnd(), &e);
+    }
+    show_login_bar();
+}
+
+/// The bar's Close or Not now.
+fn dismiss_login() {
+    with_app(|a| {
+        let (i, login) = (a.tabs.active(), a.login);
+        let Some(t) = a.tabs.get_mut(i) else { return };
+        match login {
+            Some(Login::Save) => t.offer = None,
+            _ => {
+                if let Some(f) = t.form.as_mut() {
+                    f.quiet = true;
+                }
+            }
+        }
+    });
+    show_login_bar();
+}
+
+fn never_save() {
+    let site = with_app(|a| {
+        let i = a.tabs.active();
+        a.tabs.get_mut(i)?.offer.take().map(|o| o.site)
+    });
+    if let Some(Some(site)) = site
+        && let Err(e) = library::never_ask(&site)
+    {
+        notice(main_hwnd(), &e);
+    }
+    show_login_bar();
+}
+
+/// Fills the form of the tab that is shown, after a click or the shortcut. With more than one login
+/// for the site a menu asks which.
+fn fill_password() {
+    let Some((id, site)) = with_app(|a| a.tabs.get(a.tabs.active()).and_then(|t| t.form.as_ref().map(|f| (t.id, f.site.clone())))).flatten() else { return };
+    let users = library::users(&site);
+    let user = match users.as_slice() {
+        [] => return,
+        [one] => one.clone(),
+        many => match choose_user(many) {
+            Some(i) => many[i].clone(),
+            None => return,
+        },
+    };
+    let Some(password) = library::password(&site, &user) else {
+        return notice(main_hwnd(), "Windows cannot open this password at the moment. It was left as it is.");
+    };
+    // The menu can stay open for a while: the tab must still be shown, at the same site.
+    let shown = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.id)).flatten();
+    if shown != Some(id) || password_site(id).as_ref() != Some(&site) {
+        return;
+    }
+    let Some((form, view)) = with_tab(id, |t| t.form.take().map(|f| (f, t.hwnd))).flatten() else { return };
+    if form.site == site {
+        let answer = Secret::new(format!("{site}\n{user}\n{}", password.text()));
+        form.reply.send(answer.text());
+        // SAFETY: live view window.
+        unsafe { SetFocus(view) };
+    }
+    show_login_bar();
+}
+
+fn choose_user(users: &[String]) -> Option<usize> {
+    const TPM_BOTTOMALIGN: u32 = 0x20;
+    const TPM_RETURNCMD: u32 = 0x100;
+    let (hwnd, bar) = with_app(|a| (a.hwnd, a.c.login))?;
+    let mut rc = RECT::default();
+    // SAFETY: the menu is created, shown and destroyed here; its texts outlive AppendMenuW.
+    let chosen = unsafe {
+        let m = CreatePopupMenu();
+        for (i, u) in users.iter().enumerate() {
+            let text = wide(if u.is_empty() { "(no user name)".to_string() } else { u.replace('&', "&&") });
+            AppendMenuW(m, MF_STRING, i + 1, text.as_ptr());
+        }
+        let at = if IsWindowVisible(bar.action) != 0 { bar.action } else { hwnd };
+        GetWindowRect(at, &mut rc);
+        let (y, flags) = if at == hwnd { (rc.bottom, TPM_BOTTOMALIGN) } else { (rc.top, TPM_BOTTOMALIGN) };
+        let n = TrackPopupMenu(m, flags | TPM_RETURNCMD, rc.left, y, 0, hwnd, std::ptr::null());
+        DestroyMenu(m);
+        n
+    };
+    usize::try_from(chosen).ok()?.checked_sub(1).filter(|&i| i < users.len())
+}
+
 /// Zooms the page shown: one level up or down, or back to 100%.
 fn zoom(up: Option<bool>) {
     let Some((page, percent)) = with_app(|a| {
@@ -1220,6 +1641,7 @@ fn show_menu(by_keyboard: bool) {
         (ID_BOOKMARKS, "Bookmarks\tCtrl+Shift+O"),
         (ID_HISTORY, "History\tCtrl+H"),
         (ID_DOWNLOADS, "Downloads\tCtrl+J"),
+        (ID_PASSWORDS, "Passwords"),
         (ID_PRIVACY, "Privacy dashboard\tCtrl+Shift+D"),
         (0, ""),
         (THEME, "Theme"),
@@ -1363,12 +1785,20 @@ unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, in
             t.no_downloads = false;
             t.fresh = true;
             t.has_files = false;
+            // The document that asked is gone.
+            t.form = None;
+            match &mut t.offer {
+                Some(o) if o.at.elapsed() > OFFER_TIME => t.offer = None,
+                Some(o) => o.sent = true,
+                None => {}
+            }
         }
         // The matches counted were on the page that is gone.
         if a.tabs.get(a.tabs.active()).is_some_and(|t| t.id == id) {
             set_text(a.c.find.count, "");
         }
     });
+    post_passwords(id);
     // SAFETY: posting to our own window; the tab id travels in wParam.
     unsafe {
         PostMessageW(main_hwnd(), WM_TAB_STATE, id, STATE_CHANGED);
@@ -1509,6 +1939,7 @@ fn show_address() {
             set_text(a.c.address, &t.url);
         }
     });
+    show_login_bar();
 }
 
 fn close_tab(i: usize) {
@@ -1603,8 +2034,25 @@ fn layout() {
             MoveWindow(a.c.tabs, 0, tabs_y, w, tabs_h, 1);
             let view_y = tabs_y + tabs_h;
             let find_h = if a.finding { bh + 2 * pad } else { 0 };
-            let view_h = (h - view_y - status_h - find_h).max(0);
-            let (mut x, y) = (pad, view_y + view_h + pad);
+            let login_h = if a.login.is_some() { bh + 2 * pad } else { 0 };
+            let view_h = (h - view_y - status_h - find_h - login_h).max(0);
+            // The text of the login bar takes what the rest leaves.
+            let y = view_y + view_h + pad;
+            let (b, save) = (a.c.login, a.login == Some(Login::Save));
+            let mut x = pad;
+            let rest: i32 = [(166.0, save), (64.0, true), (122.0, save), (64.0, true)].iter().map(|&(v, on)| if on { px(v) + pad } else { 0 }).sum();
+            let widest = ask::text_size(a.hwnd, a.font, &window_text(b.label), i32::MAX / 2).0 + px(4.0);
+            let label_w = widest.min(w - rest - 2 * pad).max(px(40.0));
+            for (hw, width, on, drop) in [(b.label, label_w, true, px(5.0)), (b.user, px(166.0), save, 0), (b.action, px(64.0), true, 0), (b.never, px(122.0), save, 0), (b.close, px(64.0), true, 0)] {
+                let on = on && a.login.is_some();
+                let at = if hw == b.close { x.max(w - width - pad) } else { x };
+                MoveWindow(hw, at, y + drop, width, bh - drop, 1);
+                ShowWindow(hw, if on { SW_SHOW } else { SW_HIDE });
+                if on {
+                    x += width + pad;
+                }
+            }
+            let (mut x, y) = (pad, view_y + view_h + login_h + pad);
             let b = a.c.find;
             for (hw, width, text) in [(b.label, 30.0, true), (b.text, 240.0, false), (b.next, 52.0, false), (b.previous, 64.0, false), (b.count, 170.0, true), (b.close, 52.0, false)] {
                 // Text sits lower than a button of the same height draws it.
@@ -1870,7 +2318,7 @@ fn move_focus(from: Option<HWND>, forward: bool) {
         let page = a.tabs.get(a.tabs.active()).map(|t| t.hwnd)?;
         let c = &a.c;
         let f = c.find;
-        let all = [c.back, c.forward, c.reload, c.address, c.go, c.new_tab, c.close_tab, c.privacy, c.menu, page, f.text, f.next, f.previous, f.close];
+        let all = [c.back, c.forward, c.reload, c.address, c.go, c.new_tab, c.close_tab, c.privacy, c.menu, page, c.login.user, c.login.action, c.login.never, c.login.close, f.text, f.next, f.previous, f.close];
         // SAFETY: plain queries of live windows.
         let stops: Vec<HWND> = all.into_iter().filter(|&h| Some(h) == from || unsafe { IsWindowEnabled(h) != 0 && IsWindowVisible(h) != 0 }).collect();
         Some((stops, page, c.address))
@@ -2071,6 +2519,19 @@ fn handle_key(msg: &MSG) -> bool {
             _ => {}
         }
     }
+    if !ctrl && with_app(|a| a.c.login.user) == Some(msg.hwnd) {
+        match vk {
+            VK_RETURN => {
+                login_action();
+                return true;
+            }
+            VK_ESCAPE => {
+                dismiss_login();
+                return true;
+            }
+            _ => {}
+        }
+    }
     if !ctrl && control_key(msg.hwnd, vk, shift) {
         return true;
     }
@@ -2081,6 +2542,7 @@ fn handle_key(msg: &MSG) -> bool {
         Action::BookmarkPage => bookmark_page(),
         Action::Bookmarks => open_library(View::Bookmarks),
         Action::History => open_library(View::History),
+        Action::FillPassword => fill_password(),
         Action::NewTab => new_blank_tab(),
         Action::CloseTab => close_active(),
         Action::FocusAddress => focus_address(),
@@ -2159,6 +2621,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ID_BOOKMARK_PAGE => bookmark_page(),
             ID_BOOKMARKS => open_library(View::Bookmarks),
             ID_HISTORY => open_library(View::History),
+            ID_PASSWORDS => open_library(View::Passwords),
+            ID_LOGIN_DO => login_action(),
+            ID_LOGIN_NEVER => never_save(),
+            ID_LOGIN_CLOSE => dismiss_login(),
             id => {
                 if let Some(&(choice, _)) = id.checked_sub(ID_THEMES).and_then(|i| THEMES.get(i as usize)) {
                     choose_theme(choice);
@@ -2187,6 +2653,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         downloads::WM_DOWNLOADS => downloads_changed(),
         WM_MENU_ITEM => menu_item(wp, lp as u32),
         WM_TAKE_FOCUS => move_focus(None, wp == 1),
+        WM_PASSWORDS => passwords_changed(wp),
         WM_NEW_TAB_PAGE => {
             let page = with_tab(wp, |t| t.page).filter(|p| !p.is_null());
             // SAFETY: page belongs to a live tab.
@@ -2261,6 +2728,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             save_history();
         }
         WM_DESTROY => {
+            // Answered while WebKit is still there.
+            with_app(|a| (0..a.tabs.iter().count()).for_each(|i| a.tabs.get_mut(i).into_iter().for_each(|t| t.form = None)));
             downloads::stop_all();
             downloads::close();
             save_history();

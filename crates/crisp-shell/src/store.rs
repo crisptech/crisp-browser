@@ -49,6 +49,14 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// Overwrites with zeros, which are valid UTF-8, in a way the compiler keeps.
+pub fn wipe(data: &mut [u8]) {
+    for b in data {
+        // SAFETY: b is a valid, exclusive reference.
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+}
+
 /// DATA_BLOB
 #[repr(C)]
 struct Blob {
@@ -84,7 +92,9 @@ fn crypt(name: &'static str, data: &[u8]) -> Option<Vec<u8>> {
         if f(&input, none, std::ptr::null(), none, none, UI_FORBIDDEN, &mut out) == 0 || out.data.is_null() {
             return None;
         }
-        let v = std::slice::from_raw_parts(out.data, out.len as usize).to_vec();
+        let theirs = std::slice::from_raw_parts_mut(out.data, out.len as usize);
+        let v = theirs.to_vec();
+        wipe(theirs);
         free(out.data.cast());
         Some(v)
     }

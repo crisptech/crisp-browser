@@ -221,7 +221,7 @@ fn show(owner: HWND, title: &str, message: &str, fields: &[Field], labels: &[&st
 }
 
 /// Width and height of a text broken into lines of at most `width`.
-unsafe fn text_size(hwnd: HWND, font: HFONT, text: &str, width: i32) -> (i32, i32) {
+pub unsafe fn text_size(hwnd: HWND, font: HFONT, text: &str, width: i32) -> (i32, i32) {
     const DT_EDITCONTROL: u32 = 0x2000;
     let w = wide(text);
     let mut r = RECT { left: 0, top: 0, right: width, bottom: 0 };

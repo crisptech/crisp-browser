@@ -11,12 +11,12 @@
 # 4 KB pieces to two SourceBuffers, then started with play(); it is checked the same way, and the page reports what
 # MediaSource.isTypeSupported says for H.264, AAC and H.266. The window is captured (PrintWindow,
 # this window only) to results/video-shell.png. Throwaway profile. About 20 s.
-param([int]$PlaySeconds = 8)
+param([int]$PlaySeconds = 8, [string]$Exe = '')
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
-$exe = Join-Path $repo 'target\release\crisp.exe'
+if (-not $Exe) { $Exe = Join-Path $repo 'target\release\crisp.exe' }
 $profile = Join-Path $root "profiles\video-$(Get-Date -Format yyyyMMddHHmmss)"
 $site = Join-Path $profile 'site'
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp", $site | Out-Null

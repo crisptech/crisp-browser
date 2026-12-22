@@ -1,5 +1,5 @@
 {
-    "secret":  "ac097e3df00f6647c232b38a",
+    "secret":  "0ac3024aaeb5871bfebd92e1",
     "set":  "set",
     "cookieFiles":  [
                         "Cookies.db 4096 bytes",
@@ -14,10 +14,10 @@
     "encryptedValueFiles":  [
                                 "Cookies.db-wal"
                             ],
-    "readBack":  "read:ac097e3df00f6647c232b38a",
+    "readBack":  "read:0ac3024aaeb5871bfebd92e1",
     "readBackOk":  true,
     "plainTextFilesAfterRead":  [
 
                                 ],
-    "profile":  "cookie-20261221175233"
+    "profile":  "cookie-20261221202123"
 }

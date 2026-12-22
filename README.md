@@ -9,13 +9,14 @@ dashboard shows its gaps in red until they are fixed.
 
 ## Security status (read before use)
 
-**Do not sign in to real accounts with this release.** Do not enter passwords, bank or card
+**Do not sign in to real accounts with this release.** That includes the new saved passwords: try them
+with test accounts. What has to happen before this warning goes is listed below the table. Do not enter passwords, bank or card
 details, or anything you would not want another program on your PC to read. Use it for
 public pages and test accounts only. This is a developer preview, measured on 2026-12-13 to
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.17.2):
+All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.18.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -30,6 +31,7 @@ All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.1
 | Downloaded files | Never opened by Crisp. Each is marked as coming from the internet before its first byte arrives, so Windows can warn before running it (not on FAT or exFAT disks, which cannot hold the mark). Incomplete files are deleted. The network process can only write to the one file the browser process created for it (`trial\downloads-shell.ps1`, 28 of 28). **Gap:** files are not checked against a list of known malware, beyond what your antivirus does. | Marked, and checked with Safe Browsing |
 | Uploaded files | Only the files you pick, never their folder. The browser process opens each one for reading and hands it to the network process, which still cannot open your files itself. A page cannot open the file window without a click, and a file that changed after you picked it is not sent (`trial\upload-shell.ps1`, 26 of 26; on 0.16.0 picked files never reached the page). | Picked files only |
 | Bookmarks and history | Kept on this PC only, in a `Private` folder of the profile that the sandboxed network process can neither read nor write (`crisp-guard probe --dir`; it can in the rest of the profile). History is encrypted with Windows DPAPI for your account. Bookmarks are a plain HTML file, so other programs running as you can read them. Address bar suggestions come from these two files only: nothing you type is sent anywhere until you press Enter (`trial\library-shell.ps1`, 21 of 21; 3 of 21 on 0.16.0, all of them checks that pass when the feature is missing). | Kept on the PC; synced through Brave's servers if you turn Brave Sync on |
+| Saved passwords | Kept on this PC only, in `Private\passwords.bin`, encrypted with Windows DPAPI for your account, sites and user names included; each password is encrypted once more by itself and opened only to be filled in, shown or compared. Offered only after you sign in, and only on HTTPS pages (and servers on this PC). Filled in only after you click, and only on the exact site it was saved for: same host name and port. The page's own scripts cannot see or reach the part of Crisp that fills the form. In 20 seconds of pressing "Fill in" while two sites kept replacing each other, the right one got its password and the other never did (`trial\passwords-shell.ps1`, 31 of 31). **Gaps:** as with cookies, other programs running as you can ask Windows to open the file. Windows does not ask for your PIN or password before Crisp shows one. A script a hostile page managed to run on the right site can read what you fill in there, as in other browsers. No one outside Crisp Tech has checked this code. | Encrypted; synced if you turn Brave Sync on |
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". It does not yet flag HTTPS pages that pull in plain HTTP parts. | Yes |
 | Phishing and malware warnings | **None** (Safe Browsing is a Google service; no replacement yet). | Yes |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
@@ -37,9 +39,20 @@ All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.1
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
-What would change this verdict: above all security updates actually shipping through the new
-update path (the signing key and the first release exist since 0.9.0; the first WebKit update made with
-the routine under "Keeping WebKit up to date" is in 0.17.1, and it has to go on like that).
+The warning at the top goes when all of these are true:
+
+| Needed | Now |
+|---|---|
+| WebKit's security fixes reach you within 14 days, three WebKit updates in a row | 1 of 3 (0.17.1, one day old) |
+| Crisp warns about known phishing and malware sites, without asking Google | No |
+| HTTPS pages that load parts over plain HTTP are blocked or marked | No |
+| Passwords and cookies are encrypted on disk, and filling is tested against hostile pages | Yes (0.18.0) |
+| Pages, the network process and the GPU process are sandboxed | Yes, with the gaps in the table |
+| Someone outside Crisp Tech has looked for holes in the sandbox and the passwords | No |
+
+One known gap is not on that list because it takes longer: parts of a page that come from another site
+(ads, embedded players) run in the same process as the page itself. In Brave they get their own.
+
 Crisp's 96 beats Brave's 66 on idle traffic (0 servers against 10) and on the sandbox (30 of 30
 against 20). The sandbox points count sandboxed processes, not what they can still do: Crisp's
 page and GPU processes pass all 7 probe checks and its network process 6.
@@ -59,7 +72,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.17.2: 116 files, 94.1 MB zipped, 211.2 MB unpacked): `crisp.exe`,
+- Contents (0.18.0: 116 files, 94.1 MB zipped, 211.3 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the list of revoked
@@ -67,7 +80,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,637 places in 0.17.2), so the zip does not carry the builder's
+  path of the same length (3,637 places in 0.18.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (8 of 8): the zip unpacks to a temporary folder outside
@@ -374,7 +387,7 @@ Alt and an underlined letter goes to that button or field.
 
 Keys: Ctrl+T new tab, Ctrl+W or Ctrl+F4 close tab, Ctrl+Tab and Ctrl+Shift+Tab switch tabs,
 Ctrl+L, Alt+D or F6 address bar, Enter go, Esc undo typing, F5 or Ctrl+R reload,
-Alt+Left and Alt+Right back and forward, Ctrl+F find, F3 and Shift+F3 (or Ctrl+G and
+Alt+Left and Alt+Right back and forward, Ctrl+Shift+L fill in the saved password, Ctrl+F find, F3 and Shift+F3 (or Ctrl+G and
 Ctrl+Shift+G) next and previous match, Ctrl and plus, minus or the mouse wheel zoom, Ctrl+0
 actual size, Ctrl+D bookmark this page, Ctrl+Shift+O bookmarks, Ctrl+H history, Ctrl+J
 downloads, Ctrl+Shift+D privacy dashboard. The Menu button lists most of them.
@@ -401,6 +414,26 @@ History: the History window (Ctrl+H) lists the pages you opened, newest first, t
 delete. It keeps 90 days and at most 10,000 pages. A page that changes its own address while you use
 it (a map you drag) leaves one entry. "Clear history..." deletes it; cookies and site data stay, so you
 stay signed in. Untick "Keep history on this PC" and no page is kept.
+
+Passwords: after you sign in to a site, a bar at the bottom offers to save the password. You can correct
+the user name there first. "Never for this site" stops the question for that site; "Not now" asks again next
+time. If you do nothing, the bar goes with the first page you open after a minute. When you come back to
+the site's sign-in form, the bar offers to fill it in: click "Fill in" or press Ctrl+Shift+L. With several
+logins a menu asks which. Nothing is filled in or sent by itself. After you change a password, the bar offers
+to replace the saved one. The Passwords window (Menu, then Passwords) searches, shows, changes and deletes
+them, and lists the sites you said never to ask about; deleting such a line makes Crisp ask again.
+What it does not do yet:
+
+- Import passwords from another browser, or export them. If you move to a new PC or Windows account, saved
+  passwords do not come along, so keep another copy of the ones you need.
+- Sign-in forms inside a frame from another address, or built from closed-off page components (archive.org).
+- User names typed on one page and the password on the next: the bar leaves the name for you to fill in.
+- Sign-in windows that close themselves at once take the offer to save with them.
+- Windows' own sign-in boxes (HTTP authentication), passkeys and one-time codes.
+
+Tried on the sign-in pages of 14 real sites with made-up logins and nothing sent (`trial\passwords-sites.ps1`,
+2026-12-21): name and password were filled in on 12. archive.org is the case above, and Wikipedia showed a check
+for robots instead of its form.
 
 Address bar: while you type, up to 8 pages from your history and bookmarks that contain every word
 are listed under it, bookmarks first, then pages you open often or lately. Up and Down pick one, Enter
@@ -548,7 +581,7 @@ Security checks (the results feed the "Security status" table above):
 - Run any of the shell tests with `powershell -File trial\quiet.ps1 -Script trial\<name>.ps1` to keep them
   off your screen: they run on a separate desktop that is never shown, at low priority, with a
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors). `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (25 runs in four lanes side by side, about 4
+- `trial\check-all.ps1` runs all of these that way (26 runs in four lanes side by side, about 4
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -569,6 +602,12 @@ Security checks (the results feed the "Security status" table above):
 - `trial\library-shell.ps1`: bookmarks, history and address bar suggestions (21 checks, about 15
   seconds), with a made-up bookmarks file to import, and whether the network process can open the
   private folder.
+- `trial\passwords-shell.ps1`: saving, filling, replacing, showing and deleting passwords (31 checks, about
+  85 seconds), with made-up logins and local pages. Some of those pages try to get a password they should not:
+  another port, a frame, a sandboxed page, a page without encryption, one that replaces the functions a
+  script needs, one that sends its form by itself, and two sites that keep replacing each other. It searches every file of the profile for the
+  passwords it typed. `trial\passwords-sites.ps1` fills made-up logins into 14 real sign-in pages (1 minute;
+  needs the `automation` build).
 - `trial\theme-shell.ps1`: the title bar, the light and dark themes, the new tab page and the keyboard
   (25 checks, about 45 seconds). It counts bright pixels in each window in both themes, looks for a
   white flash when a dark tab opens, and repeats the toolbar at 150% text size.
@@ -798,6 +837,13 @@ app manifest of every page, which nothing in Crisp uses. Blank pages in 20 loads
 before, 5 with 0032 alone, 0 with both. In 30 more loads with both, 1 stayed blank: the same large script
 never finished, and what set it off is not known yet.
 
+0033 lets crisp.exe run a script in a JavaScript world of its own in every page, and hear from it
+(`WKUserScriptCreateWithSourceInWorld`, `WKUserContentControllerAddScriptMessageHandlerInWorld`). WebKit has
+such worlds, but its C interface could only use the page's own, where a page can replace the functions the
+script calls and send messages in its name. Crisp's script finds sign-in forms and asks what to fill in; the
+answer comes when you click, and WebKit delivers it only to the document that asked. The browser process decides
+which site it is from the address it loaded itself.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 20 GB of disk.
@@ -880,26 +926,22 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    contact.
 3. **Daily use:** RAM cap with tab sleeping (done: 685 MB with 20 tabs), ad blocking that beats
    Brave on measured counts, local-only bookmarks (done), history (done), downloads (done) and settings,
-   themes (the classic Win95-style look and a dark one are done; others may follow), and the basics for safe
+   saved passwords (done), themes (the classic Win95-style look and a dark one are done; others may follow), and the basics for safe
    sign-in: a certificate error page (done), an HTTPS indicator (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard
    (done for the network process), revocation checks (done, from a list on the PC), and a way to ship security updates
    (built: signed updates on request; 0.9.0 is the first release that can receive one).
-   Then a password manager (planned, not built; it comes after the update path, because real
-   passwords should not go into a browser that cannot be patched). On the first saved password
-   you choose where logins live:
-   - **Built in:** each login encrypted with AES-256-GCM, the key wrapped with Windows DPAPI,
-     as cookies are now. This stops someone copying your profile to another PC or account; it
-     does not stop malware running as you.
+   Passwords are kept by Crisp itself since 0.18.0, encrypted with Windows DPAPI. This stops someone
+   copying your profile to another PC or account; it does not stop malware running as you. Next come import,
+   and asking Windows for your PIN before a password is shown. Later you can choose where they live:
+   - **Built in:** as now.
    - **Project Faraday:** the offline password vault, with a master password (Argon2id),
      auto-lock and one-time codes. You download the integration yourself, with its file name,
      source and size shown and its signature checked; the browser never fetches it in the
      background. Its limits are stated in the prompt too: like the built-in store, it cannot
      protect against malware, keyloggers or memory reading on your PC.
 
-   Only the browser process talks to the store or to Faraday, never the sandboxed page process
-   (checked with `trial\probe-shell.ps1`). A login is filled only after you click, and only
-   the one saved for the page's site. Faraday would answer the browser over a local pipe that
+   Only the browser process talks to the store or to Faraday, never the sandboxed page process. Faraday would answer the browser over a local pipe that
    only your Windows account can open, after checking the caller is Crisp, and only for narrow
    requests (the login for one site, saving a login, whether it is locked), never a full vault
    export. That pipe is a Faraday release of its own, before Crisp uses it.

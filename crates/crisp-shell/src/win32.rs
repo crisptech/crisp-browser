@@ -201,6 +201,7 @@ pub const ES_AUTOHSCROLL: u32 = 0x0080;
 pub const ES_NUMBER: u32 = 0x2000;
 pub const SS_LEFT: u32 = 0;
 pub const SS_NOPREFIX: u32 = 0x80;
+pub const SS_ENDELLIPSIS: u32 = 0x4000;
 pub const SS_EDITCONTROL: u32 = 0x2000;
 pub const BS_PUSHBUTTON: u32 = 0;
 pub const BS_DEFPUSHBUTTON: u32 = 1;

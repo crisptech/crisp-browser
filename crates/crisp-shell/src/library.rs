@@ -1,5 +1,6 @@
-//! Bookmarks and history as the user sees them: the two windows that list them, the box to add a
-//! bookmark, and what the rest of the browser asks for (recording a visit, suggestions).
+//! Bookmarks, history and saved passwords as the user sees them: the windows that list them, the box
+//! to add a bookmark, and what the rest of the browser asks for (recording a visit, suggestions,
+//! the logins of a site).
 
 use crate::ask::{self, Field, ask, notice};
 use crate::bookmarks::{self, Bookmark, Bookmarks, folder_text, parse_folder};
@@ -7,6 +8,7 @@ use crate::browser::{self, main_hwnd};
 use crate::filedialog::{self, ALL_FILES, Kind};
 use crate::history::{self, History, Suggestion};
 use crate::newtab;
+use crate::passwords::{self, Passwords, Secret};
 use crate::settings;
 use crate::store;
 use crate::suggest;
@@ -21,6 +23,7 @@ use std::ptr::null_mut;
 pub enum View {
     Bookmarks,
     History,
+    Passwords,
 }
 
 const ID_LIST: u16 = 320;
@@ -44,6 +47,7 @@ struct Data {
     profile: PathBuf,
     bookmarks: Bookmarks,
     history: History,
+    passwords: Passwords,
     keep: bool,
 }
 
@@ -53,6 +57,9 @@ struct Row {
     url: String,
     /// The bookmark behind the row; None in the History window.
     bookmark: Option<Bookmark>,
+    /// The site and user name behind a row of the Passwords window; no user name for a site that is
+    /// on the list of those never to ask about.
+    login: Option<(String, Option<String>)>,
 }
 
 /// Window handles and sizes, copied out before any message is sent: sending one can call back into
@@ -74,8 +81,8 @@ struct Win {
 thread_local! {
     static DATA: RefCell<Option<Data>> = const { RefCell::new(None) };
     static WINS: RefCell<Vec<Win>> = const { RefCell::new(Vec::new()) };
-    /// Rows shown, for bookmarks and history. The list asks for their text while it draws.
-    static ROWS: RefCell<[Vec<Row>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
+    /// Rows shown, for each view. The list asks for their text while it draws.
+    static ROWS: RefCell<[Vec<Row>; 3]> = const { RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
 }
 
 fn with<R>(f: impl FnOnce(&mut Data) -> R) -> Option<R> {
@@ -95,7 +102,7 @@ fn win_of(h: HWND) -> Option<Win> {
 /// Reads both files. The profile's private folder must exist.
 pub fn start(profile: &std::path::Path) {
     let dir = store::dir(profile);
-    let mut data = Data { profile: profile.to_path_buf(), bookmarks: Bookmarks::new(&dir), history: History::new(&dir), keep: !settings::load(profile).no_history };
+    let mut data = Data { profile: profile.to_path_buf(), bookmarks: Bookmarks::new(&dir), history: History::new(&dir), passwords: Passwords::new(&dir), keep: !settings::load(profile).no_history };
     let _ = data.bookmarks.refresh();
     data.history.load(now_unix());
     DATA.with(|d| *d.borrow_mut() = Some(data));
@@ -133,6 +140,56 @@ pub fn suggestions(typed: &str) -> Vec<Suggestion> {
         history::suggest(typed, d.history.pages(), d.bookmarks.list(), now_unix(), suggest::MAX)
     })
     .unwrap_or_default()
+}
+
+/// Takes over what other windows saved, and says what is wrong once.
+pub fn read_passwords() -> Result<(), String> {
+    let r = with(|d| d.passwords.refresh()).unwrap_or(Ok(()));
+    refresh(View::Passwords);
+    r
+}
+
+/// The user names saved for a site, the one used last first.
+pub fn users(site: &str) -> Vec<String> {
+    with(|d| d.passwords.for_site(site).into_iter().map(|l| l.user.clone()).collect()).unwrap_or_default()
+}
+
+pub fn password(site: &str, user: &str) -> Option<Secret> {
+    with(|d| d.passwords.for_site(site).into_iter().find(|l| l.user == user)?.password()).flatten()
+}
+
+/// Whether there is something to save: the user name to show, and whether that login exists. None
+/// when the password is saved already or the user does not want to be asked. `change`: the form asked
+/// for a new password, so one without a user name belongs to the only login there is. Any other
+/// field without a name may be for a PIN or a code, which must not replace a password.
+pub fn worth_saving(site: &str, user: &str, new: &Secret, change: bool) -> Option<(String, bool)> {
+    if !passwords::fits(user, new.text()) || with(|d| d.passwords.never().iter().any(|s| s == site)) != Some(false) {
+        return None;
+    }
+    let users = users(site);
+    let same = |u: &String| password(site, u).is_some_and(|p| p.text() == new.text());
+    let user = match users.as_slice() {
+        [only] if change && user.is_empty() => only,
+        _ => user,
+    };
+    let known = users.iter().find(|u| *u == user);
+    if known.is_some_and(same) || user.is_empty() && users.iter().any(same) {
+        return None;
+    }
+    Some((user.to_string(), known.is_some()))
+}
+
+/// False when that login exists and `replace` is not set.
+pub fn save_password(site: &str, user: &str, password: &Secret, replace: bool) -> Result<bool, String> {
+    let r = with(|d| d.passwords.save(site, user, password, replace, now_unix())).unwrap_or(Ok(false));
+    refresh(View::Passwords);
+    r
+}
+
+pub fn never_ask(site: &str) -> Result<(), String> {
+    let r = with(|d| d.passwords.never_ask(site)).unwrap_or(Ok(()));
+    refresh(View::Passwords);
+    r
 }
 
 /// What a new tab shows.
@@ -189,8 +246,8 @@ fn edit(owner: HWND, old: Option<&Bookmark>, new: Bookmark) {
     refresh(View::Bookmarks);
 }
 
-pub fn hwnds() -> [Option<HWND>; 2] {
-    [View::Bookmarks, View::History].map(|v| win(v).map(|w| w.hwnd))
+pub fn hwnds() -> [Option<HWND>; 3] {
+    [View::Bookmarks, View::History, View::Passwords].map(|v| win(v).map(|w| w.hwnd))
 }
 
 pub fn close_all() {
@@ -215,6 +272,7 @@ pub fn open(view: View, scale: f64) {
     let (class, title) = match view {
         View::Bookmarks => ("CrispBookmarks", "Bookmarks - Crisp"),
         View::History => ("CrispHistory", "History - Crisp"),
+        View::Passwords => ("CrispPasswords", "Passwords - Crisp"),
     };
     // SAFETY: Win32 window creation with NUL-terminated strings; registering an existing class
     // again fails harmlessly.
@@ -264,11 +322,12 @@ pub fn open(view: View, scale: f64) {
         let list = child("SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | LVS_OWNERDATA, WS_EX_CLIENTEDGE, ID_LIST);
         let keep = match view {
             View::History => child("BUTTON", "&Keep history on this PC (90 days; never sent anywhere)", WS_TABSTOP | BS_AUTOCHECKBOX, 0, ID_KEEP),
-            View::Bookmarks => null_mut(),
+            View::Bookmarks | View::Passwords => null_mut(),
         };
         let wanted: &[(u16, &str, f64)] = match view {
             View::Bookmarks => &[(ID_OPEN, "&Open", 72.0), (ID_EDIT, "&Change...", 80.0), (ID_DELETE, "&Delete", 72.0), (ID_IMPORT, "&Import...", 80.0), (ID_EXPORT, "&Export...", 80.0)],
             View::History => &[(ID_OPEN, "&Open", 72.0), (ID_DELETE, "&Delete", 72.0), (ID_CLEAR, "&Clear history...", 112.0)],
+            View::Passwords => &[(ID_EDIT, "S&how or change...", 112.0), (ID_OPEN, "&Open site", 80.0), (ID_DELETE, "&Delete...", 72.0)],
         };
         let button = |&(id, text, width): &(u16, &str, f64)| (id, child("BUTTON", text, WS_TABSTOP | if id == ID_OPEN { BS_DEFPUSHBUTTON } else { BS_PUSHBUTTON }, 0, id), width);
         let buttons = wanted.iter().map(button).collect();
@@ -277,6 +336,7 @@ pub fn open(view: View, scale: f64) {
         let columns = match view {
             View::Bookmarks => [("Name", 270.0), ("Address", 280.0), ("Folder", 175.0)],
             View::History => [("Title", 270.0), ("Address", 325.0), ("Last visit", 130.0)],
+            View::Passwords => [("Site", 325.0), ("User name", 270.0), ("Saved", 130.0)],
         };
         for (i, (name, width)) in columns.into_iter().enumerate() {
             let text = wide(name);
@@ -308,6 +368,11 @@ pub fn open(view: View, scale: f64) {
     }
     if view == View::Bookmarks
         && let Some(Err(e)) = with(|d| d.bookmarks.refresh())
+    {
+        notice(win(view).map_or(main_hwnd(), |w| w.hwnd), &e);
+    }
+    if view == View::Passwords
+        && let Err(e) = read_passwords()
     {
         notice(win(view).map_or(main_hwnd(), |w| w.hwnd), &e);
     }
@@ -356,13 +421,27 @@ fn rows(view: View, search: &str) -> Vec<Row> {
     let fits = |texts: &[&str]| words.is_empty() || { let all = texts.join(" ").to_lowercase(); words.iter().all(|w| all.contains(w)) };
     with(|d| match view {
         View::Bookmarks => {
-            let row = |b: &Bookmark| Row { cells: [b.title.clone(), b.url.clone(), folder_text(&b.folder)], url: b.url.clone(), bookmark: Some(b.clone()) };
+            let row = |b: &Bookmark| Row { cells: [b.title.clone(), b.url.clone(), folder_text(&b.folder)], url: b.url.clone(), bookmark: Some(b.clone()), login: None };
             d.bookmarks.list().iter().filter(|b| fits(&[&b.title, &b.url, &b.folder.join(" ")])).map(row).collect()
         }
         View::History => {
             let offset = local_offset();
-            let row = |p: &history::Page| Row { cells: [p.title.clone(), p.url.clone(), date_text(p.last.saturating_add_signed(offset))], url: p.url.clone(), bookmark: None };
+            let row = |p: &history::Page| Row { cells: [p.title.clone(), p.url.clone(), date_text(p.last.saturating_add_signed(offset))], url: p.url.clone(), bookmark: None, login: None };
             d.history.pages().filter(|p| fits(&[&p.title, &p.url])).map(row).collect()
+        }
+        View::Passwords => {
+            let offset = local_offset();
+            let row = |site: &String, user: Option<&String>, saved| Row {
+                cells: [passwords::shown(site).to_string(), user.cloned().unwrap_or_default(), saved],
+                url: format!("{site}/"),
+                bookmark: None,
+                login: Some((site.clone(), user.cloned())),
+            };
+            let mut out: Vec<Row> = d.passwords.logins().iter().map(|l| row(&l.site, Some(&l.user), date_text(l.changed.saturating_add_signed(offset)))).collect();
+            out.extend(d.passwords.never().iter().map(|s| row(s, None, "Never asks".to_string())));
+            out.retain(|r| fits(&[&r.cells[0], &r.cells[1]]));
+            out.sort_by(|a, b| a.cells.cmp(&b.cells));
+            out
         }
     })
     .unwrap_or_default()
@@ -374,10 +453,10 @@ fn refresh(view: View) {
     if view == View::Bookmarks {
         let _ = with(|d| d.bookmarks.refresh());
     }
-    let selected: Vec<(String, Option<Bookmark>)> = selection(&w).into_iter().map(|r| (r.url, r.bookmark)).collect();
+    let selected = selection(&w);
     let rows = rows(view, &window_text(w.search));
     let n = rows.len();
-    let again: Vec<usize> = if selected.is_empty() { Vec::new() } else { (0..n).filter(|&i| selected.iter().any(|s| s.0 == rows[i].url && s.1 == rows[i].bookmark)).collect() };
+    let again: Vec<usize> = if selected.is_empty() { Vec::new() } else { (0..n).filter(|&i| selected.iter().any(|s| s.url == rows[i].url && s.bookmark == rows[i].bookmark && s.login == rows[i].login)).collect() };
     ROWS.with(|r| r.borrow_mut()[view as usize] = rows);
     select(w.list, usize::MAX, false);
     // SAFETY: live list; it asks for the texts as it draws them.
@@ -394,6 +473,8 @@ fn refresh(view: View) {
         (n, View::Bookmarks) => format!("{n} bookmarks"),
         (1, View::History) => "1 page".to_string(),
         (n, View::History) => format!("{n} pages"),
+        (1, View::Passwords) => "1 entry".to_string(),
+        (n, View::Passwords) => format!("{n} entries"),
     });
     update_buttons(&w);
 }
@@ -403,6 +484,7 @@ fn empty_text(view: View, searching: bool, keep: bool) -> &'static str {
     match view {
         _ if searching => "Nothing matches the search.",
         View::Bookmarks => "No bookmarks yet. Press Ctrl+D on a page to bookmark it, or use Import to bring them from another browser.",
+        View::Passwords => "No passwords yet. Crisp offers to save one after you sign in to a site.",
         View::History if keep => "No pages yet. Pages you visit appear here.",
         View::History => "History is off. Turn it on below to keep the pages you visit.",
     }
@@ -444,13 +526,15 @@ fn selection(w: &Win) -> Vec<Row> {
 }
 
 fn update_buttons(w: &Win) {
-    let chosen = selection(w).len();
+    let picked = selection(w);
+    let chosen = picked.len();
+    let never = picked.iter().any(|r| matches!(r.login, Some((_, None))));
     let any = ROWS.with(|r| !r.borrow()[w.view as usize].is_empty());
     let all = with(|d| (!d.bookmarks.list().is_empty(), d.history.pages().next().is_some())).unwrap_or_default();
     for &(id, h, _) in &w.buttons {
         let on = match id {
             ID_OPEN => any,
-            ID_EDIT => chosen == 1,
+            ID_EDIT => chosen == 1 && !never,
             ID_DELETE => chosen > 0,
             ID_EXPORT => all.0,
             ID_CLEAR => all.1,
@@ -485,6 +569,23 @@ fn delete_selected(w: &Win) {
         let urls: Vec<String> = chosen.into_iter().map(|r| r.url).collect();
         with(|d| d.history.remove(&urls));
         save();
+    } else if w.view == View::Passwords {
+        let (logins, never): (Vec<_>, Vec<_>) = chosen.into_iter().filter_map(|r| r.login).partition(|l| l.1.is_some());
+        let logins: Vec<(String, String)> = logins.into_iter().map(|(s, u)| (s, u.unwrap_or_default())).collect();
+        let never: Vec<String> = never.into_iter().map(|(s, _)| s).collect();
+        let what = match logins.as_slice() {
+            // Only sites that are asked about again: nothing is lost.
+            [] => String::new(),
+            [(site, user)] if user.is_empty() => format!("Delete the password for {}?", passwords::shown(site)),
+            [(site, user)] => format!("Delete the password of {user} for {}?", passwords::shown(site)),
+            _ => format!("Delete {} passwords?", logins.len()),
+        };
+        if !what.is_empty() && !ask::confirm(w.hwnd, &format!("{what} This cannot be undone."), "Delete", "Cancel") {
+            return;
+        }
+        if let Some(Err(e)) = with(|d| d.passwords.delete(&logins, &never)) {
+            notice(w.hwnd, &e);
+        }
     } else {
         let gone: Vec<Bookmark> = chosen.into_iter().filter_map(|r| r.bookmark).collect();
         let what = match gone.as_slice() {
@@ -502,6 +603,30 @@ fn delete_selected(w: &Win) {
     // Nothing that is gone can stay selected.
     select(w.list, usize::MAX, false);
     refresh(w.view);
+}
+
+/// Shows a saved login, and saves what is changed in the box.
+fn edit_login(w: &Win, site: &str, user: &str) {
+    let Some(old) = password(site, user) else {
+        return notice(w.hwnd, "Windows cannot open this password at the moment. It was left as it is.");
+    };
+    let fields = [Field { label: "&Name:", value: user, choices: None }, Field { label: "&Password:", value: old.text(), choices: None }];
+    let Some(answer) = ask(w.hwnd, "Saved password", &format!("{}\n\nAnyone who can see your screen can read this. OK saves what you change.", passwords::shown(site)), &fields) else { return };
+    let mut answer = answer.into_iter();
+    let (name, new) = (answer.next().unwrap_or_default().trim().to_string(), Secret::new(answer.next().unwrap_or_default()));
+    if name == user && new.text() == old.text() {
+        return;
+    }
+    // The new one is safe before the old one goes.
+    let done = match save_password(site, &name, &new, name == user) {
+        Ok(false) => Err(format!("There is a password for {name} already. Nothing was changed.")),
+        Ok(true) if name != user => with(|d| d.passwords.delete(&[(site.to_string(), user.to_string())], &[])).unwrap_or(Ok(())),
+        r => r.map(|_| ()),
+    };
+    if let Err(e) = done {
+        notice(w.hwnd, &e);
+    }
+    refresh(View::Passwords);
 }
 
 fn import(w: &Win) {
@@ -612,8 +737,10 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_COMMAND if (wp >> 16) as u16 == BN_CLICKED => match wp as u16 {
             ID_OPEN => open_selected(&w),
             ID_EDIT => {
-                if let [Row { bookmark: Some(b), .. }] = selection(&w).as_slice() {
-                    edit(h, Some(b), b.clone());
+                match selection(&w).as_slice() {
+                    [Row { bookmark: Some(b), .. }] => edit(h, Some(b), b.clone()),
+                    [Row { login: Some((site, Some(user))), .. }] => edit_login(&w, site, user),
+                    _ => {}
                 }
             }
             ID_DELETE => delete_selected(&w),

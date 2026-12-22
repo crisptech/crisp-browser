@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.18.0 - 2026-12-21
+
+- Crisp can save passwords and fill them in. After you sign in to a site, a bar at the bottom offers to save
+  the password; when you come back, it offers to fill it in, with a click or Ctrl+Shift+L. Nothing is saved
+  or filled in without your click, and only the exact site a password was saved for gets it. They stay on this
+  PC, encrypted for your Windows account, sites and user names included. Name and password were filled in on 12 of
+  14 real sign-in pages (one uses a kind of form Crisp cannot see into yet, one showed a check for robots). Pages
+  load as fast as before (building a page 184 ms, was 183).
+- Menu, then Passwords: search, show, change and delete saved passwords.
+- Passwords cannot be imported or exported yet. If you move to another PC or Windows account they do not come
+  along, so keep another copy of the ones you need.
+- The README now lists what has to be true before its warning about real accounts goes: 2 of 6 are. Until then,
+  please try saved passwords with test accounts.
+- For developers: `trial\passwords-shell.ps1` checks saving and filling, also against hostile pages (31 checks).
+
 ## 0.17.2 - 2026-12-21
 
 - Excalidraw rarely stays blank now. Its drawing area often never appeared: 16 of 20 loads with

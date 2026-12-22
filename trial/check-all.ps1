@@ -24,7 +24,7 @@ $lanes = @(
         @('probe-gpu', 'probe-shell', '-Process gpu', 'this process: 7 of 7 blocked'), @('probe-network', 'probe-shell', '-Process network', 'this process: 6 of 7 blocked'),
         @('file', 'file-shell', '', $counted), @('block', 'block-shell', '', $passLine), @('blur', 'blur-shell', '', $passLine),
         @('cookie', 'cookie-shell', '', 'on disk: no; read back after restart: yes')),
-    @(  @('dashboard', 'dashboard-shell', '', $counted), @('tls', 'tls-shell', '', '(?m)^(\d+) of \1 as expected'), @('update', 'update-shell', '', $counted))
+    @(  @('passwords', 'passwords-shell', '', $counted), @('dashboard', 'dashboard-shell', '', $counted), @('tls', 'tls-shell', '', '(?m)^(\d+) of \1 as expected'), @('update', 'update-shell', '', $counted))
 )
 if ($Package) { $lanes[3] += , @('package', 'package-shell', '', $counted) }
 

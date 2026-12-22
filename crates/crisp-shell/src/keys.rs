@@ -9,6 +9,7 @@ pub enum Action {
     BookmarkPage,
     Bookmarks,
     History,
+    FillPassword,
     NewTab,
     CloseTab,
     FocusAddress,
@@ -43,6 +44,7 @@ pub fn shortcut(ctrl: bool, shift: bool, alt: bool, vk: u16) -> Option<Action> {
         (true, 0x4A) => Action::Downloads,           // Ctrl+J
         (true, 0x54) => Action::NewTab,              // Ctrl+T
         (true, 0x57) | (true, VK_F4) => Action::CloseTab, // Ctrl+W, Ctrl+F4
+        (true, 0x4C) if shift => Action::FillPassword, // Ctrl+Shift+L
         (true, 0x4C) | (false, VK_F6) => Action::FocusAddress, // Ctrl+L, F6
         (true, 0x52) | (false, VK_F5) => Action::Reload, // Ctrl+R, F5
         (true, VK_TAB) if shift => Action::PreviousTab,
@@ -91,6 +93,8 @@ mod tests {
         assert_eq!(s(true, true, 0x4F), Some(Action::Bookmarks));
         assert_eq!(s(true, false, 0x4F), None);
         assert_eq!(s(true, false, 0x48), Some(Action::History));
+        assert_eq!(s(true, true, 0x4C), Some(Action::FillPassword));
+        assert_eq!(s(true, false, 0x4C), Some(Action::FocusAddress));
         assert_eq!(s(true, false, VK_TAB), Some(Action::NextTab));
         assert_eq!(s(true, true, VK_TAB), Some(Action::PreviousTab));
         assert_eq!(s(true, false, 0x43), None, "Ctrl+C belongs to the page");

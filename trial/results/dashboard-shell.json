@@ -12,20 +12,20 @@
     "facts":  {
                   "score":  "95 / 100",
                   "guardScore":  95,
-                  "memoryLine":  "Using 148 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "memoryLine":  "Using 139 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
                   "rows":  {
                                "parts":  5,
                                "processes":  4,
                                "connections":  2
                            },
                   "guardProcesses":  4,
-                  "afterApply":  "Using 148 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "afterApply":  "Using 137 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
                   "settingsFile":  "# Crisp settings. Changed from the Menu, the privacy dashboard and the Downloads and History windows. ram-cap-mb=500",
                   "blankPageCpuMsPerMinute":  {
-                                                  "dashboardNeverOpened":  31,
-                                                  "dashboardOpen":  406
+                                                  "dashboardNeverOpened":  269,
+                                                  "dashboardOpen":  312
                                               },
-                  "afterRestart":  "Using 39 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
-                  "withOverride":  "Using 121 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
+                  "afterRestart":  "Using 40 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "withOverride":  "Using 104 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
               }
 }
