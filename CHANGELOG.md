@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.22.0 - 2026-12-23
+
+- Crisp warns about dangerous sites. It carries a list of 878,946 names known for phishing, malware and scams (HaGeZi's
+  Threat Intelligence Feeds) and shows a warning instead of opening one, however you got there: a typed address, a link,
+  a redirect, a script, a form or a new window. "Go back" leads away and "Open it anyway" opens it. Frames from such sites
+  are left out, and files from them are not saved without a question. The list is on your PC, so nobody is told where you go.
+- A note when a site that Crisp does not know asks for a password. New phishing sites are on no list yet, but they are not
+  among the million best-known sites either: 99.3% of 7 days of phishing reports from CERT Polska were not. The price is a
+  note on some honest sites too (28.8% of 8,275 lesser-known ones). It comes once per site, never blocks anything,
+  and stays away from sites you visited on an earlier day, bookmarked or saved a password for.
+- A stronger warning when you type a saved password on a site that Crisp does not know and that it does not belong to.
+- "Check for updates" also renews the list of dangerous sites. Still nothing is fetched until you press it.
+- Fixed: after "Restart now", a list given with `--revoked-list` was forgotten.
+- For developers: `trial\sites-shell.ps1` (38 checks; 0.21.0 passes the 13 that hold without the feature),
+  `scripts\site-lists.py` builds both lists.
+- A site that hangs up is no longer said to have outdated encryption. The page now says "connection dropped", that the
+  site may be having trouble, and to press Reload. Sites whose encryption really is outdated keep their message.
+- For developers: `trial\drop-shell.ps1` plays 8 kinds of failing sites (10 checks; 0.21.0 passes 4). Checks wait longer
+  on a busy PC, and `trial\check-all.ps1` takes `-Cpus`.
+
 ## 0.21.0 - 2026-12-23
 
 - Crisp prints: Ctrl+P, "Print..." in the Menu and the right-click menu, and pages that print by themselves.

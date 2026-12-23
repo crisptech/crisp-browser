@@ -1,0 +1,46 @@
+diff --git a/Source/WebCore/platform/network/curl/CurlContext.cpp b/Source/WebCore/platform/network/curl/CurlContext.cpp
+index 92f8b45192..1687cb75d5 100644
+--- a/Source/WebCore/platform/network/curl/CurlContext.cpp
++++ b/Source/WebCore/platform/network/curl/CurlContext.cpp
+@@ -841,6 +841,15 @@ std::optional<long> CurlHandle::getHttpVersion()
+     return version;
+ }
+ 
++bool CurlHandle::wasDroppedDuringHandshake() const
++{
++    // curl has one code for every failed handshake. When the other side refused, or offered something too old, the TLS
++    // library gives a reason. When the connection just ended there is none, or Windows has the error.
++    long systemError = 0;
++    curl_easy_getinfo(m_handle, CURLINFO_OS_ERRNO, &systemError);
++    return systemError || contains(unsafeSpan(static_cast<const char*>(m_errorBuffer)), "error:00000000"_span);
++}
++
+ std::optional<long> CurlHandle::getSSLVerifyResult() const
+ {
+     if (!m_handle)
+diff --git a/Source/WebCore/platform/network/curl/CurlContext.h b/Source/WebCore/platform/network/curl/CurlContext.h
+index 757359cf3b..ddcde19d6a 100644
+--- a/Source/WebCore/platform/network/curl/CurlContext.h
++++ b/Source/WebCore/platform/network/curl/CurlContext.h
+@@ -305,6 +305,7 @@ public:
+     std::optional<long> getProxyAuthAvail();
+     std::optional<long> getHttpVersion();
+     std::optional<long> getSSLVerifyResult() const;
++    bool wasDroppedDuringHandshake() const;
+     std::optional<NetworkLoadMetrics> getNetworkLoadMetrics(MonotonicTime startTime);
+     void addExtraNetworkLoadMetrics(NetworkLoadMetrics&);
+ 
+diff --git a/Source/WebCore/platform/network/curl/CurlRequest.cpp b/Source/WebCore/platform/network/curl/CurlRequest.cpp
+index 1a14dcd380..d2f21d23ad 100644
+--- a/Source/WebCore/platform/network/curl/CurlRequest.cpp
++++ b/Source/WebCore/platform/network/curl/CurlRequest.cpp
+@@ -552,6 +552,9 @@ void CurlRequest::didCompleteTransfer(CURLcode result)
+         // certificate errors, it is not put to the client as a question.
+         if (result == CURLE_PEER_FAILED_VERIFICATION && m_curlHandle && m_curlHandle->getSSLVerifyResult() == X509_V_ERR_CERT_REVOKED)
+             result = CURLE_SSL_INVALIDCERTSTATUS;
++        // A site that hung up says nothing about its encryption.
++        else if (result == CURLE_SSL_CONNECT_ERROR && m_curlHandle && m_curlHandle->wasDroppedDuringHandshake())
++            result = CURLE_RECV_ERROR;
+ #endif
+         auto resourceError = ResourceError(result, m_request.url(), type);
+ 

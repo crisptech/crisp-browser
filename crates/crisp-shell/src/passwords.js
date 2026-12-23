@@ -5,7 +5,7 @@
 (() => {
   'use strict';
   const here = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  if (location.protocol !== 'https:' && !(location.protocol === 'http:' && here)) return;
+  if (!['https:', 'http:'].includes(location.protocol)) return;
 
   const send = (...parts) => webkit.messageHandlers.crisp.postMessage(parts.join('\n'));
   // Fields that were passwords once: a "show password" button turns them into text.
@@ -17,6 +17,29 @@
     return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility === 'visible';
   };
   const inputs = () => [...document.querySelectorAll('input')];
+
+  // A page that wants a password: Crisp says so when it does not know the site. Only there does it also look at what
+  // is typed, to warn about a password that belongs to another site. The page's form is left alone.
+  let asked = false, watched = false, typing = 0;
+  const asks = () => {
+    if (asked || !inputs().some((e) => isPassword(e) && shown(e))) return;
+    asked = true;
+    send('asks').then((answer) => { watched = answer === 'watch'; });
+  };
+  addEventListener('input', (e) => {
+    const field = e.target;
+    if (!watched || !(field instanceof HTMLInputElement) || !isPassword(field)) return;
+    clearTimeout(typing);
+    typing = setTimeout(() => send('typing', field.value), 300);
+  }, true);
+  // Back to a page that was kept: what Crisp knew of it went when it did.
+  addEventListener('pageshow', (e) => { if (e.persisted) asked = watched = false; });
+
+  if (location.protocol === 'http:' && !here) {
+    // Nothing is saved or filled in on pages without encryption.
+    for (const type of ['DOMContentLoaded', 'pageshow', 'focusin', 'click']) addEventListener(type, () => { for (const ms of [0, 1000, 3000]) setTimeout(asks, ms); }, true);
+    return;
+  }
 
   // The user name that goes with a password field: the text field before it, or one marked as such.
   const userField = (all, password, usable) => {
@@ -94,6 +117,7 @@
   };
   let waiting = false, filled = false, refused = 0, gone = false;
   const look = () => {
+    asks();
     const field = signIn();
     if (field) known.add(field);
     if (waiting && !field && !gone) { gone = true; send('noform'); }

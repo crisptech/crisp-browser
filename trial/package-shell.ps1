@@ -135,7 +135,7 @@ foreach ($attempt in 1, 2) {
   $facts.revokedSite = Wait-Title $p '\w.* - Crisp$' 35
   $facts.revokedSiteAttempts = $attempt
   Stop-Packaged $p
-  if ($facts.revokedSite -ne 'Not loaded: no answer - Crisp') { break }
+  if ($facts.revokedSite -notin 'Not loaded: no answer - Crisp', 'Not loaded: connection dropped - Crisp') { break }
 }
 $checks.revoked_site_refused = $facts.revokedSite -eq 'Not loaded: certificate revoked - Crisp'
 

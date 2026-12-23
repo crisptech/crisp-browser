@@ -80,7 +80,7 @@ $rows = foreach ($c in $cases) {
     $attempts = 1
     # No answer or a dropped connection says nothing about Crisp when something else was expected, so try again.
     # A page that loads is never tried again.
-    while ($attempts -lt 4 -and $c.url -like '*badssl.com*' -and $o.title -in 'Not loaded: no answer', 'Not loaded: insecure connection refused' -and $o.title -ne "Not loaded: $($c.why)") {
+    while ($attempts -lt 4 -and $c.url -like '*badssl.com*' -and $o.title -in 'Not loaded: no answer', 'Not loaded: connection dropped', 'Not loaded: insecure connection refused' -and $o.title -ne "Not loaded: $($c.why)") {
         taskkill /PID $o.p.Id /T /F | Out-Null
         Start-Sleep -Seconds 4
         $o = Open-Case $c.url

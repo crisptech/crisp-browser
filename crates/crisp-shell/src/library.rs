@@ -49,6 +49,8 @@ struct Data {
     history: History,
     passwords: Passwords,
     keep: bool,
+    /// Hosts that were in history from an earlier day when they were visited in this run.
+    familiar: std::collections::HashSet<String>,
 }
 
 #[derive(Clone, Default)]
@@ -102,17 +104,55 @@ fn win_of(h: HWND) -> Option<Win> {
 /// Reads both files. The profile's private folder must exist.
 pub fn start(profile: &std::path::Path) {
     let dir = store::dir(profile);
-    let mut data = Data { profile: profile.to_path_buf(), bookmarks: Bookmarks::new(&dir), history: History::new(&dir), passwords: Passwords::new(&dir), keep: !settings::load(profile).no_history };
+    let mut data = Data { profile: profile.to_path_buf(), bookmarks: Bookmarks::new(&dir), history: History::new(&dir), passwords: Passwords::new(&dir), keep: !settings::load(profile).no_history, familiar: Default::default() };
     let _ = data.bookmarks.refresh();
     data.history.load(now_unix());
     DATA.with(|d| *d.borrow_mut() = Some(data));
+}
+
+/// A visit this long ago was on another day, not a moment before on the way to the same page.
+const EARLIER: u64 = 12 * 3600;
+
+/// Whether the user has dealt with this host before: a saved password, a bookmark, a visit on an earlier day, or
+/// a click on "I know it".
+pub fn knows(host: &str) -> bool {
+    let of = |url: &str| crisp_block::host_of(url) == host;
+    let now = now_unix();
+    with(|d| {
+        crate::sites::is_mine(&d.profile, host)
+            || d.familiar.contains(host)
+            || d.passwords.logins().iter().any(|l| of(&l.site))
+            || d.bookmarks.list().iter().any(|b| of(&b.url))
+            || d.history.pages().any(|p| p.last + EARLIER < now && of(&p.url))
+    }) == Some(true)
+}
+
+pub fn now_known(host: &str) -> std::io::Result<()> {
+    with(|d| crate::sites::add_mine(&d.profile, host)).unwrap_or(Ok(()))
+}
+
+/// The site a password typed on `host` is saved for, if that is another one. Short ones are left out: the first
+/// letters of one password can be all of another.
+pub fn used_elsewhere(host: &str, typed: &str) -> Option<String> {
+    if typed.chars().count() < 6 {
+        return None;
+    }
+    with(|d| {
+        let mut others = d.passwords.logins().iter().filter(|l| crisp_block::host_of(&l.site) != host);
+        others.find(|l| l.password().is_some_and(|p| p.text() == typed)).map(|l| l.site.clone())
+    })
+    .flatten()
 }
 
 /// A page was shown. Returns whether history has something to save.
 pub fn visited(url: &str, title: &str, instead_of: Option<&str>) -> bool {
     let kept = with(|d| {
         if d.keep {
-            d.history.visit(url, title, now_unix(), instead_of);
+            let now = now_unix();
+            if d.history.pages().any(|p| p.url == url && p.last + EARLIER < now) {
+                d.familiar.insert(crisp_block::host_of(url));
+            }
+            d.history.visit(url, title, now, instead_of);
         }
         d.keep
     });
@@ -839,6 +879,34 @@ mod tests {
         assert_eq!(date_text(1_766_239_559), "2025-12-20 14:05");
         assert_eq!(date_text(1_735_689_599), "2024-12-31 23:59");
         assert!(local_offset().abs() <= 14 * 3_600 && local_offset() % 900 == 0);
+    }
+
+    #[test]
+    fn hosts_the_user_dealt_with_before() {
+        let profile = std::env::temp_dir().join(format!("crisp-knows-{}", std::process::id()));
+        std::fs::create_dir_all(store::dir(&profile)).unwrap();
+        start(&profile);
+        let now = now_unix();
+        with(|d| {
+            d.history.visit("https://club.test/news", "", now - 2 * 86_400, None);
+            d.history.visit("https://daily.test/", "", now - 86_400, None);
+            d.history.visit("https://today.test/", "", now - 60, None);
+            d.bookmarks.change(|l| l.push(Bookmark { url: "https://marked.test/a".into(), ..Default::default() })).unwrap();
+            d.passwords.save("https://bank.test", "ann", &Secret::new("bankpass1".into()), false, now).unwrap();
+        });
+        // Coming back to the same page makes its last visit a new one.
+        visited("https://daily.test/", "", None);
+        now_known("told.test").unwrap();
+        for known in ["club.test", "daily.test", "marked.test", "bank.test", "told.test"] {
+            assert!(knows(known), "{known}");
+        }
+        for not in ["today.test", "login.club.test", "test", ""] {
+            assert!(!knows(not), "{not}");
+        }
+        assert_eq!(used_elsewhere("evil.test", "bankpass1").as_deref(), Some("https://bank.test"));
+        assert_eq!(used_elsewhere("bank.test", "bankpass1"), None, "the site it belongs to");
+        assert_eq!(used_elsewhere("evil.test", "bankpass"), None);
+        std::fs::remove_dir_all(&profile).unwrap();
     }
 
     #[test]

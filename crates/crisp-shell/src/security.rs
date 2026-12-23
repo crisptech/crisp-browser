@@ -14,8 +14,10 @@ pub enum Failure {
     SecureConnection,
     /// The site's name was not found (DNS).
     NotFound,
-    /// The site did not answer or dropped the connection.
+    /// The site did not answer.
     Unreachable,
+    /// The site, or something on the way, ended the connection before the page arrived.
+    Dropped,
     /// Crisp's ad and tracker blocking refused the page itself.
     Blocked,
     /// The address names a port that browsers do not open pages on.
@@ -59,8 +61,9 @@ pub fn classify(domain: &str, code: i32) -> Option<Failure> {
             CURLE_SSL_INVALIDCERTSTATUS => Failure::Revoked,
             CURLE_SSL_CONNECT_ERROR | CURLE_SSL_CIPHER => Failure::SecureConnection,
             CURLE_COULDNT_RESOLVE_HOST | CURLE_COULDNT_RESOLVE_PROXY => Failure::NotFound,
-            CURLE_COULDNT_CONNECT | CURLE_OPERATION_TIMEDOUT | CURLE_GOT_NOTHING | CURLE_SEND_ERROR
-            | CURLE_RECV_ERROR => Failure::Unreachable,
+            CURLE_COULDNT_CONNECT | CURLE_OPERATION_TIMEDOUT => Failure::Unreachable,
+            // WebKit patch 0041 also gives CURLE_RECV_ERROR when the site hangs up while the secure connection is set up.
+            CURLE_GOT_NOTHING | CURLE_SEND_ERROR | CURLE_RECV_ERROR => Failure::Dropped,
             _ => Failure::Other,
         }),
         "WebKitErrorDomain" | "WebKitPolicyError" | "WebKitNetworkError" => match code {
@@ -125,6 +128,12 @@ pub fn error_page(failure: Failure, url: &str, domain: &str, code: i32) -> (Stri
             format!("<b>{}</b> did not answer.", escape(&host)),
             "The site may be down, or this computer may be offline. Press Reload to try again.",
         ),
+        Failure::Dropped => (
+            "connection dropped",
+            format!("The connection to <b>{}</b> ended before the page arrived.", escape(&host)),
+            "The site may be having trouble, or something on the network, such as a firewall, may be blocking it. \
+             Press Reload to try again.",
+        ),
         Failure::Blocked => (
             "blocked",
             format!("Crisp blocked <b>{}</b>.", escape(&host)),
@@ -144,19 +153,38 @@ pub fn error_page(failure: Failure, url: &str, domain: &str, code: i32) -> (Stri
         ),
     };
     let title = format!("{TITLE_PREFIX}: {short}");
-    let html = format!(
+    let html = notice_page(&title, &lead, advice, url, &format!("Error code: {}", escape(&code_text(domain, code))));
+    (title, html)
+}
+
+/// The page in place of a site on the list of dangerous ones. The buttons are in the browser's own bar, where the
+/// site cannot imitate or cover them.
+pub fn danger_page(url: &str, made: &str) -> String {
+    let lead = format!("Crisp did not open <b>{}</b>. It is on a list of sites known for phishing, malware or scams.", escape(&host_of(url)));
+    notice_page(
+        &format!("{TITLE_PREFIX}: dangerous site"),
+        &lead,
+        "Such a site may try to get your passwords or card details, or to make you install something harmful. \
+         If you expected your bank, a shop or a parcel service here, do not use the link you followed: type their address yourself. \
+         The list can be wrong. If you are sure about this site, the bar at the bottom of the window opens it.",
+        url,
+        &format!("HaGeZi's Threat Intelligence Feeds as of {made}. Crisp looked the site up on this PC and told no one."),
+    )
+}
+
+/// `lead`, `advice` and `small` are HTML.
+fn notice_page(title: &str, lead: &str, advice: &str, url: &str, small: &str) -> String {
+    format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
          <title>{title}</title><style>{STYLE}\
          h1{{font-size:18px;margin:0 0 14px}}p{{line-height:1.45}}\
          .url{{word-break:break-all}}.small{{color:var(--quiet);font-size:12px;margin-top:22px}}\
          </style></head><body><div class=\"box\"><h1>{title}</h1><p>{lead}</p><p>{advice}</p>\
-         <p class=\"url\">{url}</p><p class=\"small\">Error code: {code}</p></div></body></html>",
-        title = escape(&title),
+         <p class=\"url\">{url}</p><p class=\"small\">{small}</p></div></body></html>",
+        title = escape(title),
         url = escape(url),
-        code = escape(&code_text(domain, code)),
-    );
-    (title, html)
+    )
 }
 
 /// The connection label for the status bar.
@@ -254,6 +282,10 @@ mod tests {
         assert_eq!(classify("CurlErrorDomain", 35), Some(Failure::SecureConnection));
         assert_eq!(classify("CurlErrorDomain", 6), Some(Failure::NotFound));
         assert_eq!(classify("CurlErrorDomain", 7), Some(Failure::Unreachable));
+        assert_eq!(classify("CurlErrorDomain", 28), Some(Failure::Unreachable));
+        for dropped in [52, 55, 56] {
+            assert_eq!(classify("CurlErrorDomain", dropped), Some(Failure::Dropped));
+        }
         assert_eq!(classify("CurlErrorDomain", 1), Some(Failure::Other));
         assert_eq!(classify("WebKitErrorDomain", 104), Some(Failure::Blocked));
         assert_eq!(classify("WebKitErrorDomain", 103), Some(Failure::Port));
@@ -309,6 +341,8 @@ mod tests {
         let (title, html) = error_page(Failure::Port, "http://a.example:6667/", "WebKitErrorDomain", 103);
         assert_eq!(title, "Not loaded: port not allowed");
         assert!(html.contains("<b>a.example:6667</b>") && html.contains("WebKit 103") && !html.contains("Reload"));
+        let html = danger_page("https://a.example/<x>", "2026-12-23");
+        assert!(html.contains("<title>Not loaded: dangerous site</title>") && html.contains("<b>a.example</b>") && html.contains("2026-12-23") && !html.contains("<x>"));
         let (_, html) = error_page(Failure::Other, "http://a.example/", "<x>", 1);
         assert!(html.contains("&lt;x&gt; 1") && !html.contains("<x>"));
     }

@@ -96,6 +96,11 @@ webkit_api! {
     WKPageReload: fn(Ref);
     WKPageStopLoading: fn(Ref);
     WKPageGoBack: fn(Ref);
+    WKPageGoToBackForwardListItem: fn(Ref, Ref);
+    WKPageGetBackForwardList: fn(Ref) -> Ref;
+    WKBackForwardListGetBackListCount: fn(Ref) -> u32;
+    WKBackForwardListGetItemAtIndex: fn(Ref, i32) -> Ref;
+    WKBackForwardListItemCopyURL: fn(Ref) -> Ref;
     WKPageGoForward: fn(Ref);
     WKPageCanGoBack: fn(Ref) -> bool;
     WKPageCanGoForward: fn(Ref) -> bool;

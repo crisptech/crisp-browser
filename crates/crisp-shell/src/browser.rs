@@ -69,7 +69,10 @@ const WM_NEW_TAB_PAGE: u32 = WM_APP + 12;
 const WM_TAKE_FOCUS: u32 = WM_APP + 13;
 /// wParam: a tab whose sign-in form or typed password changed.
 const WM_PASSWORDS: u32 = WM_APP + 14;
+/// A dangerous site was not opened: its warning goes in the tab whose id is in wParam.
+const WM_DANGER: u32 = WM_APP + 15;
 const BLANK: &str = "about:blank";
+const TIME_TO_READ: Duration = Duration::from_secs(3);
 /// Finds sign-in forms and fills them. The page's own scripts cannot reach its world.
 const PASSWORD_SCRIPT: &str = include_str!("passwords.js");
 const PASSWORD_WORLD: &str = "Crisp";
@@ -125,6 +128,9 @@ pub struct Options {
     pub filters: Vec<PathBuf>,
     /// List of revoked certificates; None uses the one next to crisp.exe.
     pub revoked_list: Option<PathBuf>,
+    /// Lists of dangerous and of well-known sites; None uses those next to crisp.exe.
+    pub dangerous_sites: Option<PathBuf>,
+    pub known_sites: Option<PathBuf>,
     /// Memory cap for the whole browser in MB for this run; 0 keeps every tab awake. `None`
     /// uses the cap saved in the profile (set in the dashboard), or the default.
     pub ram_cap_mb: Option<u64>,
@@ -183,6 +189,28 @@ struct Tab {
     offer: Option<Offer>,
     /// A WM_PASSWORDS for the tab is on its way.
     passwords_posted: bool,
+    /// The tab shows the warning about a dangerous site, or is about to.
+    danger: Option<Danger>,
+    /// A frame of the page that was not loaded, because its site is a dangerous one.
+    blocked_part: Option<String>,
+    /// The page asks for a password and its site is not a well-known one.
+    stranger: Option<Stranger>,
+}
+
+struct Danger {
+    /// The name on the list that covers the address.
+    name: String,
+    url: String,
+}
+
+struct Stranger {
+    host: String,
+    /// The site that the password typed here is saved for.
+    reused: Option<String>,
+    /// The user closed the bar, or had the note about this site before.
+    quiet: bool,
+    /// Since when the note is in view.
+    seen: Option<Instant>,
 }
 
 /// The page's question what to fill in. It is answered once: by a click on Fill, or with nothing
@@ -256,7 +284,7 @@ struct Controls {
     status: HWND,
 }
 
-/// The bar that offers to save a password or to fill one in, above the find bar.
+/// The bar that offers to save a password or to fill one in, or warns about the site, above the find bar.
 #[derive(Clone, Copy)]
 struct LoginBar {
     label: HWND,
@@ -277,6 +305,10 @@ impl LoginBar {
 enum Login {
     Save,
     Fill,
+    Danger,
+    Stranger,
+    /// A password of another site was typed on one that Crisp does not know.
+    Reused,
 }
 
 /// The bar above the status bar, hidden until Ctrl+F.
@@ -311,6 +343,10 @@ struct App {
     /// Where the user let a form go without encryption, until something else loads: that site may send
     /// it on to another of its addresses without a second question.
     agreed_form: Option<String>,
+    /// Names on the list of dangerous sites that the user opened anyway, until Crisp is closed.
+    opened_anyway: Vec<String>,
+    /// Hosts whose note at the password box was shown: once is enough, until Crisp is closed.
+    noted: Vec<String>,
     block: Block,
     ram_cap: u64,
     /// The profile folder, where the dashboard saves settings.
@@ -437,6 +473,8 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 next_id: 1,
                 asking_form: false,
                 agreed_form: None,
+                opened_anyway: Vec::new(),
+                noted: Vec::new(),
                 block: Block::default(),
                 ram_cap: ram_cap_mb.saturating_mul(1 << 20),
                 profile: opts.profile.clone(),
@@ -691,6 +729,9 @@ fn open_tab(config: Option<Ref>, opener: Option<usize>, url: Option<&str>, activ
             form: None,
             offer: None,
             passwords_posted: false,
+            danger: None,
+            blocked_part: None,
+            stranger: None,
         };
         // Opened in the background; select_tab below hides the old view and shows this one.
         let at = a.tabs.open(tab, false);
@@ -1119,7 +1160,7 @@ const FORM_SUBMITTED: u32 = 1;
 
 /// Links with a download attribute are saved; everything else goes on to its response. A form that a
 /// secure page sends without encryption only goes when the user says so.
-unsafe extern "C" fn on_decide_action(page: Ref, action: Ref, listener: Ref, _user_data: Ref, _info: *const c_void) {
+unsafe extern "C" fn on_decide_action(page: Ref, action: Ref, listener: Ref, _user_data: Ref, info: *const c_void) {
     let wk = wk();
     // SAFETY: page and action are live for this callback; what is copied from them is released.
     let (to, method, form, redirect, main_frame, new_window, shown) = unsafe {
@@ -1141,6 +1182,16 @@ unsafe extern "C" fn on_decide_action(page: Ref, action: Ref, listener: Ref, _us
     if !redirect {
         with_app(|a| a.agreed_form = None);
     }
+    // A new window asks again for itself.
+    if !new_window && let Some(name) = dangerous(&to) {
+        // SAFETY: listener is live for this callback.
+        unsafe { (wk.WKFramePolicyListenerIgnore)(listener) };
+        let id = info as usize;
+        with_tab(id, |t| if main_frame { t.danger = Some(Danger { name, url: to }) } else { t.blocked_part = Some(name) });
+        // SAFETY: posting to our own window; the tab id travels in wParam.
+        unsafe { PostMessageW(main_hwnd(), if main_frame { WM_DANGER } else { WM_TAB_STATE }, id, STATE_CHANGED) };
+        return;
+    }
     // WebKit itself refuses plain frames in a secure page.
     if (main_frame || new_window) && let Some(host) = security::form_in_the_clear(&shown, &to, form, redirect, &method) && !send_in_the_clear(&shown, &host) {
         // SAFETY: listener is live for this callback.
@@ -1149,6 +1200,66 @@ unsafe extern "C" fn on_decide_action(page: Ref, action: Ref, listener: Ref, _us
     }
     // SAFETY: action and listener are live for this callback.
     unsafe { if (wk.WKNavigationActionShouldPerformDownload)(action) { (wk.WKFramePolicyListenerDownload)(listener) } else { (wk.WKFramePolicyListenerUse)(listener) } }
+}
+
+/// Shows the warning in place of the dangerous site a tab was about to open.
+fn show_danger(id: usize) {
+    let Some((page, url)) = with_tab(id, |t| {
+        let url = t.danger.as_ref()?.url.clone();
+        t.error_pending = !t.page.is_null();
+        t.error_pending.then_some((t.page, url))
+    })
+    .flatten() else {
+        return;
+    };
+    let made = crate::sites::dangerous_made().map(crate::update::date).unwrap_or_default();
+    load_notice(page, &security::danger_page(&url, &made), &url);
+}
+
+/// Shows a page of Crisp's own in place of `url`, which Back and Reload go by.
+fn load_notice(page: Ref, html: &str, url: &str) {
+    let wk = wk();
+    let (html, unreachable) = (wk.string(html), wk.url(url));
+    // SAFETY: page is live; WebKit copies the HTML and URL. No base URL: the page is inline.
+    unsafe { (wk.WKPageLoadAlternateHTMLString)(page, html, std::ptr::null(), unreachable) };
+    wk.release(html);
+    wk.release(unreachable);
+}
+
+/// The name on the list of dangerous sites that covers an address, unless the user opened that site anyway.
+pub fn dangerous(url: &str) -> Option<String> {
+    crate::sites::dangerous(url).filter(|n| with_app(|a| a.opened_anyway.contains(n)) != Some(true))
+}
+
+/// The warning's buttons: away from the site, or on to it.
+fn leave_danger(open: bool) {
+    let Some((id, page)) = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| (t.id, t.page))).flatten() else { return };
+    let Some(danger) = with_tab(id, |t| t.danger.take()).flatten() else { return };
+    if open {
+        with_app(|a| a.opened_anyway.push(danger.name));
+        load(page, &danger.url);
+    } else {
+        leave_page();
+    }
+    show_login_bar();
+}
+
+/// Back to where the tab was before, or to the new tab page. Dangerous sites are passed over: Reload leaves a second
+/// entry of the one that was not opened.
+fn leave_page() {
+    let Some((id, page)) = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| (t.id, t.page))).flatten().filter(|t| !t.1.is_null()) else { return };
+    let wk = wk();
+    // SAFETY: page is live; the list and its items belong to it, and the copied URL is released.
+    let back = unsafe {
+        let list = (wk.WKPageGetBackForwardList)(page);
+        let items = (1..=(wk.WKBackForwardListGetBackListCount)(list) as i32).map(|i| (wk.WKBackForwardListGetItemAtIndex)(list, -i));
+        items.filter(|i| !i.is_null()).find(|&i| dangerous(&wk.take_url((wk.WKBackForwardListItemCopyURL)(i))).is_none())
+    };
+    match back {
+        // SAFETY: as above.
+        Some(item) => unsafe { (wk.WKPageGoToBackForwardListItem)(page, item) },
+        None => show_new_tab_page(id),
+    }
 }
 
 /// The address of the site whose page or frame asked for a navigation. That can be another tab than the one
@@ -1447,6 +1558,10 @@ unsafe extern "C" fn on_sign_in(message: Ref, listener: Ref, _info: *const c_voi
     };
     let text = Secret::new(text);
     let Some(id) = with_app(|a| a.tabs.iter().find(|t| !t.page.is_null() && t.page == page).map(|t| t.id)).flatten() else { return };
+    let (what, typed) = text.text().split_once('\n').unwrap_or((text.text(), ""));
+    if matches!(what, "asks" | "typing") {
+        return stranger_asks(id, what, typed, reply);
+    }
     // Both the address of the tab and the origin of the document must agree on the site. A page
     // locked in by its server's sandbox has no origin and gets nothing.
     let Some(site) = password_site(id).filter(|s| passwords::site(&claimed).as_ref() == Some(s)) else { return };
@@ -1480,6 +1595,56 @@ unsafe extern "C" fn on_sign_in(message: Ref, listener: Ref, _info: *const c_voi
         _ => {}
     });
     post_passwords(id);
+}
+
+/// The page of a tab asks for a password. A site that is neither well known nor known to the user gets a note, and
+/// typing a password saved for another site there gets a warning. Nothing is held back.
+fn stranger_asks(id: usize, what: &str, typed: &str, reply: Reply) {
+    if what == "asks" {
+        let page = with_tab(id, |t| (!t.asleep && !t.error && !t.is_new()).then_some(t.page)).flatten().filter(|p| !p.is_null());
+        // SAFETY: page belongs to a live tab.
+        let Some(host) = page.and_then(|p| crate::sites::stranger(&wk().take_url(unsafe { (wk().WKPageCopyCommittedURL)(p) }))) else { return };
+        // Trouble with that file is told where passwords are filled in and saved.
+        let _ = library::read_passwords();
+        if library::knows(&host) {
+            return;
+        }
+        reply.send("watch");
+        let quiet = with_app(|a| a.noted.contains(&host)) == Some(true);
+        with_tab(id, |t| t.stranger = Some(Stranger { host, reused: None, quiet, seen: None }));
+    } else {
+        let Some(host) = with_tab(id, |t| t.stranger.as_ref().map(|s| s.host.clone())).flatten() else { return };
+        let reused = library::used_elsewhere(&host, typed);
+        let noted = with_app(|a| a.noted.contains(&host)) == Some(true);
+        let changed = with_tab(id, |t| {
+            t.stranger.as_mut().is_some_and(|s| {
+                let changed = s.reused != reused;
+                if changed {
+                    s.quiet = noted && reused.is_none();
+                }
+                s.reused = reused;
+                changed
+            })
+        });
+        if changed != Some(true) {
+            return;
+        }
+    }
+    post_passwords(id);
+}
+
+/// The user knows the site: it gets no more notes.
+fn know_stranger() {
+    let stranger = with_app(|a| {
+        let i = a.tabs.active();
+        a.tabs.get_mut(i)?.stranger.take()
+    });
+    show_login_bar();
+    if let Some(Some(s)) = stranger
+        && let Err(e) = library::now_known(&s.host)
+    {
+        notice(main_hwnd(), &format!("Crisp could not remember this site: {e}"));
+    }
 }
 
 /// One message is enough however often the page speaks up before it is handled.
@@ -1529,10 +1694,27 @@ fn show_login_bar() {
     let users = site.as_deref().map(library::users).unwrap_or_default();
     let changed = with_app(|a| {
         let bar = a.c.login;
-        let t = a.tabs.get(a.tabs.active())?;
+        let active = a.tabs.active();
+        let t = a.tabs.get_mut(active)?;
         let offer = t.offer.as_ref().and_then(|o| Some((o, o.known?)));
         let before = window_text(bar.label);
+        let stranger = t.stranger.as_ref().filter(|s| !s.quiet);
         let now = match (offer, site.as_deref()) {
+            _ if t.danger.is_some() => {
+                set_text(bar.label, "This site was not opened: it is on the list of dangerous sites.");
+                set_text(bar.action, "Go back");
+                set_text(bar.never, "Open it anyway");
+                Some(Login::Danger)
+            }
+            _ if stranger.is_some_and(|s| s.reused.is_some()) => {
+                let s = stranger?;
+                let of = passwords::shown(s.reused.as_deref()?);
+                set_text(bar.label, &format!("Careful: this is your password for {of}, but you are on {}.", s.host));
+                set_text(bar.action, "Go back");
+                set_text(bar.never, "I know this site");
+                set_text(bar.close, "Close");
+                Some(Login::Reused)
+            }
             (Some((o, known)), _) => {
                 let site = passwords::shown(&o.site);
                 let label = if known { format!("Replace the saved password for {site}? User name:") } else { format!("Save this password for {site}? User name:") };
@@ -1542,6 +1724,7 @@ fn show_login_bar() {
                 }
                 set_text(bar.label, &label);
                 set_text(bar.action, if known { "Replace" } else { "Save" });
+                set_text(bar.never, "Never for this site");
                 set_text(bar.close, "Not now");
                 Some(Login::Save)
             }
@@ -1557,8 +1740,16 @@ fn show_login_bar() {
                 set_text(bar.close, "Close");
                 Some(Login::Fill)
             }
-            _ => None,
+            _ => stranger.map(|s| {
+                set_text(bar.label, &format!("Crisp does not know {}. Is that the site you want to give a password to?", s.host));
+                set_text(bar.action, "I know it");
+                set_text(bar.close, "Close");
+                Login::Stranger
+            }),
         };
+        if now == Some(Login::Stranger) && let Some(s) = t.stranger.as_mut() {
+            s.seen.get_or_insert_with(Instant::now);
+        }
         let other = std::mem::replace(&mut a.login, now) != now;
         if other {
             a.login_since = Instant::now();
@@ -1578,15 +1769,23 @@ fn show_login_bar() {
     }
 }
 
+/// The bar just came up, so a click was meant for what was there before.
+fn bar_is_new() -> bool {
+    const SETTLED: Duration = Duration::from_millis(500);
+    with_app(|a| a.login_since.elapsed() < SETTLED) == Some(true)
+}
+
 /// The bar's first button, or Enter in its text box.
 fn login_action() {
-    const SETTLED: Duration = Duration::from_millis(500);
-    if with_app(|a| a.login_since.elapsed() < SETTLED) == Some(true) {
+    if bar_is_new() {
         return;
     }
     match with_app(|a| a.login).flatten() {
         Some(Login::Save) => save_offer(),
         Some(Login::Fill) => fill_password(),
+        Some(Login::Danger) => leave_danger(false),
+        Some(Login::Stranger) => know_stranger(),
+        Some(Login::Reused) => leave_page(),
         None => {}
     }
 }
@@ -1627,6 +1826,12 @@ fn dismiss_login() {
         let Some(t) = a.tabs.get_mut(i) else { return };
         match login {
             Some(Login::Save) => t.offer = None,
+            Some(Login::Stranger | Login::Reused) => {
+                if let Some(s) = t.stranger.as_mut() {
+                    s.quiet = true;
+                    a.noted.push(s.host.clone());
+                }
+            }
             _ => {
                 if let Some(f) = t.form.as_mut() {
                     f.quiet = true;
@@ -1635,6 +1840,16 @@ fn dismiss_login() {
         }
     });
     show_login_bar();
+}
+
+/// The bar's second button.
+fn login_other() {
+    match with_app(|a| a.login).flatten() {
+        Some(Login::Save) => never_save(),
+        Some(Login::Danger) if !bar_is_new() => leave_danger(true),
+        Some(Login::Reused) if !bar_is_new() => know_stranger(),
+        _ => {}
+    }
 }
 
 fn never_save() {
@@ -1863,13 +2078,10 @@ unsafe extern "C" fn on_load_failed(page: Ref, _navigation: Ref, error: Ref, _us
     with_app(|a| {
         if let Some(t) = a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get_mut(i)) {
             t.error_pending = true;
+            t.danger = None;
         }
     });
-    let (html, unreachable) = (wk.string(&html), wk.url(&url));
-    // SAFETY: page is live; WebKit copies the HTML and URL. No base URL: the page is inline.
-    unsafe { (wk.WKPageLoadAlternateHTMLString)(page, html, std::ptr::null(), unreachable) };
-    wk.release(html);
-    wk.release(unreachable);
+    load_notice(page, &html, &url);
 }
 
 unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, info: *const c_void) {
@@ -1887,6 +2099,14 @@ unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, in
             t.has_files = false;
             // The document that asked is gone.
             t.form = None;
+            t.blocked_part = None;
+            if !t.error {
+                t.danger = None;
+            }
+            // Its note counts as shown only if there was time to read it.
+            if let Some(s) = t.stranger.take().filter(|s| s.seen.is_some_and(|at| at.elapsed() > TIME_TO_READ)) {
+                a.noted.push(s.host);
+            }
             match &mut t.offer {
                 Some(o) if o.at.elapsed() > OFFER_TIME => t.offer = None,
                 Some(o) => o.sent = true,
@@ -2202,12 +2422,12 @@ fn layout() {
             let view_h = (h - view_y - status_h - find_h - login_h).max(0);
             // The text of the login bar takes what the rest leaves.
             let y = view_y + view_h + pad;
-            let (b, save) = (a.c.login, a.login == Some(Login::Save));
+            let (b, save, other) = (a.c.login, a.login == Some(Login::Save), matches!(a.login, Some(Login::Danger | Login::Reused)));
             let mut x = pad;
-            let rest: i32 = [(166.0, save), (64.0, true), (122.0, save), (64.0, true)].iter().map(|&(v, on)| if on { px(v) + pad } else { 0 }).sum();
+            let rest: i32 = [(166.0, save), (64.0, true), (122.0, save || other), (64.0, a.login != Some(Login::Danger))].iter().map(|&(v, on)| if on { px(v) + pad } else { 0 }).sum();
             let widest = ask::text_size(a.hwnd, a.font, &window_text(b.label), i32::MAX / 2).0 + px(4.0);
             let label_w = widest.min(w - rest - 2 * pad).max(px(40.0));
-            for (hw, width, on, drop) in [(b.label, label_w, true, px(5.0)), (b.user, px(166.0), save, 0), (b.action, px(64.0), true, 0), (b.never, px(122.0), save, 0), (b.close, px(64.0), true, 0)] {
+            for (hw, width, on, drop) in [(b.label, label_w, true, px(5.0)), (b.user, px(166.0), save, 0), (b.action, px(64.0), true, 0), (b.never, px(122.0), save || other, 0), (b.close, px(64.0), a.login != Some(Login::Danger), 0)] {
                 let on = on && a.login.is_some();
                 let at = if hw == b.close { x.max(w - width - pad) } else { x };
                 MoveWindow(hw, at, y + drop, width, bh - drop, 1);
@@ -2269,6 +2489,7 @@ fn update_chrome() {
                 status.push(format!("Zoom {}%", t.zoom));
             }
             status.extend(downloads::status_note());
+            status.extend(t.blocked_part.as_ref().map(|n| format!("Left out a part of this page: {n} is a dangerous site")));
             if a.block.ready && !a.block.note.is_empty() {
                 status.push(a.block.note.clone());
             }
@@ -2277,7 +2498,7 @@ fn update_chrome() {
                 status.push(format!("{asleep} {} asleep", if asleep == 1 { "tab" } else { "tabs" }));
             }
             let now = crate::update::now_unix();
-            let old_list = || crate::revoked::age_note(crate::revoked::active().map(|l| l.made), now);
+            let old_list = || crate::update::old_list_note(now);
             status.extend(crate::update::age_note(crate::update::built_unix(), now).or_else(old_list));
             let ws = wide(status.join("    "));
             SendMessageW(a.c.status, SB_SETTEXTW, 1, ws.as_ptr() as isize);
@@ -2792,7 +3013,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ID_HISTORY => open_library(View::History),
             ID_PASSWORDS => open_library(View::Passwords),
             ID_LOGIN_DO => login_action(),
-            ID_LOGIN_NEVER => never_save(),
+            ID_LOGIN_NEVER => login_other(),
             ID_LOGIN_CLOSE => dismiss_login(),
             ID_PRINT => print_page(),
             ID_SAVE_PDF => save_page(true),
@@ -2826,6 +3047,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_MENU_ITEM => menu_item(wp, lp as u32),
         WM_TAKE_FOCUS => move_focus(None, wp == 1),
         WM_PASSWORDS => passwords_changed(wp),
+        WM_DANGER => show_danger(wp),
         WM_NEW_TAB_PAGE => {
             let page = with_tab(wp, |t| t.page).filter(|p| !p.is_null());
             // SAFETY: page belongs to a live tab.

@@ -474,7 +474,7 @@ fn apply() {
 pub fn show_update() {
     let installable = crate::update::app_dir().is_some();
     let has_key = crate::update::source().is_some();
-    let (text, button) = crate::update::describe(&crate::update::state(), has_key, installable, crate::revoked::active().map(|l| l.made));
+    let (text, button) = crate::update::describe(&crate::update::state(), has_key, installable, &crate::update::lists_in_use());
     with_dash(|d| {
         set_text(d.update, &text);
         // SAFETY: live child windows.

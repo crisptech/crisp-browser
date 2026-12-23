@@ -1,7 +1,7 @@
 //! crisp: the Crisp browser.
 //!
 //! Usage: `crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB]
-//! [--revoked-list FILE] [--compositing]`
+//! [--revoked-list FILE] [--dangerous-sites FILE] [--known-sites FILE] [--compositing]`
 //!
 //! - `URL`: page to open (anything the address bar accepts, including a search).
 //! - `--profile DIR`: where cookies, cache and site data are kept.
@@ -15,6 +15,8 @@
 //!   `--ram-cap 0` keeps every tab awake.
 //! - `--revoked-list FILE`: list of revoked certificates (scripts\revoked-list.py). Default:
 //!   `crisp-revoked.bin` next to crisp.exe.
+//! - `--dangerous-sites FILE`, `--known-sites FILE`: lists of sites (scripts\site-lists.py). Default:
+//!   `crisp-dangerous.bin` and `crisp-known.bin` next to crisp.exe.
 //! - `--compositing`: turn GPU compositing on (it renders a black page in the current
 //!   WebKit Cairo build, so it is off by default).
 //!
@@ -46,6 +48,7 @@ mod print;
 mod revoked;
 mod savepage;
 mod security;
+mod sites;
 mod settings;
 mod sleep;
 mod store;
@@ -67,6 +70,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     let mut no_block = false;
     let mut ram_cap_mb = None;
     let mut revoked_list = None;
+    let (mut dangerous_sites, mut known_sites) = (None, None);
     let mut after_pid = None;
     let mut args = args.peekable();
     while let Some(a) = args.next() {
@@ -76,6 +80,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
             "--filters" => filters.push(PathBuf::from(args.next().ok_or("--filters needs a file")?)),
             "--no-block" => no_block = true,
             "--revoked-list" => revoked_list = Some(PathBuf::from(args.next().ok_or("--revoked-list needs a file")?)),
+            "--dangerous-sites" => dangerous_sites = Some(PathBuf::from(args.next().ok_or("--dangerous-sites needs a file")?)),
+            "--known-sites" => known_sites = Some(PathBuf::from(args.next().ok_or("--known-sites needs a file")?)),
             "--ram-cap" => {
                 let v = args.next().ok_or("--ram-cap needs a size in MB")?;
                 ram_cap_mb = Some(v.parse().map_err(|_| format!("--ram-cap needs a size in MB, not {v}"))?);
@@ -94,12 +100,13 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     if let Some(pid) = after_pid {
         update::wait_for(pid);
     }
-    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), compositing, filters, ram_cap_mb, revoked_list })
+    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), compositing, filters, ram_cap_mb, revoked_list, dangerous_sites, known_sites })
 }
 
 fn main() {
     passwords::keep_out_of_crash_reports();
     let opts = parse_args(std::env::args().skip(1)).and_then(|o| revoked::use_list(o.revoked_list.clone()).map(|_| o));
+    let opts = opts.and_then(|o| sites::use_lists(o.dangerous_sites.clone(), o.known_sites.clone()).map(|_| o));
     let opts = match opts {
         Ok(o) => o,
         Err(e) => {
@@ -164,6 +171,7 @@ mod tests {
         assert!(parse(&["--filters"]).is_err());
         assert!(parse(&["--profile"]).is_err());
         assert!(parse(&["--revoked-list"]).is_err());
+        assert!(parse(&["--dangerous-sites"]).is_err() && parse(&["--known-sites"]).is_err());
         assert!(parse(&["--nope"]).is_err());
     }
 }

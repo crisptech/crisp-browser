@@ -1,0 +1,17 @@
+{
+    "date":  "2026-12-23T06:00:22",
+    "passed":  10,
+    "total":  10,
+    "checks":  {
+                   "https, reset":  true,
+                   "https, closed":  true,
+                   "https, closed at once":  true,
+                   "https, cut off in its answer":  true,
+                   "https, refuses the version":  true,
+                   "https, no cipher in common":  true,
+                   "https, offers TLS 1.0":  true,
+                   "https, answers without encryption":  true,
+                   "http, reset":  true,
+                   "http, closed":  true
+               }
+}

@@ -12,10 +12,11 @@
 #     new version (its dashboard says 99.0.0) on the page shown before;
 #  7. the old files are removed once the old version has ended;
 #  8. a downloaded update (99.0.1) also goes in when Crisp is simply closed;
-#  9. with the newest Crisp, the button asks for the list of revoked certificates: an older list is
-#     not offered, a list file changed after signing is refused;
+#  9. with the newest Crisp, the button asks for the lists of revoked certificates and of dangerous
+#     sites: older ones are not offered, a list file changed after signing is refused and does not
+#     keep the other list from being checked;
 # 10. a list that does not match its signed SHA-256 is refused and the installed one stays;
-# 11. a newer list goes in while Crisp runs, and the restarted Crisp uses it.
+# 11. newer lists go in while Crisp runs, and the restarted Crisp uses them.
 # The "new version" is this crisp.exe built with CRISP_VERSION_OVERRIDE=99.0.0 (in
 # target\update-test), packed like a release. Updates are signed with a throwaway key made by
 # scripts\update-key.ps1 in the temporary folder and given to Crisp through
@@ -190,7 +191,7 @@ try {
   $dash = Open-Dash $p.MainWindowHandle
   Start-Sleep -Seconds 3
   $facts.idleText = Get-UpdateText $dash
-  $checks.nothing_asked_before_the_button = (Requests).Count -eq 0 -and $facts.idleText -match '^Crisp 0\.\d+\.\d+, built \d{4}-\d\d-\d\d\. Revoked certificates as of \d{4}-\d\d-\d\d\. Crisp checks only when you press'
+  $checks.nothing_asked_before_the_button = (Requests).Count -eq 0 -and $facts.idleText -match '^Crisp 0\.\d+\.\d+, built \d{4}-\d\d-\d\d\. Revoked certificates as of \d{4}-\d\d-\d\d, dangerous sites as of \d{4}-\d\d-\d\d\. Crisp checks only when you press'
 
   # 2. An update file changed after signing.
   Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize $((Get-Item $goodZip).Length)`nsha256 $((Hash $goodZip).ToLower())`nfolder $newName`n"
@@ -285,45 +286,47 @@ try {
     $checks.closing_installs_downloaded_update = $r.Text -match '99\.0\.1 is downloaded' -and -not $beforeClose -and $new.HasExited -and
       (Test-Path "$app\marker-99.0.1.txt") -and (Get-Content "$app\filters\mine.txt") -eq '||added-by-the-user.example^'
 
-    # 9 to 11. The list of revoked certificates. The app folder now holds the 99.0.0 crisp.exe.
-    function New-List([string]$path, [long]$made) {
-      $b = [IO.File]::ReadAllBytes("$app\crisp-revoked.bin"); [BitConverter]::GetBytes($made).CopyTo($b, 16); [IO.File]::WriteAllBytes($path, $b)
+    # 9 to 11. The two lists. The app folder now holds the 99.0.0 crisp.exe.
+    $lists = 'crisp-revoked', 'crisp-dangerous'
+    $installed = @{}; $listBefore = @{}
+    foreach ($l in $lists) { $installed[$l] = [BitConverter]::ToInt64([IO.File]::ReadAllBytes("$app\$l.bin"), 16); $listBefore[$l] = Hash "$app\$l.bin" }
+    # Puts a list on the server that was made so many seconds after the installed one, signed.
+    function Publish([string]$l, [long]$later) {
+      $b = [IO.File]::ReadAllBytes("$app\$l.bin"); [BitConverter]::GetBytes([long]($installed[$l] + $later)).CopyTo($b, 16); [IO.File]::WriteAllBytes("$work\srv\$l.bin", $b)
+      Write-Signed "$l 1`nmade $($installed[$l] + $later)`nurl $base/$l.bin`nsize $($b.Length)`nsha256 $((Hash "$work\srv\$l.bin").ToLower())`n" $l
     }
-    function Get-ListText([string]$path, [long]$made) { "crisp-revoked 1`nmade $made`nurl $base/crisp-revoked.bin`nsize $((Get-Item $path).Length)`nsha256 $((Hash $path).ToLower())`n" }
-    $installed = [BitConverter]::ToInt64([IO.File]::ReadAllBytes("$app\crisp-revoked.bin"), 16)
-    $listBefore = Hash "$app\crisp-revoked.bin"
+    function Unchanged { -not @($lists | Where-Object { (Hash "$app\$_.bin") -ne $listBefore[$_] }).Count }
     Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize 1`nsha256 $((Hash $goodZip).ToLower())`nfolder $newName`n"
     $p = Start-App "$base/page.html"
     $dash = Open-Dash $p.MainWindowHandle
-    New-List "$work\srv\crisp-revoked.bin" ($installed - 86400)
-    Write-Signed (Get-ListText "$work\srv\crisp-revoked.bin" ($installed - 86400)) 'crisp-revoked'
+    foreach ($l in $lists) { Publish $l -86400 }
     Press $dash
-    $facts.olderList = (Wait-Text $dash 'is the newest version' 15).Text
-    New-List "$work\srv\crisp-revoked.bin" ($installed + 86400)
-    $listText = Get-ListText "$work\srv\crisp-revoked.bin" ($installed + 86400)
-    Write-Signed $listText 'crisp-revoked'
-    [IO.File]::WriteAllText("$work\srv\crisp-revoked.txt", $listText.Replace("made $($installed + 86400)", "made $($installed + 99999)"))
+    $facts.olderLists = (Wait-Text $dash 'is the newest version' 15).Text
+    Publish 'crisp-revoked' 86400
+    $text = [IO.File]::ReadAllText("$work\srv\crisp-revoked.txt")
+    [IO.File]::WriteAllText("$work\srv\crisp-revoked.txt", $text.Replace("made $($installed['crisp-revoked'] + 86400)", "made $($installed['crisp-revoked'] + 99999)"))
     Press $dash
-    $facts.changedListFile = (Wait-Text $dash 'could not be checked|is available' 15).Text
-    $checks.older_or_changed_list_not_offered = $facts.olderList -match 'So is its list of revoked certificates' -and $facts.changedListFile -match 'signature is not valid' -and -not ((Requests) -match '\.bin$')
+    $facts.changedListFile = (Wait-Text $dash 'could not be checked|signature checked' 15).Text
+    $checks.older_or_changed_list_not_offered = $facts.olderLists -match 'Nothing newer than the list of revoked certificates .* and the list of dangerous sites' -and
+      $facts.changedListFile -match 'Nothing newer than the list of dangerous sites .*revoked certificates could not be checked: .*signature is not valid' -and -not ((Requests) -match '\.bin$')
 
-    Write-Signed $listText 'crisp-revoked'
+    foreach ($l in $lists) { Publish $l 86400 }
     $b = [IO.File]::ReadAllBytes("$work\srv\crisp-revoked.bin"); $b[5000] = $b[5000] -bxor 1; [IO.File]::WriteAllBytes("$work\srv\crisp-revoked.bin", $b)
     Press $dash
-    $facts.listOffered = (Wait-Text $dash 'is available' 15).Text
+    $facts.listsOffered = (Wait-Text $dash 'signature checked' 15).Text
     Press $dash
     $facts.changedList = (Wait-Text $dash 'failed' 60).Text
-    $facts.changedListLeft = "list kept: $((Hash "$app\crisp-revoked.bin") -eq $listBefore), leftovers: $(@(Get-ChildItem "$app\.update" -Force -ErrorAction SilentlyContinue).Name -join ' ')"
-    $checks.changed_list_refused = $facts.listOffered -match 'newer list of revoked certificates' -and $facts.changedList -match 'does not match the signed size and SHA-256' -and
-      (Hash "$app\crisp-revoked.bin") -eq $listBefore -and -not (Test-Path "$app\.update")
+    $facts.changedListLeft = "lists kept: $(Unchanged), leftovers: $(@(Get-ChildItem "$app\.update" -Force -ErrorAction SilentlyContinue).Name -join ' ')"
+    $checks.changed_list_refused = $facts.listsOffered -match 'Newer: the list of revoked certificates .* and the list of dangerous sites' -and $facts.changedList -match 'does not match the signed size and SHA-256' -and
+      (Unchanged) -and -not (Test-Path "$app\.update")
 
-    New-List "$work\srv\crisp-revoked.bin" ($installed + 86400)
+    foreach ($l in $lists) { Publish $l 86400 }
     Press $dash
-    Wait-Text $dash 'is available' 15 | Out-Null
+    Wait-Text $dash 'signature checked' 15 | Out-Null
     Press $dash
-    $r = Wait-Text $dash 'is in place|failed' 60
-    $facts.listInstalled = $r.Text; $facts.listInstallMs = $r.Ms
-    $listIn = (Hash "$app\crisp-revoked.bin") -eq (Hash "$work\srv\crisp-revoked.bin")
+    $r = Wait-Text $dash 'In place|failed' 60
+    $facts.listsInstalled = $r.Text; $facts.listsInstallMs = $r.Ms
+    $listsIn = -not @($lists | Where-Object { (Hash "$app\$_.bin") -ne (Hash "$work\srv\$_.bin") }).Count
     $oldPid = $p.Id
     Press $dash
     $p.WaitForExit(20000) | Out-Null
@@ -335,10 +338,10 @@ try {
     $dash = Open-Dash $new.MainWindowHandle
     Start-Sleep -Milliseconds 300
     $facts.listAfterRestart = Get-UpdateText $dash
-    $date = [DateTimeOffset]::FromUnixTimeSeconds($installed + 86400).ToString('yyyy-MM-dd')
+    $r1, $d1 = $lists | ForEach-Object { [DateTimeOffset]::FromUnixTimeSeconds($installed[$_] + 86400).ToString('yyyy-MM-dd') }
     $t3 = Get-Date
     while ((Test-Path "$app\.old") -and ((Get-Date) - $t3).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 250 }
-    $checks.newer_list_goes_in = $listIn -and $facts.listAfterRestart -match "Revoked certificates as of $date" -and -not (Test-Path "$app\.old")
+    $checks.newer_lists_go_in = $listsIn -and $facts.listAfterRestart -match "Revoked certificates as of $r1, dangerous sites as of $d1" -and -not (Test-Path "$app\.old")
   } else {
     $checks.restart_installs_new_version = $false
     $checks.old_files_removed = $false

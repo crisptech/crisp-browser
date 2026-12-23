@@ -6,11 +6,12 @@
 # DLLs those import (copied from this machine's Visual Studio redistributable folder, which
 # Microsoft allows apps to ship), WebKit's page resources (media controls, icons, site quirks;
 # not the Web Inspector, which Crisp does not use), the list of revoked certificates
-# (third_party\revoked, at most 7 days old), the filter lists in third_party\filters if present,
+# (third_party\revoked, at most 7 days old), the lists of dangerous sites (at most 7 days old too) and
+# well-known ones (third_party\sites), the filter lists in third_party\filters if present,
 # README, CHANGELOG, LICENSE and the licences of everything bundled.
 #
-# Usage: powershell -File scripts\package.ps1 [-NoFilters] [-NoRevokedList]
-param([switch]$NoFilters, [switch]$NoRevokedList)
+# Usage: powershell -File scripts\package.ps1 [-NoFilters] [-NoRevokedList] [-NoSiteLists]
+param([switch]$NoFilters, [switch]$NoRevokedList, [switch]$NoSiteLists)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -147,6 +148,17 @@ if (-not $NoRevokedList) {
     Copy-Item $list $stage
     "revoked certificates as of $($made.ToString('yyyy-MM-dd'))"
 }
+# The lists of sites (scripts\site-lists.py fetch, then build). New phishing sites live for days, so the list of
+# dangerous ones must be fresh as well.
+$sites = Join-Path $repo 'third_party\sites'
+if (-not $NoSiteLists) {
+    foreach ($f in 'crisp-dangerous.bin', 'crisp-known.bin') { if (-not (Test-Path "$sites\$f")) { throw "no $f`: run scripts\site-lists.py fetch and build, or pass -NoSiteLists" } }
+    $sitesMade = foreach ($f in 'crisp-dangerous.bin', 'crisp-known.bin') { [DateTimeOffset]::FromUnixTimeSeconds([BitConverter]::ToInt64([IO.File]::ReadAllBytes("$sites\$f"), 16)) }
+    $age = ([DateTimeOffset]::UtcNow - $sitesMade[0]).TotalDays
+    if ($age -gt 7) { throw "the list of dangerous sites is $([int]$age) days old: fetch and build a new one" }
+    Copy-Item "$sites\crisp-dangerous.bin", "$sites\crisp-known.bin" $stage
+    "dangerous sites as of $($sitesMade[0].ToString('yyyy-MM-dd')), well-known sites as of $($sitesMade[1].ToString('yyyy-MM-dd'))"
+}
 $filters = Get-ChildItem (Join-Path $repo 'third_party\filters') -Filter *.txt -ErrorAction SilentlyContinue
 if ($filters -and -not $NoFilters) {
     New-Item -ItemType Directory -Force (Join-Path $stage 'filters') | Out-Null
@@ -207,6 +219,22 @@ if (-not $NoRevokedList) {
   revocation lists certificate companies publish. Their addresses and certificates come from the
   Common CA Database (CCADB, https://www.ccadb.org/), whose data is licensed under the Community
   Data License Agreement, Permissive, Version 2.0 (https://cdla.dev/permissive-2-0/).
+"@
+}
+if (-not $NoSiteLists) {
+    $feed = (Get-Content "$sites\hagezi-commit.txt" -Raw).Trim()
+    Copy-Item (Join-Path $webkit 'Source\ThirdParty\ANGLE\tools\flex-bison\third_party\skeletons\LICENSE') (Join-Path $lic 'GPL-3.0.txt')
+    $notice += @"
+
+- crisp-dangerous.bin: HaGeZi's Threat Intelligence Feeds (https://github.com/hagezi/dns-blocklists,
+  commit $feed), GNU General Public License 3.0 (licenses\GPL-3.0.txt).
+  Changed by Crisp: every name was replaced with the start of its SHA-256 hash, in the format that
+  scripts\site-lists.py in the Crisp source repository describes and builds. The list itself, in that
+  commit, is wildcard/tif-onlydomains.txt. This file stays under the GPL 3.0; Crisp only reads it.
+- crisp-known.bin: the Majestic Million of $($sitesMade[1].ToString('yyyy-MM-dd')) by Majestic (https://majestic.com/reports/majestic-million),
+  Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/). Changed by Crisp:
+  only the names are used, replaced with the start of their SHA-256 hashes, and hosts that give
+  everyone a site are marked with the Public Suffix List (licenses\libpsl.txt).
 "@
 }
 Set-Content -Encoding utf8 (Join-Path $stage 'THIRD-PARTY-NOTICES.txt') $notice

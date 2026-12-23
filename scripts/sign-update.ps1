@@ -15,9 +15,13 @@
 # name the list's date, address, size and SHA-256). Upload those two and the list to the release
 # "revoked-list", a pre-release, so that it never becomes "latest":
 #        powershell -File scripts\sign-update.ps1 -RevokedList third_party\revoked\crisp-revoked.bin
+# -DangerousList does the same for the list of dangerous sites (crisp-dangerous.txt and .sig, release
+# "dangerous-sites", also a pre-release):
+#        powershell -File scripts\sign-update.ps1 -DangerousList third_party\sites\crisp-dangerous.bin
 param(
     [string]$Zip = '',
     [string]$RevokedList = '',
+    [string]$DangerousList = '',
     [string]$BaseUrl = '',
     [string]$KeyFile = '',
     [string]$PublicKey = '',
@@ -27,22 +31,25 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Core, System.Security
 $repo = Split-Path $PSScriptRoot -Parent
-if (-not $Zip -and -not $RevokedList) { $Zip = (Get-ChildItem (Join-Path $repo 'dist') -Filter 'crisp-*-win64.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName }
-if (-not $RevokedList -and (-not $Zip -or -not (Test-Path $Zip))) { throw 'no zip: run scripts\package.ps1 first' }
+if ($RevokedList -and $DangerousList) { throw 'one list at a time' }
+$ListFile = "$RevokedList$DangerousList"
+if (-not $Zip -and -not $ListFile) { $Zip = (Get-ChildItem (Join-Path $repo 'dist') -Filter 'crisp-*-win64.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName }
+if (-not $ListFile -and (-not $Zip -or -not (Test-Path $Zip))) { throw 'no zip: run scripts\package.ps1 first' }
 if (-not $KeyFile) { $KeyFile = Join-Path $repo 'keys\crisp-update.key' }
 if (-not $PublicKey) { $PublicKey = Join-Path $repo 'crates\crisp-shell\update-key.pub' }
-if (-not $OutDir) { $OutDir = if ($RevokedList) { Join-Path $repo 'dist' } else { Split-Path $Zip -Parent } }
-if ($RevokedList) {
-    $name = 'crisp-revoked'
-    $list = [IO.File]::ReadAllBytes((Resolve-Path $RevokedList).Path)
-    if ([Text.Encoding]::ASCII.GetString($list, 0, 8) -ne 'CRISPREV') { throw "$RevokedList is not a list of revoked certificates" }
+if (-not $OutDir) { $OutDir = if ($ListFile) { Join-Path $repo 'dist' } else { Split-Path $Zip -Parent } }
+if ($ListFile) {
+    $name, $magic, $release = if ($RevokedList) { 'crisp-revoked', 'CRISPREV', 'revoked-list' } else { 'crisp-dangerous', 'CRISPSIT', 'dangerous-sites' }
+    $list = [IO.File]::ReadAllBytes((Resolve-Path $ListFile).Path)
+    # The two lists of sites differ in the number after the format: 1 is the dangerous ones.
+    if ([Text.Encoding]::ASCII.GetString($list, 0, 8) -ne $magic -or ($DangerousList -and [BitConverter]::ToInt32($list, 12) -ne 1)) { throw "$ListFile is not the kind of list you said" }
     $made = [BitConverter]::ToInt64($list, 16)
-    if (-not $BaseUrl) { $BaseUrl = 'https://github.com/crisptech/crisp-browser/releases/download/revoked-list' }
+    if (-not $BaseUrl) { $BaseUrl = "https://github.com/crisptech/crisp-browser/releases/download/$release" }
     $size = $list.Length
-    $hash = (Get-FileHash $RevokedList -Algorithm SHA256).Hash.ToLower()
-    $text = "crisp-revoked 1`nmade $made`nurl $BaseUrl/crisp-revoked.bin`nsize $size`nsha256 $hash`n"
-    $what = "crisp-revoked.bin (lists fetched $([DateTimeOffset]::FromUnixTimeSeconds($made).ToString('yyyy-MM-dd')))"
-    $where = 'Upload crisp-revoked.txt, crisp-revoked.sig and crisp-revoked.bin to the release "revoked-list" (a pre-release).'
+    $hash = (Get-FileHash $ListFile -Algorithm SHA256).Hash.ToLower()
+    $text = "$name 1`nmade $made`nurl $BaseUrl/$name.bin`nsize $size`nsha256 $hash`n"
+    $what = "$name.bin (made $([DateTimeOffset]::FromUnixTimeSeconds($made).ToString('yyyy-MM-dd')))"
+    $where = "Upload $name.txt, $name.sig and $name.bin to the release ""$release"" (a pre-release)."
 } else {
     $name = 'crisp-update'
     $zipName = Split-Path $Zip -Leaf

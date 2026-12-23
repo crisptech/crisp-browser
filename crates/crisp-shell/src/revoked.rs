@@ -11,8 +11,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 pub const FILE: &str = "crisp-revoked.bin";
-/// After this many days the status bar suggests checking for updates (worked out locally).
-pub const REMIND_AFTER_DAYS: u64 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Info {
@@ -67,12 +65,6 @@ pub fn active() -> Option<Info> {
     ACTIVE.get().copied().flatten()
 }
 
-/// The status bar's reminder when the list is old (None while it is new, or without one).
-pub fn age_note(made: Option<u64>, now: u64) -> Option<String> {
-    let days = crate::update::age_days(made?, now);
-    (days >= REMIND_AFTER_DAYS).then(|| format!("The list of revoked certificates is {days} days old: check for updates in the Privacy window"))
-}
-
 /// The header and an empty body of a valid list, for the tests.
 #[cfg(test)]
 pub fn empty_list(made: u64, count: u64) -> Vec<u8> {
@@ -111,13 +103,5 @@ mod tests {
         assert_eq!(info(&p), None, "a later format");
         assert_eq!(info(&d.join("missing")), None);
         fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn old_list_reminder() {
-        let day = 86_400;
-        assert_eq!(age_note(Some(1_000 * day), 1_029 * day), None);
-        assert!(age_note(Some(1_000 * day), 1_030 * day).unwrap().starts_with("The list of revoked certificates is 30 days old"));
-        assert_eq!(age_note(None, 1_030 * day), None);
     }
 }

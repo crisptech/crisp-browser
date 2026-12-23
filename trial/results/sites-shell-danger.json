@@ -1,0 +1,26 @@
+{
+    "checks":  {
+                   "a dangerous site as the first page is not opened":  true,
+                   "Go back with nothing to go back to shows a new tab page":  true,
+                   "a well-known site opens without a word":  true,
+                   "an address below a dangerous name is not opened":  true,
+                   "Reload shows the warning again":  true,
+                   "Go back returns to the page before":  true,
+                   "not opened through a link":  true,
+                   "not opened through a redirect":  true,
+                   "not opened through a script":  true,
+                   "not opened through a form":  true,
+                   "not opened through a link to a new window":  true,
+                   "not opened through a window opened by a script":  true,
+                   "not opened through a window sent on later":  true,
+                   "closing the tab with the warning takes the bar away":  true,
+                   "a dangerous frame is left out and the page says so":  true,
+                   "also in a page without encryption":  true,
+                   "a file from a dangerous site is not saved without a question":  true,
+                   "a click right when the bar comes up does nothing":  true,
+                   "Open it anyway opens it":  true,
+                   "it is not asked about again":  true,
+                   "another dangerous site still is":  true,
+                   "going elsewhere takes the warning away":  true
+               }
+}

@@ -130,22 +130,32 @@ pub fn adopt(dl: Ref, tab: usize, clicked: bool) {
     }
 }
 
-/// The last site without encryption that a download came through: a file that passes one on its way is as
-/// open to changes as one that comes from there.
-fn plain_site(dl: Ref) -> Option<String> {
+/// The addresses a download came through, redirects included.
+fn chain(dl: Ref) -> Vec<String> {
     let wk = wk();
     // SAFETY: dl is live; the array is ours (+1) and released, its items belong to it.
     unsafe {
         let chain = (wk.WKDownloadCopyRedirectChain)(dl);
-        let hosts = (0..(wk.WKArrayGetSize)(chain)).map(|i| {
+        let urls = (0..(wk.WKArrayGetSize)(chain)).map(|i| {
             let url = (wk.WKArrayGetItemAtIndex)(chain, i);
             (wk.WKRetain)(url);
-            security::plain_host(&wk.take_url(url))
+            wk.take_url(url)
         });
-        let last = hosts.flatten().last();
+        let urls = urls.collect();
         wk.release(chain);
-        last
+        urls
     }
+}
+
+/// What to ask before a file is saved, if anything: it comes from a dangerous site, or came through one without
+/// encryption, where a file is as open to changes on its way as one that comes from there.
+fn doubt(name: &str, from: &str, chain: &[String]) -> Option<String> {
+    let all = || std::iter::once(from).chain(chain.iter().rev().map(String::as_str));
+    if let Some(site) = all().find_map(browser::dangerous) {
+        return Some(format!("{name} comes from {site}, which is on a list of sites known for phishing, malware or scams. It could harm this PC."));
+    }
+    let host = all().find_map(security::plain_host)?;
+    Some(format!("{name} comes from {host} without encryption. Someone on the network could have changed it or put another file in its place."))
 }
 
 /// Returns the file to write to (+1), or null to refuse the download.
@@ -155,8 +165,7 @@ unsafe extern "C" fn on_decide(dl: Ref, response: Ref, suggested: Ref, info: *co
     let name = filename::safe(&wk.read_string(suggested));
     // SAFETY: response is live for this callback; the copied URL is released.
     let from = unsafe { wk.take_url((wk.WKURLResponseCopyURL)(response)) };
-    let plain = security::plain_host(&from).or_else(|| plain_site(dl));
-    match choose(id, &name, plain) {
+    match choose(id, &name, doubt(&name, &from, &chain(dl))) {
         Some(part) => {
             notify();
             wk.string(&part)
@@ -270,15 +279,14 @@ fn stop(id: usize) {
 
 /// Decides where download `id` is saved and creates the file. None refuses it. `plain` is the site without
 /// encryption that it came through, if there was one.
-fn choose(id: usize, name: &str, plain: Option<String>) -> Option<String> {
+fn choose(id: usize, name: &str, doubt: Option<String>) -> Option<String> {
     let (tab, clicked) = with_item(id, |i| (i.tab, i.clicked))?;
     // A page cannot put a second question over the first, nor keep asking after a Cancel.
     if with(|d| d.asking) || (!clicked && browser::downloads_declined(tab)) {
         return None;
     }
-    if let Some(host) = plain {
+    if let Some(text) = doubt {
         with(|d| d.asking = true);
-        let text = format!("{name} comes from {host} without encryption. Someone on the network could have changed it or put another file in its place.");
         let save = confirm(main_hwnd(), &text, "Save anyway", "Do not save");
         with(|d| d.asking = false);
         if !save && !clicked {
