@@ -1,0 +1,34 @@
+{
+    "date":  "2026-12-23T03:32:26",
+    "passed":  20,
+    "total":  20,
+    "measured":  {
+                     "pdfMs":  1370,
+                     "pdfBytes":  66976,
+                     "pages":  6,
+                     "printMs":  6052,
+                     "jobBytes":  12020150
+                 },
+    "checks":  {
+                   "the PDF is on A4 or Letter":  true,
+                   "all of its text is text":  true,
+                   "print styles are used":  true,
+                   "links work":  true,
+                   "title and file name":  true,
+                   "marked as from the internet":  true,
+                   "pictures are in it":  true,
+                   "the printer gets every page":  true,
+                   "and they look like the PDF":  true,
+                   "up to the last page":  true,
+                   "text without coloured edges":  true,
+                   "nothing is missing on any page":  true,
+                   "the page hears about it":  true,
+                   "the tab looks as before":  true,
+                   "print() prints and waits":  true,
+                   "a page can set its margins":  true,
+                   "and while the tab is repainted":  true,
+                   "paper stays white in the dark theme":  true,
+                   "the print window opens":  true,
+                   "Cancel goes back to browsing":  true
+               }
+}

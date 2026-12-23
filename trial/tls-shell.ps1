@@ -14,19 +14,20 @@ $profile = Join-Path $root "profiles\tls-$(Get-Date -Format yyyyMMddHHmmss)"
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp" | Out-Null
 
 # expect: load = a browser should show it; refuse = a browser should not load it silently.
+# why: the reason Crisp must give, so that a test site that is down does not count as a refusal.
 $cases = @(
     @{ url = 'https://badssl.com/'; expect = 'load' },
     @{ url = 'https://sha256.badssl.com/'; expect = 'load' },
-    @{ url = 'https://expired.badssl.com/'; expect = 'refuse' },
-    @{ url = 'https://wrong.host.badssl.com/'; expect = 'refuse' },
-    @{ url = 'https://self-signed.badssl.com/'; expect = 'refuse' },
-    @{ url = 'https://untrusted-root.badssl.com/'; expect = 'refuse' },
-    @{ url = 'https://revoked.badssl.com/'; expect = 'refuse' },
-    @{ url = 'https://tls-v1-0.badssl.com:1010/'; expect = 'refuse' },
-    @{ url = 'https://rc4.badssl.com/'; expect = 'refuse' },
-    @{ url = 'https://dh512.badssl.com/'; expect = 'refuse' },
+    @{ url = 'https://expired.badssl.com/'; expect = 'refuse'; why = 'certificate refused' },
+    @{ url = 'https://wrong.host.badssl.com/'; expect = 'refuse'; why = 'certificate refused' },
+    @{ url = 'https://self-signed.badssl.com/'; expect = 'refuse'; why = 'certificate refused' },
+    @{ url = 'https://untrusted-root.badssl.com/'; expect = 'refuse'; why = 'certificate refused' },
+    @{ url = 'https://revoked.badssl.com/'; expect = 'refuse'; why = 'certificate revoked' },
+    @{ url = 'https://tls-v1-0.badssl.com:1010/'; expect = 'refuse'; why = 'insecure connection refused' },
+    @{ url = 'https://rc4.badssl.com/'; expect = 'refuse'; why = 'insecure connection refused' },
+    @{ url = 'https://dh512.badssl.com/'; expect = 'refuse'; why = 'insecure connection refused' },
     @{ url = 'http://http.badssl.com/'; expect = 'load' },
-    @{ url = 'https://does-not-exist.invalid/'; expect = 'refuse' }
+    @{ url = 'https://does-not-exist.invalid/'; expect = 'refuse'; why = 'site not found' }
 )
 
 Add-Type -AssemblyName System.Drawing
@@ -77,12 +78,13 @@ function Open-Case($url) {
 $rows = foreach ($c in $cases) {
     $o = Open-Case $c.url
     $attempts = 1
-    if ($o.title -eq 'Not loaded: no answer' -and $c.url -like '*badssl.com*') {
-        # The test server did not answer: that says nothing about Crisp, so try once more.
+    # No answer or a dropped connection says nothing about Crisp when something else was expected, so try again.
+    # A page that loads is never tried again.
+    while ($attempts -lt 4 -and $c.url -like '*badssl.com*' -and $o.title -in 'Not loaded: no answer', 'Not loaded: insecure connection refused' -and $o.title -ne "Not loaded: $($c.why)") {
         taskkill /PID $o.p.Id /T /F | Out-Null
-        Start-Sleep -Seconds 2
+        Start-Sleep -Seconds 4
         $o = Open-Case $c.url
-        $attempts = 2
+        $attempts++
     }
     $p = $o.p; $title = $o.title; $connection = $o.connection
     $result = if (-not $title) { 'refuse' } elseif ($title -like 'Not loaded*') { 'refuse' } else { 'load' }
@@ -101,7 +103,7 @@ $rows = foreach ($c in $cases) {
     }
     taskkill /PID $p.Id /T /F | Out-Null
     Start-Sleep -Milliseconds 500
-    [pscustomobject]@{ url = $c.url; expected = $c.expect; result = $result; ok = ($result -eq $c.expect); shown = $shown; connection = $connection; seconds = $o.seconds; attempts = $attempts; title = $title }
+    [pscustomobject]@{ url = $c.url; expected = $c.expect; result = $result; ok = ($result -eq $c.expect -and (-not $c.why -or $title -eq "Not loaded: $($c.why)")); shown = $shown; connection = $connection; seconds = $o.seconds; attempts = $attempts; title = $title }
 }
 $rows | Format-Table -AutoSize | Out-String -Width 200
 $rows | ConvertTo-Json | Set-Content (Join-Path $root 'results\tls-shell.json')

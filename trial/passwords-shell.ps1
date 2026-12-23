@@ -112,7 +112,8 @@ try {
   Visit "$b/fetch" 'fetch'
   $none = -not (Bar)
   SignIn 'cat' 'catpass5'
-  Check 'sign-in with a script' ($none -and (Wait { (Bar) -match '^Save' } 5) -and (Title) -eq 'app - Crisp') "'$(Bar)' on '$(Title)'"
+  $asked = [bool](Wait { (Bar) -match '^Save' -and (Title) -eq 'app - Crisp' } 5)
+  Check 'sign-in with a script' ($none -and $asked) "'$(Bar)' on '$(Title)', no bar before: $none"
   Press 145
   Visit "$b/formless" 'formless'
   Keys 'cat'; Key (View) 9; Keys 'catpass5'; Key (View) 9; Key (View) 32; [U]::PostMessage((View), 0x0101, [IntPtr]32, [IntPtr]0xC0000001L) | Out-Null

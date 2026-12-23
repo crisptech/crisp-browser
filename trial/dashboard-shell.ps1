@@ -78,7 +78,7 @@ function Open-Dashboard($p) {
   Find-Dashboard $p
 }
 function Item-Count($dash, $id) { [int][D]::SendMessageW([D]::GetDlgItem($dash, $id), $LVM_GETITEMCOUNT, [IntPtr]::Zero, [IntPtr]::Zero) }
-function Wait-Text($dash, $id, $pattern, $seconds = 8) {
+function Wait-Text($dash, $id, $pattern, $seconds = 30) {
   $t0 = Get-Date
   do { $t = [D]::Text([D]::GetDlgItem($dash, $id)); if ($t -match $pattern) { return $t }; Start-Sleep -Milliseconds 200 } while (((Get-Date) - $t0).TotalSeconds -lt $seconds)
   $t
@@ -90,7 +90,10 @@ $facts = [ordered]@{}
 
 # 1 and 2: open, read, compare with crisp-guard from outside.
 $p = Start-Crisp ''
-Start-Sleep -Seconds 12
+# A first start compiles the block lists before it opens the page (about 10 s of processor time).
+$t0 = Get-Date
+do { Start-Sleep -Milliseconds 500; $p.Refresh() } while ($p.MainWindowTitle -notlike '?* - Crisp' -and ((Get-Date) - $t0).TotalSeconds -lt 60)
+Start-Sleep -Seconds 5
 $dash = Open-Dashboard $p
 $checks.opens = $dash -ne [IntPtr]::Zero
 if (-not $checks.opens) { Stop-Crisp $p; throw 'the dashboard did not open' }

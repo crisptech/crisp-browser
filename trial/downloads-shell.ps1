@@ -159,7 +159,7 @@ try {
   Shot $d 'downloads-shell-dialog' -private
   Check 'page-started download is asked about' ($d -ne [IntPtr]::Zero) "dialog=$($d -ne [IntPtr]::Zero)"
   Cancel $d
-  $again = Dialog 7
+  Wait { (Title) -eq 'Pushy again - Crisp' } 10 | Out-Null; $again = Dialog 3
   Check 'after cancel it cannot ask again' ($again -eq [IntPtr]::Zero -and (Title) -eq 'Pushy again - Crisp') "dialog=$($again -ne [IntPtr]::Zero), title=$(Title)"
 
   # What a browser shows must not turn into a download.

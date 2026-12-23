@@ -1,0 +1,1665 @@
+diff --git a/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp b/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp
+index f254d79387..0c7cfd3412 100644
+--- a/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp
++++ b/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp
+@@ -275,7 +275,7 @@ static inline void fillCurrentCairoPath(GraphicsContextCairo& platformContext, c
+     cairo_restore(cr);
+ }
+ 
+-static void drawGlyphsToContext(cairo_t* context, cairo_scaled_font_t* scaledFont, double syntheticBoldOffset, const Vector<cairo_glyph_t>& glyphs, FontSmoothingMode fontSmoothingMode)
++static void drawGlyphsToContext(cairo_t* context, cairo_scaled_font_t* scaledFont, double syntheticBoldOffset, const Vector<cairo_glyph_t>& glyphs, FontSmoothingMode fontSmoothingMode, bool asOutlines)
+ {
+     cairo_matrix_t originalTransform;
+     if (syntheticBoldOffset)
+@@ -307,17 +307,24 @@ static void drawGlyphsToContext(cairo_t* context, cairo_scaled_font_t* scaledFon
+         cairo_set_font_options(context, fontOptionsSmoothing.get());
+     }
+ 
+-    cairo_show_glyphs(context, glyphs.span().data(), glyphs.size());
++    auto show = [&] {
++        if (!asOutlines)
++            return cairo_show_glyphs(context, glyphs.span().data(), glyphs.size());
++        cairo_new_path(context);
++        cairo_glyph_path(context, glyphs.span().data(), glyphs.size());
++        cairo_fill(context);
++    };
++    show();
+ 
+     if (syntheticBoldOffset) {
+         cairo_translate(context, syntheticBoldOffset, 0);
+-        cairo_show_glyphs(context, glyphs.span().data(), glyphs.size());
++        show();
+ 
+         cairo_set_matrix(context, &originalTransform);
+     }
+ }
+ 
+-static void drawGlyphsShadow(GraphicsContextCairo& platformContext, const ShadowState& shadowState, TextDrawingModeFlags textDrawingMode, const GraphicsDropShadow& dropShadow, const FloatPoint& point, cairo_scaled_font_t* scaledFont, double syntheticBoldOffset, const Vector<cairo_glyph_t>& glyphs, FontSmoothingMode fontSmoothingMode)
++static void drawGlyphsShadow(GraphicsContextCairo& platformContext, const ShadowState& shadowState, TextDrawingModeFlags textDrawingMode, const GraphicsDropShadow& dropShadow, const FloatPoint& point, cairo_scaled_font_t* scaledFont, double syntheticBoldOffset, const Vector<cairo_glyph_t>& glyphs, FontSmoothingMode fontSmoothingMode, bool asOutlines)
+ {
+     ShadowBlur shadow({ shadowState.blur, shadowState.blur }, shadowState.offset, shadowState.color, shadowState.ignoreTransforms);
+     if (!textDrawingMode.contains(TextDrawingMode::Fill) || shadow.type() == ShadowBlur::NoShadow)
+@@ -330,7 +337,7 @@ static void drawGlyphsShadow(GraphicsContextCairo& platformContext, const Shadow
+ 
+         cairo_translate(context, dropShadow.offset.width(), dropShadow.offset.height());
+         setSourceRGBAFromColor(context, dropShadow.color);
+-        drawGlyphsToContext(context, scaledFont, syntheticBoldOffset, glyphs, fontSmoothingMode);
++        drawGlyphsToContext(context, scaledFont, syntheticBoldOffset, glyphs, fontSmoothingMode, asOutlines);
+ 
+         cairo_restore(context);
+         return;
+@@ -341,9 +348,9 @@ static void drawGlyphsShadow(GraphicsContextCairo& platformContext, const Shadow
+     FloatRect fontExtentsRect(point.x() + extents.x_bearing, point.y() + extents.y_bearing, extents.width, extents.height);
+ 
+     shadow.drawShadowLayer(State::getCTM(platformContext), State::getClipBounds(platformContext), fontExtentsRect,
+-        [scaledFont, syntheticBoldOffset, &glyphs, fontSmoothingMode](GraphicsContext& shadowContext)
++        [scaledFont, syntheticBoldOffset, &glyphs, fontSmoothingMode, asOutlines](GraphicsContext& shadowContext)
+         {
+-            drawGlyphsToContext(shadowContext.platformContext()->cr(), scaledFont, syntheticBoldOffset, glyphs, fontSmoothingMode);
++            drawGlyphsToContext(shadowContext.platformContext()->cr(), scaledFont, syntheticBoldOffset, glyphs, fontSmoothingMode, asOutlines);
+         },
+         [&platformContext, &shadowState](ImageBuffer& layerImage, const FloatPoint& layerOrigin, const FloatSize& layerSize)
+         {
+@@ -801,21 +808,21 @@ void clearRect(GraphicsContextCairo& platformContext, const FloatRect& rect)
+     cairo_restore(cr);
+ }
+ 
+-void drawGlyphs(GraphicsContextCairo& platformContext, const FillSource& fillSource, const StrokeSource& strokeSource, const ShadowState& shadowState, const FloatPoint& point, cairo_scaled_font_t* scaledFont, double syntheticBoldOffset, const Vector<cairo_glyph_t>& glyphs, float xOffset, TextDrawingModeFlags textDrawingMode, float strokeThickness, std::optional<GraphicsDropShadow> dropShadow, FontSmoothingMode fontSmoothingMode)
++void drawGlyphs(GraphicsContextCairo& platformContext, const FillSource& fillSource, const StrokeSource& strokeSource, const ShadowState& shadowState, const FloatPoint& point, cairo_scaled_font_t* scaledFont, double syntheticBoldOffset, const Vector<cairo_glyph_t>& glyphs, float xOffset, TextDrawingModeFlags textDrawingMode, float strokeThickness, std::optional<GraphicsDropShadow> dropShadow, FontSmoothingMode fontSmoothingMode, bool asOutlines)
+ {
+ #if USE(FREETYPE)
+     Locker cairoFontLocker(cairoFontLock());
+ #endif
+ 
+     if (dropShadow)
+-        drawGlyphsShadow(platformContext, shadowState, textDrawingMode, *dropShadow, point, scaledFont, syntheticBoldOffset, glyphs, fontSmoothingMode);
++        drawGlyphsShadow(platformContext, shadowState, textDrawingMode, *dropShadow, point, scaledFont, syntheticBoldOffset, glyphs, fontSmoothingMode, asOutlines);
+ 
+     cairo_t* cr = platformContext.cr();
+     cairo_save(cr);
+ 
+     if (textDrawingMode.contains(TextDrawingMode::Fill)) {
+         prepareForFilling(cr, fillSource, AdjustPatternForGlobalAlpha);
+-        drawGlyphsToContext(cr, scaledFont, syntheticBoldOffset, glyphs, fontSmoothingMode);
++        drawGlyphsToContext(cr, scaledFont, syntheticBoldOffset, glyphs, fontSmoothingMode, asOutlines);
+     }
+ 
+     // Prevent running into a long computation within cairo. If the stroke width is
+diff --git a/Source/WebCore/platform/graphics/cairo/CairoOperations.h b/Source/WebCore/platform/graphics/cairo/CairoOperations.h
+index 6eca7432d6..f3c516b26f 100644
+--- a/Source/WebCore/platform/graphics/cairo/CairoOperations.h
++++ b/Source/WebCore/platform/graphics/cairo/CairoOperations.h
+@@ -140,7 +140,7 @@ void strokeRect(GraphicsContextCairo&, const FloatRect&, float, const StrokeSour
+ void strokePath(GraphicsContextCairo&, const Path&, const StrokeSource&, const ShadowState&);
+ void clearRect(GraphicsContextCairo&, const FloatRect&);
+ 
+-void drawGlyphs(GraphicsContextCairo&, const FillSource&, const StrokeSource&, const ShadowState&, const FloatPoint&, cairo_scaled_font_t*, double, const Vector<cairo_glyph_t>&, float, TextDrawingModeFlags, float, std::optional<GraphicsDropShadow>, FontSmoothingMode);
++void drawGlyphs(GraphicsContextCairo&, const FillSource&, const StrokeSource&, const ShadowState&, const FloatPoint&, cairo_scaled_font_t*, double, const Vector<cairo_glyph_t>&, float, TextDrawingModeFlags, float, std::optional<GraphicsDropShadow>, FontSmoothingMode, bool asOutlines = false);
+ 
+ void drawPlatformImage(GraphicsContextCairo&, cairo_surface_t*, const FloatRect&, const FloatRect&, RasterDrawingOptions, float, const ShadowState&);
+ void drawPattern(GraphicsContextCairo&, cairo_surface_t*, const IntSize&, const FloatRect&, const FloatRect&, const AffineTransform&, const FloatPoint&, const FloatSize&, RasterDrawingOptions);
+diff --git a/Source/WebCore/platform/graphics/cairo/FontCairo.cpp b/Source/WebCore/platform/graphics/cairo/FontCairo.cpp
+index 6f1fe8ab78..f2097502c5 100644
+--- a/Source/WebCore/platform/graphics/cairo/FontCairo.cpp
++++ b/Source/WebCore/platform/graphics/cairo/FontCairo.cpp
+@@ -45,8 +45,27 @@
+ #include "RefPtrCairo.h"
+ #include "ShadowBlur.h"
+ 
++#if PLATFORM(WIN)
++#include "HWndDC.h"
++#endif
++
+ namespace WebCore {
+ 
++#if PLATFORM(WIN)
++// Emoji: their outlines alone would come out black.
++static bool hasColorGlyphs(const FontPlatformData& platformData)
++{
++    HWndDC dc(nullptr);
++    auto oldFont = SelectObject(dc, platformData.hfont());
++    bool found = false;
++    constexpr auto tag = [](char a, char b, char c, char d) -> DWORD { return a | b << 8 | c << 16 | d << 24; };
++    for (auto table : { tag('C', 'O', 'L', 'R'), tag('C', 'B', 'D', 'T'), tag('s', 'b', 'i', 'x'), tag('S', 'V', 'G', ' ') })
++        found |= GetFontData(dc, table, 0, nullptr, 0) != GDI_ERROR;
++    SelectObject(dc, oldFont);
++    return found;
++}
++#endif
++
+ void FontBase::drawGlyphs(GraphicsContext& context, std::span<const GlyphBufferGlyph> glyphs,
+     std::span<const GlyphBufferAdvance> advances, const FloatPoint& point,
+     FontSmoothingMode fontSmoothingMode) const
+@@ -77,11 +96,18 @@ void FontBase::drawGlyphs(GraphicsContext& context, std::span<const GlyphBufferG
+     if (!allowsAntialiasing())
+         fontSmoothingMode = FontSmoothingMode::None;
+ 
++    // A picture of a page for a printer asks for text without the coloured edges that help on a screen. Outlines
++    // have none, and look the same at any size; DirectWrite's gray glyphs go missing at the sizes printers need.
++    bool asOutlines = false;
++#if PLATFORM(WIN)
++    asOutlines = !context.shouldSmoothFonts() && !hasColorGlyphs(platformData());
++#endif
++
+     ASSERT(context.hasPlatformContext());
+     auto& state = context.state();
+     Cairo::drawGlyphs(*context.platformContext(), Cairo::FillSource(state), Cairo::StrokeSource(state),
+         Cairo::ShadowState(state), point, scaledFont, syntheticBoldOffset, cairoGlyphs, xOffset,
+-        state.textDrawingMode(), state.strokeThickness(), state.dropShadow(), fontSmoothingMode);
++        state.textDrawingMode(), state.strokeThickness(), state.dropShadow(), fontSmoothingMode, asOutlines);
+ }
+ 
+ Path Font::platformPathForGlyph(Glyph glyph) const
+diff --git a/Source/WebCore/platform/graphics/cairo/GraphicsContextCairo.cpp b/Source/WebCore/platform/graphics/cairo/GraphicsContextCairo.cpp
+index ee42068603..a207e15821 100644
+--- a/Source/WebCore/platform/graphics/cairo/GraphicsContextCairo.cpp
++++ b/Source/WebCore/platform/graphics/cairo/GraphicsContextCairo.cpp
+@@ -45,9 +45,11 @@
+ #include "NativeImage.h"
+ #include "NotImplemented.h"
+ #include "RefPtrCairo.h"
++#include <wtf/text/MakeString.h>
+ 
+ #if PLATFORM(WIN)
+ #include <cairo-win32.h>
++#include <cairo-pdf.h>
+ #endif
+ 
+ #if USE(THEME_ADWAITA)
+@@ -380,6 +382,21 @@ RenderingMode GraphicsContextCairo::renderingMode() const
+     return Cairo::State::isAcceleratedContext(*platformContext()) ? RenderingMode::Accelerated : RenderingMode::Unaccelerated;
+ }
+ 
++void GraphicsContextCairo::setURLForRect(const URL& url, const FloatRect& rect)
++{
++    if (cairo_surface_get_type(cairo_get_target(m_cr.get())) != CAIRO_SURFACE_TYPE_PDF)
++        return;
++    if (!url.protocolIsInHTTPFamily() || rect.isEmpty())
++        return;
++    // The attribute string has its own quoting. A valid URL has neither of these characters, except in a fragment.
++    String address { url.string() };
++    if (!address.containsOnlyASCII() || address.contains('\'') || address.contains('\\'))
++        return;
++    auto attributes = makeUTF8CString(makeString("rect=["_s, rect.x(), ' ', rect.y(), ' ', rect.width(), ' ', rect.height(), "] uri='"_s, address, '\''));
++    cairo_tag_begin(m_cr.get(), CAIRO_TAG_LINK, reinterpret_cast<const char*>(attributes.data()));
++    cairo_tag_end(m_cr.get(), CAIRO_TAG_LINK);
++}
++
+ cairo_t* GraphicsContextCairo::cr() const
+ {
+     return m_cr.get();
+diff --git a/Source/WebCore/platform/graphics/cairo/GraphicsContextCairo.h b/Source/WebCore/platform/graphics/cairo/GraphicsContextCairo.h
+index 041f3366ad..0ee7d85a04 100644
+--- a/Source/WebCore/platform/graphics/cairo/GraphicsContextCairo.h
++++ b/Source/WebCore/platform/graphics/cairo/GraphicsContextCairo.h
+@@ -105,6 +105,9 @@ public:
+     
+     RenderingMode renderingMode() const final;
+ 
++    // Links in a PDF. Other surfaces ignore them.
++    void setURLForRect(const URL&, const FloatRect&) final;
++
+     NODELETE cairo_t* cr() const;
+     Vector<float>& layers();
+     void pushImageMask(cairo_surface_t*, const FloatRect&);
+diff --git a/Source/WebKit/Shared/NativeWebKeyboardEvent.h b/Source/WebKit/Shared/NativeWebKeyboardEvent.h
+index f5d41f9410..bbe58e1748 100644
+--- a/Source/WebKit/Shared/NativeWebKeyboardEvent.h
++++ b/Source/WebKit/Shared/NativeWebKeyboardEvent.h
+@@ -92,7 +92,7 @@ public:
+     enum class HandledByInputMethod : bool { No, Yes };
+     static Ref<NativeWebKeyboardEvent> create(struct wpe_input_keyboard_event*, const String&, bool isAutoRepeat, HandledByInputMethod, std::optional<Vector<WebCore::CompositionUnderline>>&&, std::optional<EditingRange>&&);
+ #elif PLATFORM(WIN)
+-    static Ref<NativeWebKeyboardEvent> create(HWND, UINT message, WPARAM, LPARAM, Vector<MSG>&& pendingCharEvents);
++    static Ref<NativeWebKeyboardEvent> create(HWND, UINT message, WPARAM, LPARAM, DWORD time, Vector<MSG>&& pendingCharEvents);
+ #endif
+ 
+ #if USE(APPKIT)
+diff --git a/Source/WebKit/Shared/win/NativeWebKeyboardEventWin.cpp b/Source/WebKit/Shared/win/NativeWebKeyboardEventWin.cpp
+index 96628c25a0..7dcc44e39d 100644
+--- a/Source/WebKit/Shared/win/NativeWebKeyboardEventWin.cpp
++++ b/Source/WebKit/Shared/win/NativeWebKeyboardEventWin.cpp
+@@ -36,10 +36,13 @@ using namespace WebCore;
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(NativeWebKeyboardEvent);
+ 
+-Ref<NativeWebKeyboardEvent> NativeWebKeyboardEvent::create(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, Vector<MSG>&& pendingCharEvents)
++Ref<NativeWebKeyboardEvent> NativeWebKeyboardEvent::create(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, DWORD time, Vector<MSG>&& pendingCharEvents)
+ {
++    // The time tells the browser which key press comes back in didNotHandleKeyEvent.
++    auto nativeEvent = createNativeEvent(hwnd, message, wParam, lParam);
++    nativeEvent.time = time;
+     return adoptRef(*new NativeWebKeyboardEvent(WebEventFactory::createWebKeyboardEvent(hwnd, message, wParam, lParam),
+-        createNativeEvent(hwnd, message, wParam, lParam), WTF::move(pendingCharEvents)));
++        nativeEvent, WTF::move(pendingCharEvents)));
+ }
+ 
+ NativeWebKeyboardEvent::NativeWebKeyboardEvent(WebKeyboardEventInit&& init, const MSG& nativeEvent, Vector<MSG>&& pendingCharEvents)
+diff --git a/Source/WebKit/UIProcess/API/C/WKPage.cpp b/Source/WebKit/UIProcess/API/C/WKPage.cpp
+index 72329b58cf..2028021d8d 100644
+--- a/Source/WebKit/UIProcess/API/C/WKPage.cpp
++++ b/Source/WebKit/UIProcess/API/C/WKPage.cpp
+@@ -3016,6 +3016,55 @@ void WKPageEndPrinting(WKPageRef pageRef)
+     protect(toImpl(pageRef))->endPrinting();
+ }
+ 
++#if PLATFORM(WIN)
++void WKPageGetMainResourceData(WKPageRef pageRef, WKFrameRef frame, WKPageGetMainResourceDataFunction callback, void* context)
++{
++    CRASH_IF_SUSPENDED;
++    protect(toImpl(pageRef))->getMainResourceDataOfFrame(protect(toImpl(frame)).get(), [context, callback](API::Data* data) {
++        callback(toAPI(data), context);
++    });
++}
++
++static PrintInfo printInfoFromPaper(const WKPrintPaper& paper)
++{
++    return { 1, paper.width - paper.marginLeft - paper.marginRight, paper.height - paper.marginTop - paper.marginBottom,
++        { paper.marginTop, paper.marginRight, paper.marginBottom, paper.marginLeft } };
++}
++
++void WKPageLayOutForPaper(WKPageRef pageRef, WKFrameRef frame, WKPrintPaper paper, WKPageLayOutForPaperFunction callback, void* context)
++{
++    CRASH_IF_SUSPENDED;
++    protect(toImpl(pageRef))->computePagesForPrinting(toImpl(frame)->frameID(), printInfoFromPaper(paper), [context, callback, paper](const Vector<WebCore::IntRect>& rects, double scale, const WebCore::FloatBoxExtent& margin) {
++        auto wkRects = rects.map([](auto& rect) { return toAPI(rect); });
++        WKPrintPaper used { paper.width, paper.height, margin.top(), margin.right(), margin.bottom(), margin.left() };
++        callback(wkRects.span().data(), wkRects.size(), scale, used, context);
++    });
++}
++
++void WKPageDrawPrintedRect(WKPageRef pageRef, WKFrameRef frame, WKPrintPaper paper, WKRect rect, uint32_t width, uint32_t height, WKPageDrawPrintedRectFunction callback, void* context)
++{
++    CRASH_IF_SUSPENDED;
++    WebCore::IntSize imageSize { static_cast<int>(width), static_cast<int>(height) };
++    protect(toImpl(pageRef))->drawRectToImage(toImpl(frame)->frameID(), printInfoFromPaper(paper), WebCore::enclosingIntRect(toFloatRect(rect)), imageSize, [context, callback, imageSize](std::optional<WebCore::ShareableBitmap::Handle>&& handle) {
++        RefPtr<WebCore::ShareableBitmap> bitmap;
++        if (handle)
++            bitmap = WebCore::ShareableBitmap::create(WTF::move(*handle), WebCore::SharedMemory::Protection::ReadOnly);
++        // The size comes from the page's process, so it is checked against the one asked for.
++        if (!bitmap || bitmap->size() != imageSize || bitmap->bytesPerRow() < imageSize.width() * 4u || bitmap->span().size() < static_cast<size_t>(bitmap->bytesPerRow()) * imageSize.height())
++            return callback(nullptr, 0, 0, 0, context);
++        callback(bitmap->span().data(), imageSize.width(), imageSize.height(), bitmap->bytesPerRow(), context);
++    });
++}
++
++void WKPageDrawPaperToPDF(WKPageRef pageRef, WKFrameRef frame, WKPrintPaper paper, uint32_t first, uint32_t count, WKPageDrawPaperToPDFFunction callback, void* context)
++{
++    CRASH_IF_SUSPENDED;
++    protect(toImpl(pageRef))->drawPagesToPDF(toImpl(frame)->frameID(), printInfoFromPaper(paper), first, count, [context, callback](API::Data* data) {
++        callback(toAPI(data), context);
++    });
++}
++#endif
++
+ bool WKPageGetIsControlledByAutomation(WKPageRef page)
+ {
+     return toImpl(page)->isControlledByAutomation();
+diff --git a/Source/WebKit/UIProcess/API/C/WKPagePrivate.h b/Source/WebKit/UIProcess/API/C/WKPagePrivate.h
+index 05f373b559..0234c93924 100644
+--- a/Source/WebKit/UIProcess/API/C/WKPagePrivate.h
++++ b/Source/WebKit/UIProcess/API/C/WKPagePrivate.h
+@@ -84,6 +84,33 @@ WK_EXPORT void WKPageBeginPrinting(WKPageRef page, WKFrameRef frame, WKPrintInfo
+ WK_EXPORT void WKPageDrawPagesToPDF(WKPageRef page, WKFrameRef frame, WKPrintInfo printInfo, uint32_t first, uint32_t count, WKPageDrawToPDFFunction callback, void* context);
+ WK_EXPORT void WKPageEndPrinting(WKPageRef page);
+ 
++// What the frame was loaded from, as it came; data is null when WebKit no longer has it (WebKitWin only).
++typedef void (*WKPageGetMainResourceDataFunction)(WKDataRef data, void* context);
++WK_EXPORT void WKPageGetMainResourceData(WKPageRef page, WKFrameRef frame, WKPageGetMainResourceDataFunction callback, void* context);
++
++// Printing on Windows (WebKitWin only). Sizes are in points.
++struct WKPrintPaper {
++    float width;
++    float height;
++    float marginTop;
++    float marginRight;
++    float marginBottom;
++    float marginLeft;
++};
++typedef struct WKPrintPaper WKPrintPaper;
++
++// Lays the frame out for the paper. Page rects are in CSS px; scale turns them into points. The margins
++// are the ones to use: a page can ask for its own with @page.
++typedef void (*WKPageLayOutForPaperFunction)(const WKRect* pageRects, size_t pageCount, double scale, WKPrintPaper paper, void* context);
++WK_EXPORT void WKPageLayOutForPaper(WKPageRef page, WKFrameRef frame, WKPrintPaper paper, WKPageLayOutForPaperFunction callback, void* context);
++// Draws a part of a page (CSS px) as width x height pixels, 4 bytes each: blue, green, red, unused.
++// pixels is null when that failed, and only valid during the call.
++typedef void (*WKPageDrawPrintedRectFunction)(const unsigned char* pixels, uint32_t width, uint32_t height, uint32_t bytesPerRow, void* context);
++WK_EXPORT void WKPageDrawPrintedRect(WKPageRef page, WKFrameRef frame, WKPrintPaper paper, WKRect rect, uint32_t width, uint32_t height, WKPageDrawPrintedRectFunction callback, void* context);
++// The pages as a PDF file; data is null when that failed.
++typedef void (*WKPageDrawPaperToPDFFunction)(WKDataRef data, void* context);
++WK_EXPORT void WKPageDrawPaperToPDF(WKPageRef page, WKFrameRef frame, WKPrintPaper paper, uint32_t first, uint32_t count, WKPageDrawPaperToPDFFunction callback, void* context);
++
+ WK_EXPORT bool WKPageGetIsControlledByAutomation(WKPageRef page);
+ WK_EXPORT void WKPageSetControlledByAutomation(WKPageRef page, bool controlled);
+ 
+diff --git a/Source/WebKit/UIProcess/Automation/win/WebAutomationSessionWin.cpp b/Source/WebKit/UIProcess/Automation/win/WebAutomationSessionWin.cpp
+index ab9a7c2e4e..ad331eeeda 100644
+--- a/Source/WebKit/UIProcess/Automation/win/WebAutomationSessionWin.cpp
++++ b/Source/WebKit/UIProcess/Automation/win/WebAutomationSessionWin.cpp
+@@ -329,7 +329,7 @@ void WebAutomationSession::platformSimulateKeyboardInteraction(WebPageProxy& pag
+     }
+ 
+     auto hwnd = reinterpret_cast<HWND>(page.viewWidget());
+-    Ref event = NativeWebKeyboardEvent::create(hwnd, message, wparam, lparam, { });
++    Ref event = NativeWebKeyboardEvent::create(hwnd, message, wparam, lparam, 0, { });
+     page.handleKeyboardEvent(WTF::move(event));
+ }
+ 
+@@ -359,7 +359,7 @@ void WebAutomationSession::platformSimulateKeySequence(WebPageProxy& page, const
+     //        If we need that information, the 4th argument should be set to an appropriate value, not 0.
+     // https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-char
+     // https://learn.microsoft.com/en-us/windows/win32/inputdev/about-keyboard-input#keystroke-message-flags
+-    Ref event = NativeWebKeyboardEvent::create(hwnd, WM_CHAR, keySequence.codeUnitAt(0), 0, { });
++    Ref event = NativeWebKeyboardEvent::create(hwnd, WM_CHAR, keySequence.codeUnitAt(0), 0, 0, { });
+     page.handleKeyboardEvent(WTF::move(event));
+ }
+ 
+diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
+index 140c14bc5e..8826461e55 100644
+--- a/Source/WebKit/UIProcess/WebPageProxy.cpp
++++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
+@@ -20797,6 +20797,23 @@ std::optional<IPC::Connection::AsyncReplyID> WebPageProxy::drawPagesToPDF(WebFra
+     return replyID;
+ }
+ 
++#elif PLATFORM(WIN)
++void WebPageProxy::drawRectToImage(FrameIdentifier frameID, const PrintInfo& printInfo, const IntRect& rect, const IntSize& imageSize, CompletionHandler<void(std::optional<ShareableBitmap::Handle>&&)>&& callback)
++{
++    if (m_isPerformingDOMPrintOperation)
++        sendWithAsyncReplyToProcessContainingFrame(frameID, Messages::WebPage::DrawRectToImageDuringDOMPrintOperation(frameID, printInfo, rect, imageSize), WTF::move(callback), IPC::SendOption::DispatchMessageEvenWhenWaitingForUnboundedSyncReply);
++    else
++        sendWithAsyncReplyToProcessContainingFrame(frameID, Messages::WebPage::DrawRectToImage(frameID, printInfo, rect, imageSize), WTF::move(callback));
++}
++
++void WebPageProxy::drawPagesToPDF(FrameIdentifier frameID, const PrintInfo& printInfo, uint32_t first, uint32_t count, CompletionHandler<void(API::Data*)>&& callback)
++{
++    if (m_isPerformingDOMPrintOperation)
++        sendWithAsyncReplyToProcessContainingFrame(frameID, Messages::WebPage::DrawPagesToPDFDuringDOMPrintOperation(frameID, printInfo, first, count), toAPIDataSharedBufferCallback(WTF::move(callback)), IPC::SendOption::DispatchMessageEvenWhenWaitingForUnboundedSyncReply);
++    else
++        sendWithAsyncReplyToProcessContainingFrame(frameID, Messages::WebPage::DrawPagesToPDF(frameID, printInfo, first, count), toAPIDataSharedBufferCallback(WTF::move(callback)));
++}
++
+ #elif PLATFORM(GTK)
+ void WebPageProxy::drawPagesForPrinting(WebFrameProxy& frame, const PrintInfo& printInfo, CompletionHandler<void(std::optional<SharedMemory::Handle>&&, ResourceError&&)>&& callback)
+ {
+diff --git a/Source/WebKit/UIProcess/WebPageProxy.h b/Source/WebKit/UIProcess/WebPageProxy.h
+index f9af47b764..71e2dbcf7f 100644
+--- a/Source/WebKit/UIProcess/WebPageProxy.h
++++ b/Source/WebKit/UIProcess/WebPageProxy.h
+@@ -2225,6 +2225,9 @@ public:
+     std::optional<IPC::AsyncReplyID> drawToPDFiOS(WebCore::FrameIdentifier, const PrintInfo&, size_t pageCount, CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&&);
+     void drawToPDFWhenPrintProcessIsReady(WebCore::FrameIdentifier, const PrintInfo&, size_t pageCount, CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&&);
+ #endif
++#elif PLATFORM(WIN)
++    void drawRectToImage(WebCore::FrameIdentifier, const PrintInfo&, const WebCore::IntRect&, const WebCore::IntSize&, CompletionHandler<void(std::optional<WebCore::ShareableBitmapHandle>&&)>&&);
++    void drawPagesToPDF(WebCore::FrameIdentifier, const PrintInfo&, uint32_t first, uint32_t count, CompletionHandler<void(API::Data*)>&&);
+ #elif PLATFORM(GTK)
+     void drawPagesForPrinting(WebFrameProxy&, const PrintInfo&, CompletionHandler<void(std::optional<WebCore::SharedMemoryHandle>&&, WebCore::ResourceError&&)>&&);
+ #endif
+diff --git a/Source/WebKit/UIProcess/win/WebPageProxyWin.cpp b/Source/WebKit/UIProcess/win/WebPageProxyWin.cpp
+index b5788f257d..251275554a 100644
+--- a/Source/WebKit/UIProcess/win/WebPageProxyWin.cpp
++++ b/Source/WebKit/UIProcess/win/WebPageProxyWin.cpp
+@@ -82,7 +82,7 @@ void WebPageProxy::dispatchPendingCharEvents(const NativeWebKeyboardEvent& keydo
+ {
+     auto& pendingCharEvents = keydownEvent.pendingCharEvents();
+     for (auto it = pendingCharEvents.rbegin(); it != pendingCharEvents.rend(); it++) {
+-        Ref nativeKeyPressEvent = NativeWebKeyboardEvent::create(it->hwnd, it->message, it->wParam, it->lParam, { });
++        Ref nativeKeyPressEvent = NativeWebKeyboardEvent::create(it->hwnd, it->message, it->wParam, it->lParam, it->time, { });
+         // Allows keypresses generated by the char event to be matched to
+         // the originating keydown by its keycode
+         nativeKeyPressEvent->setWindowsVirtualKeyCode(keydownEvent.windowsVirtualKeyCode());
+diff --git a/Source/WebKit/UIProcess/win/WebView.cpp b/Source/WebKit/UIProcess/win/WebView.cpp
+index b7adb3256c..fe77a1bfbe 100644
+--- a/Source/WebKit/UIProcess/win/WebView.cpp
++++ b/Source/WebKit/UIProcess/win/WebView.cpp
+@@ -458,6 +458,8 @@ LRESULT WebView::onVerticalScroll(HWND hWnd, UINT message, WPARAM wParam, LPARAM
+ 
+ LRESULT WebView::onKeyEvent(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam, bool& handled)
+ {
++    // Asked for before the loop below takes other messages.
++    DWORD time = GetMessageTime();
+     Vector<MSG> pendingCharEvents;
+     if (message == WM_KEYDOWN) {
+         MSG msg;
+@@ -467,7 +469,7 @@ LRESULT WebView::onKeyEvent(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
+                 pendingCharEvents.append(msg);
+         }
+     }
+-    m_page->handleKeyboardEvent(NativeWebKeyboardEvent::create(hWnd, message, wParam, lParam, WTF::move(pendingCharEvents)));
++    m_page->handleKeyboardEvent(NativeWebKeyboardEvent::create(hWnd, message, wParam, lParam, time, WTF::move(pendingCharEvents)));
+ 
+     // We claim here to always have handled the event. If the event is not in fact handled, we will
+     // find out later in didNotHandleKeyEvent.
+@@ -491,7 +493,6 @@ void WebView::paint(HDC hdc, const IntRect& dirtyRect)
+ {
+     if (dirtyRect.isEmpty())
+         return;
+-    m_page->endPrinting();
+     if (m_page->drawingArea()) {
+         auto painter = [&](auto drawingArea) {
+             // FIXME: We should port WebKit1's rect coalescing logic here.
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+index 0f26a67ea5..f57e5e2630 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+@@ -7925,6 +7925,13 @@ float WebPage::totalScaleFactorForPrinting(PrintContext& printContext, const Pri
+     return printContext.computeAutomaticScaleFactor(computedPageAreaSize(printContext, printInfo)) * printInfo.pageSetupScaleFactor;
+ }
+ 
++#if PLATFORM(WIN)
++FloatBoxExtent WebPage::marginForPrinting(PrintContext& printContext, const PrintInfo& printInfo)
++{
++    return computedPageMargin(printContext, printInfo);
++}
++#endif
++
+ void WebPage::paintRemoteFrameContents(FrameIdentifier frameID, const IntRect& rect, GraphicsContext& context)
+ {
+ #if ENABLE(GPU_PROCESS)
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.h b/Source/WebKit/WebProcess/WebPage/WebPage.h
+index d87180098e..4a0fa79ee8 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.h
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.h
+@@ -1603,6 +1603,13 @@ public:
+     void computePagesForPrintingDuringDOMPrintOperation(WebCore::FrameIdentifier frameID, const PrintInfo& printInfo, CompletionHandler<void(const Vector<WebCore::IntRect>&, double, const WebCore::FloatBoxExtent&)>&& completionHandler) { computePagesForPrinting(frameID, printInfo, WTF::move(completionHandler)); }
+     void computePagesForPrintingImpl(WebCore::FrameIdentifier, const PrintInfo&, Vector<WebCore::IntRect>& pageRects, double& totalScaleFactor, WebCore::FloatBoxExtent& computedMargin);
+     static float totalScaleFactorForPrinting(WebCore::PrintContext&, const PrintInfo&);
++#if PLATFORM(WIN)
++    static WebCore::FloatBoxExtent marginForPrinting(WebCore::PrintContext&, const PrintInfo&);
++    void drawRectToImage(WebCore::FrameIdentifier, const PrintInfo&, const WebCore::IntRect&, const WebCore::IntSize&, CompletionHandler<void(std::optional<WebCore::ShareableBitmap::Handle>&&)>&&);
++    void drawRectToImageDuringDOMPrintOperation(WebCore::FrameIdentifier frameID, const PrintInfo& printInfo, const WebCore::IntRect& rect, const WebCore::IntSize& imageSize, CompletionHandler<void(std::optional<WebCore::ShareableBitmap::Handle>&&)>&& completionHandler) { drawRectToImage(frameID, printInfo, rect, imageSize, WTF::move(completionHandler)); }
++    void drawPagesToPDF(WebCore::FrameIdentifier, const PrintInfo&, uint32_t first, uint32_t count, CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&&);
++    void drawPagesToPDFDuringDOMPrintOperation(WebCore::FrameIdentifier frameID, const PrintInfo& printInfo, uint32_t first, uint32_t count, CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&& completionHandler) { drawPagesToPDF(frameID, printInfo, first, count, WTF::move(completionHandler)); }
++#endif
+ #if PLATFORM(COCOA)
+     void drawToPDF(const std::optional<WebCore::FloatRect>&, bool allowTransparentBackground,  CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&&);
+     void drawRectToImage(WebCore::FrameIdentifier, const PrintInfo&, const WebCore::IntRect&, const WebCore::IntSize&, CompletionHandler<void(std::optional<WebCore::ShareableBitmap::Handle>&&)>&&);
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.messages.in b/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
+index ccb1c35923..4e6552abcf 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
+@@ -584,6 +584,12 @@ messages -> WebPage WantsAsyncDispatchMessage {
+ #endif
+     DrawToPDF(std::optional<WebCore::FloatRect> rect, bool allowTransparentBackground) -> (RefPtr<WebCore::SharedBuffer> data)
+ #endif
++#if PLATFORM(WIN)
++    DrawRectToImage(WebCore::FrameIdentifier frameID, struct WebKit::PrintInfo printInfo, WebCore::IntRect rect, WebCore::IntSize imageSize) -> (std::optional<WebCore::ShareableBitmapHandle> image)
++    DrawRectToImageDuringDOMPrintOperation(WebCore::FrameIdentifier frameID, struct WebKit::PrintInfo printInfo, WebCore::IntRect rect, WebCore::IntSize imageSize) -> (std::optional<WebCore::ShareableBitmapHandle> image) AllowedWhenWaitingForSyncReplyDuringUnboundedIPC
++    DrawPagesToPDF(WebCore::FrameIdentifier frameID, struct WebKit::PrintInfo printInfo, uint32_t first, uint32_t count) -> (RefPtr<WebCore::SharedBuffer> data)
++    DrawPagesToPDFDuringDOMPrintOperation(WebCore::FrameIdentifier frameID, struct WebKit::PrintInfo printInfo, uint32_t first, uint32_t count) -> (RefPtr<WebCore::SharedBuffer> data) AllowedWhenWaitingForSyncReplyDuringUnboundedIPC
++#endif
+ #if PLATFORM(GTK)
+     DrawPagesForPrinting(WebCore::FrameIdentifier frameID, struct WebKit::PrintInfo printInfo) -> (std::optional<WebCore::SharedMemory::Handle> data, WebCore::ResourceError error)
+     DrawPagesForPrintingDuringDOMPrintOperation(WebCore::FrameIdentifier frameID, struct WebKit::PrintInfo printInfo) -> (std::optional<WebCore::SharedMemory::Handle> data, WebCore::ResourceError error) AllowedWhenWaitingForSyncReplyDuringUnboundedIPC
+diff --git a/Source/WebKit/WebProcess/WebPage/win/WebPageWin.cpp b/Source/WebKit/WebProcess/WebPage/win/WebPageWin.cpp
+index 506ae38c6c..664a72d938 100644
+--- a/Source/WebKit/WebProcess/WebPage/win/WebPageWin.cpp
++++ b/Source/WebKit/WebProcess/WebPage/win/WebPageWin.cpp
+@@ -28,6 +28,7 @@
+ #include "WebPage.h"
+ 
+ #include "EditorState.h"
++#include "PrintInfo.h"
+ #include "WebFrame.h"
+ #include "WebKeyboardEvent.h"
+ #include "WebPageProxyMessages.h"
+@@ -38,6 +39,7 @@
+ #include <WebCore/EventNames.h>
+ #include <WebCore/FocusController.h>
+ #include <WebCore/FrameDestructionObserverInlines.h>
++#include <WebCore/GraphicsContextCairo.h>
+ #include <WebCore/KeyboardEvent.h>
+ #include <WebCore/LocalFrameInlines.h>
+ #include <WebCore/LocalFrameView.h>
+@@ -46,15 +48,86 @@
+ #include <WebCore/Page.h>
+ #include <WebCore/PlatformKeyboardEvent.h>
+ #include <WebCore/PointerCharacteristics.h>
++#include <WebCore/PrintContext.h>
+ #include <WebCore/Settings.h>
++#include <WebCore/ShareableBitmap.h>
+ #include <WebCore/SharedBuffer.h>
+ #include <WebCore/UserAgent.h>
+ #include <WebCore/WindowsKeyboardCodes.h>
+ #include <array>
++#include <cairo-pdf.h>
+ 
+ namespace WebKit {
+ using namespace WebCore;
+ 
++// Draws a part of a printed page, in CSS px, onto white at the printer's resolution. Pixels are all
++// the browser process gets to see of the page, so it has nothing to parse.
++void WebPage::drawRectToImage(FrameIdentifier, const PrintInfo&, const IntRect& rect, const IntSize& imageSize, CompletionHandler<void(std::optional<ShareableBitmap::Handle>&&)>&& completionHandler)
++{
++    PrintContextAccessScope scope { *this };
++    RefPtr printContext = m_printContext;
++    if (!printContext || rect.isEmpty() || imageSize.isEmpty())
++        return completionHandler(std::nullopt);
++
++    RefPtr bitmap = ShareableBitmap::create({ imageSize });
++    auto context = bitmap ? bitmap->createGraphicsContext() : nullptr;
++    if (!context)
++        return completionHandler(std::nullopt);
++
++    context->fillRect(FloatRect { { }, imageSize }, Color::white);
++    // Coloured fringes help on a screen, not on paper.
++    context->setShouldSmoothFonts(false);
++    context->scale({ static_cast<float>(imageSize.width()) / rect.width(), static_cast<float>(imageSize.height()) / rect.height() });
++    printContext->spoolRect(*context, rect);
++    context = nullptr;
++
++    completionHandler(bitmap->createHandle(SharedMemory::Protection::ReadOnly));
++}
++
++static cairo_status_t appendToVector(void* closure, const unsigned char* data, unsigned length)
++{
++    auto& vector = *static_cast<Vector<uint8_t>*>(closure);
++    return vector.tryAppend(unsafeMakeSpan(data, length)) ? CAIRO_STATUS_SUCCESS : CAIRO_STATUS_NO_MEMORY;
++}
++
++// A PDF with the paper size the browser asked for, the margins around each page left white.
++void WebPage::drawPagesToPDF(FrameIdentifier, const PrintInfo& printInfo, uint32_t first, uint32_t count, CompletionHandler<void(RefPtr<SharedBuffer>&&)>&& completionHandler)
++{
++    PrintContextAccessScope scope { *this };
++    RefPtr printContext = m_printContext;
++    if (!printContext || first >= printContext->pageCount())
++        return completionHandler(nullptr);
++
++    double width = printInfo.availablePaperWidth + printInfo.margin.left() + printInfo.margin.right();
++    double height = printInfo.availablePaperHeight + printInfo.margin.top() + printInfo.margin.bottom();
++    auto margin = marginForPrinting(*printContext, printInfo);
++    auto scale = totalScaleFactorForPrinting(*printContext, printInfo);
++    size_t end = std::min<size_t>(static_cast<size_t>(first) + count, printContext->pageCount());
++
++    Vector<uint8_t> data;
++    RefPtr surface = adoptRef(cairo_pdf_surface_create_for_stream(appendToVector, &data, width, height));
++    if (cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS)
++        return completionHandler(nullptr);
++    if (RefPtr frame = printContext->frame(); frame && frame->document()) {
++        auto title = makeUTF8CString(frame->document()->title());
++        cairo_pdf_surface_set_metadata(surface.get(), CAIRO_PDF_METADATA_TITLE, reinterpret_cast<const char*>(title.data()));
++    }
++    {
++        GraphicsContextCairo context(surface.get());
++        for (size_t page = first; page < end; ++page) {
++            context.save();
++            context.translate(margin.left(), margin.top());
++            printContext->spoolPage(context, page, printContext->pageRect(page).width() * scale);
++            context.restore();
++            cairo_show_page(context.cr());
++        }
++    }
++    cairo_surface_finish(surface.get());
++    if (cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS)
++        return completionHandler(nullptr);
++    completionHandler(SharedBuffer::create(WTF::move(data)));
++}
++
+ void WebPage::platformInitialize(const WebPageCreationParameters&)
+ {
+ }
+diff --git a/WebKitLibraries/ports/cairo/patches/0001-Add-CMake-build.patch b/WebKitLibraries/ports/cairo/patches/0001-Add-CMake-build.patch
+new file mode 100644
+index 0000000000..a741d83063
+--- /dev/null
++++ b/WebKitLibraries/ports/cairo/patches/0001-Add-CMake-build.patch
+@@ -0,0 +1,879 @@
++From fd2a640eb3d70f68246e93535532897bb43d14fa Mon Sep 17 00:00:00 2001
++From: Don <don.j.olmstead@gmail.com>
++Date: Thu, 7 Jul 2022 11:14:19 -0700
++Subject: [PATCH 1/2] Add CMake build
++
++Port the meson build over to CMake. Features that aren't relevant at all, like the gl backend, aren't ported over. Everything else just follows along with the files.
++---
++ CMakeLists.txt          | 346 ++++++++++++++++++++++++++++++++++++++++
++ cmake/FindPixman.cmake  |  90 +++++++++++
++ src/CMakeLists.txt      | 253 +++++++++++++++++++++++++++++
++ src/config.cmake.h.in   |  97 +++++++++++
++ src/features.cmake.h.in |  41 +++++
++ 5 files changed, 827 insertions(+)
++ create mode 100644 CMakeLists.txt
++ create mode 100644 cmake/FindPixman.cmake
++ create mode 100644 src/CMakeLists.txt
++ create mode 100644 src/config.cmake.h.in
++ create mode 100644 src/features.cmake.h.in
++
++diff --git a/CMakeLists.txt b/CMakeLists.txt
++new file mode 100644
++index 000000000..f8c6cd06b
++--- /dev/null
+++++ b/CMakeLists.txt
++@@ -0,0 +1,346 @@
+++# Port of Meson build system to CMake
+++#
+++# Notes about the port
+++#
+++# Values added to feature_conf correspond to cairo-features.h
+++# Values added to conf correspond to config.h
+++
+++cmake_minimum_required(VERSION 3.20)
+++
+++project(
+++    cairo
+++    VERSION 1.17.8
+++    LANGUAGES C CXX
+++)
+++
+++include(CMakePushCheckState)
+++include(CheckIncludeFile)
+++include(CheckIncludeFileCXX)
+++include(CheckCCompilerFlag)
+++include(CheckFunctionExists)
+++include(CheckSourceCompiles)
+++include(CheckSymbolExists)
+++include(CheckTypeSize)
+++include(GNUInstallDirs)
+++
+++set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+++
+++# Relevant options from meson_options.txt
+++option(CAIRO_ENABLE_FONTCONFIG "Enable support for Fontconfig" OFF)
+++option(CAIRO_ENABLE_FREETYPE "Enable support for FreeType fonts" OFF)
+++option(CAIRO_ENABLE_PNG "Enable support for png and svg surfaces" ON)
+++option(CAIRO_ENABLE_ZLIB "Enable script, ps, pdf, and xml surfaces" OFF)
+++
+++# Compiler flags
+++function (get_supported_arguments flags var)
+++    unset(_supported)
+++    foreach (_flag IN LISTS flags)
+++        check_c_compiler_flag(${_flag} c_compiler_supports_${_flag})
+++        if (c_compiler_supports_${_flag})
+++            list(APPEND _supported ${_flag})
+++        endif ()
+++    endforeach ()
+++    set(${var}
+++        ${_supported}
+++        PARENT_SCOPE
+++    )
+++endfunction ()
+++
+++if (NOT MSVC)
+++    set(cairo_c_flags
+++        -Wmissing-declarations
+++        -Werror-implicit-function-declaration
+++        -Wpointer-arith
+++        -Wwrite-strings
+++        -Wsign-compare
+++        -Wpacked
+++        -Wswitch-enum
+++        -Wmissing-format-attribute
+++        -Wvolatile-register-var
+++        -Wstrict-aliasing=2
+++        -Winit-self
+++        -Wunsafe-loop-optimizations
+++        -Wno-missing-field-initializers
+++        -Wno-unused-parameter
+++        -Wno-attributes
+++        -Wno-long-long
+++        -Winline
+++    )
+++
+++    list(APPEND cairo_c_flags -Wno-unused-but-set-variable -Wno-enum-conversion)
+++
+++    list(APPEND cairo_c_flags -fno-strict-aliasing -fno-common)
+++
+++    get_supported_arguments("${cairo_c_flags}" cairo_c_flags)
+++
+++    if (-Wno-attributes IN_LIST cairo_c_flags)
+++        cmake_push_check_state()
+++        set(CMAKE_REQUIRED_FLAGS -Wno-attributes -Werror)
+++        file(READ meson-cc-tests/check-unused-result.c WARN_UNUSED_RESULT_TEST)
+++        check_source_compiles(C "${WARN_UNUSED_RESULT_TEST}" HAVE_WARN_UNUSED_RESULT)
+++        if (HAVE_WARN_UNUSED_RESULT)
+++            set(WARN_UNUSED_RESULT "__attribute__((__warn_unused_result__))")
+++        endif ()
+++        cmake_pop_check_state()
+++    endif ()
+++else ()
+++    set(cairo_c_flags
+++        /wd4244 /wd4146
+++        # Dont warn about double -> float truncation
+++        /wd4305
+++    )
+++endif ()
+++
+++set(cairo_private_definitions _GNU_SOURCE HAVE_CONFIG_H)
+++
+++# Check for sizes
+++check_type_size("int" SIZEOF_INT)
+++check_type_size("long" SIZEOF_LONG)
+++check_type_size("long long" SIZEOF_LONG_LONG)
+++check_type_size("size_t" SIZEOF_SIZE_T)
+++check_type_size("void *" SIZEOF_VOID_P)
+++
+++cmake_push_check_state()
+++set(CMAKE_EXTRA_INCLUDE_FILES stdint.h)
+++check_type_size("__uint128_t" SIZEOF___UINT128_T)
+++check_type_size("uint128_t" SIZEOF_UINT128_T)
+++check_type_size("uint64_t" SIZEOF_UINT64_T)
+++cmake_pop_check_state()
+++
+++if (SIZEOF___UINT128_T)
+++    set(HAVE___UINT128_T 1)
+++endif ()
+++if (SIZEOF_UINT128_T)
+++    set(HAVE_UINT128_T 1)
+++endif ()
+++if (SIZEOF_UINT64_T)
+++    set(HAVE_UINT64_T 1)
+++endif ()
+++
+++# Check for headers
+++check_include_file(stdint.h HAVE_STDINT_H)
+++check_include_file(inttypes.h HAVE_INTTYPES_H)
+++check_include_file(sys/int_types.h HAVE_SYS_INT_TYPES_H)
+++check_include_file(fcntl.h HAVE_FCNTL_H)
+++check_include_file(unistd.h HAVE_UNISTD_H)
+++check_include_file(signal.h HAVE_SIGNAL_H)
+++check_include_file(sys/stat.h HAVE_SYS_STAT_H)
+++check_include_file(sys/socket.h HAVE_SYS_SOCKET_H)
+++check_include_file(poll.h HAVE_POLL_H)
+++check_include_file(sys/poll.h HAVE_SYS_POLL_H)
+++check_include_file(sys/un.h HAVE_SYS_UN_H)
+++check_include_file(sched.h HAVE_SCHED_H)
+++if (HAVE_SCHED_H)
+++    check_symbol_exists(sched_getaffinity sched.H HAVE_SCHED_GETAFFINITY)
+++endif ()
+++check_include_file(sys/mman.h HAVE_SYS_MMAN_H)
+++if (HAVE_SYS_MMAN_H)
+++    check_symbol_exists(mmap sys/mman.h HAVE_SCHED_GETAFFINITY)
+++endif ()
+++check_include_file(time.h HAVE_TIME_H)
+++if (HAVE_TIME_H)
+++    check_symbol_exists(clock_gettime time.h HAVE_CLOCK_GETTIME)
+++endif ()
+++check_include_file(libgen.h HAVE_LIBGEN_H)
+++check_include_file(byteswap.h HAVE_BYTESWAP_H)
+++check_include_file(signal.h HAVE_SIGNAL_H)
+++check_include_file(setjmp.h HAVE_SETJMP_H)
+++check_include_file(fenv.h HAVE_FENV_H)
+++check_include_file(sys/wait.h HAVE_SYS_WAIT_H)
+++check_include_file(sys/stat.h HAVE_SYS_STAT_H)
+++check_include_file(io.h HAVE_IO_H)
+++check_include_file(fenv.h HAVE_FENV_H)
+++if (HAVE_FENV_H)
+++    check_symbol_exists(feenableexcept fenv.h HAVE_FEENABLEEXCEPT)
+++    check_symbol_exists(fedisableexcept fenv.h HAVE_FEDISABLEEXCEPT)
+++    check_symbol_exists(feclearexcept fenv.h HAVE_FECLEAREXCEPT)
+++endif ()
+++check_include_file(xlocale.h HAVE_XLOCALE_H)
+++check_include_file(sys/ioctl.h HAVE_SYS_IOCTL_H)
+++check_include_file(intsafe.h HAVE_INTSAFE_H)
+++
+++# Check for functions
+++check_function_exists(alarm HAVE_ALARM)
+++check_function_exists(ctime_r HAVE_CTIME_R)
+++check_function_exists(localtime_r HAVE_LOCALTIME_R)
+++check_function_exists(gmtime_r HAVE_GMTIME_R)
+++check_function_exists(drand48 HAVE_DRAND48)
+++check_function_exists(flockfile HAVE_FLOCKFILE)
+++check_function_exists(funlockfile HAVE_FUNLOCKFILE)
+++check_function_exists(getline HAVE_GETLINE)
+++check_function_exists(link HAVE_LINK)
+++check_function_exists(fork HAVE_FORK)
+++check_function_exists(waitpid HAVE_WAITPID)
+++check_function_exists(raise HAVE_RAISE)
+++check_function_exists(newlocale HAVE_NEWLOCALE)
+++check_function_exists(strtod_l HAVE_STRTOD_L)
+++
+++# Endian
+++if (CMAKE_C_BYTE_ORDER MATCHES BIG_ENDIAN)
+++    set(WORDS_BIGENDIAN ON)
+++    set(FLOAT_WORDS_BIGENDIAN ON)
+++endif ()
+++
+++# lzo2 related configuration
+++# Ignoring
+++
+++# dl related configuration
+++# Ignoring
+++
+++if (CAIRO_ENABLE_ZLIB)
+++    find_package(ZLIB REQUIRED)
+++    set(CAIRO_HAS_SCRIPT_SURFACE ON)
+++    set(CAIRO_HAS_PS_SURFACE ON)
+++    set(CAIRO_HAS_PDF_SURFACE ON)
+++    set(CAIRO_HAS_INTERPRETER ON)
+++    list(APPEND built_features cairo_script cairo_ps cairo_pdf)
+++    list(APPEND cairo_libraries ZLIB::ZLIB)
+++endif ()
+++
+++if (CAIRO_ENABLE_PNG)
+++    find_package(PNG REQUIRED)
+++    set(CAIRO_HAS_SVG_SURFACE ON)
+++    set(CAIRO_HAS_PNG_FUNCTIONS ON)
+++    list(APPEND built_features cairo_png cairo_svg)
+++    list(APPEND cairo_libraries PNG::PNG)
+++endif ()
+++
+++if (CAIRO_ENABLE_FONTCONFIG)
+++    find_package(Fontconfig REQUIRED)
+++
+++    cmake_push_check_state()
+++    set(CMAKE_REQUIRED_INCLUDES ${Fontconfig_INCLUDE_DIRS})
+++    set(CMAKE_REQUIRED_LIBRARIES ${Fontconfig_LIBRARIES})
+++
+++    set(fc_check_funcs FcInit FcFini)
+++
+++    foreach (_func IN ITEMS ${fc_check_funcs})
+++        string(TOUPPER HAVE_${_func} _have_check)
+++        check_symbol_exists(${_func} "fontconfig/fontconfig.h" ${_have_check})
+++    endforeach ()
+++    cmake_pop_check_state()
+++
+++    set(CAIRO_HAS_FC_FONT ON)
+++    list(APPEND built_features cairo_fc)
+++    list(APPEND cairo_libraries Fontconfig::Fontconfig)
+++endif ()
+++
+++if (CAIRO_ENABLE_FREETYPE)
+++    find_package(Freetype REQUIRED)
+++
+++    cmake_push_check_state()
+++    set(CMAKE_REQUIRED_INCLUDES ${FREETYPE_INCLUDE_DIRS})
+++    set(CMAKE_REQUIRED_LIBRARIES ${FREETYPE_LIBRARIES})
+++
+++    set(ft_check_funcs
+++        FT_Get_X11_Font_Format
+++        FT_GlyphSlot_Embolden
+++        FT_GlyphSlot_Oblique
+++        FT_Load_Sfnt_Table
+++        FT_Library_SetLcdFilter
+++        FT_Get_Var_Design_Coordinates
+++        FT_Done_MM_Var
+++        FT_Palette_Set_Foreground_Color
+++    )
+++    set(ft_headers
+++        ft2build.h
+++        freetype/freetype.h
+++        freetype/ftoutln.h
+++        freetype/ftimage.h
+++        freetype/ftbitmap.h
+++        freetype/tttables.h
+++        freetype/ftfntfmt.h
+++        freetype/ftmm.h
+++        freetype/ftsynth.h
+++        freetype/ftlcdfil.h
+++    )
+++
+++    foreach (_func IN ITEMS ${ft_check_funcs})
+++        string(TOUPPER HAVE_${_func} _have_check)
+++        check_symbol_exists(${_func} "${ft_headers}" ${_have_check})
+++    endforeach ()
+++
+++    file(READ meson-cc-tests/ft_has_color.c FT_HAS_COLOR_TEST)
+++    check_source_compiles(C "${FT_HAS_COLOR_TEST}" FT_HAS_COLOR)
+++
+++    cmake_pop_check_state()
+++
+++    set(CAIRO_HAS_FT_FONT ON)
+++    list(APPEND built_features cairo_ft)
+++    list(APPEND cairo_libraries Freetype::Freetype)
+++endif ()
+++
+++# X11 related configuration
+++# Ignoring
+++
+++# Quartz related configuration
+++# Ignoring
+++
+++# Windows configuration
+++if (WIN32)
+++    list(APPEND cairo_c_flags -DWIN32_LEAN_AND_MEAN -DNOMINMAX)
+++
+++    set(CAIRO_HAS_WIN32_SURFACE ON)
+++    set(CAIRO_HAS_WIN32_FONT ON)
+++    list(APPEND built_features cairo_win32 cairo_win32_font)
+++    list(APPEND cairo_libraries gdi32 msimg32)
+++
+++    # DirectX configuration
+++    set(CAIRO_HAS_DWRITE_FONT ON)
+++    list(APPEND built_features cairo_dwrite_font)
+++    list(APPEND cairo_libraries d2d1 dwrite windowscodecs)
+++    check_include_file_cxx(d2d1_3.h HAVE_D2D1_3_H)
+++    check_include_file_cxx(dwrite_3.h HAVE_DWRITE_3_H)
+++endif ()
+++
+++# GL backend
+++# Ignoring
+++
+++# Pixman configuration
+++find_package(Pixman REQUIRED)
+++if (Pixman_FOUND)
+++    set(CAIRO_HAS_IMAGE_SURFACE ON)
+++    list(APPEND cairo_private_definitions HAS_PIXMAN_GLYPHS)
+++    list(APPEND cairo_libraries Pixman::Pixman)
+++endif ()
+++
+++set(CAIRO_HAS_USER_FONT ON)
+++set(CAIRO_HAS_MIME_SURFACE ON)
+++set(CAIRO_HAS_RECORDING_SURFACE ON)
+++set(CAIRO_HAS_OBSERVER_SURFACE ON)
+++
+++# Tee surface
+++# Ignoring
+++
+++# Checks for sizeof, headers and functions
+++# In CMake this has already happened so this can be ignored, however there are
+++# a few additional checks done at this point in the meson.build so they are
+++# done here to keep symmetry
+++
+++check_symbol_exists(strndup string.h HAVE_STRNDUP)
+++
+++# POSIX threads check
+++find_package(Threads)
+++
+++if (CMAKE_USE_PTHREADS_INIT)
+++    set(CAIRO_HAS_PTHREAD ON)
+++endif ()
+++
+++# Determine the atomic primative to use as only one can be set
+++file(READ meson-cc-tests/atomic-ops-cxx11.c CXX11_ATOMIC_PRIMITIVES_TEST)
+++check_source_compiles(C "${CXX11_ATOMIC_PRIMITIVES_TEST}" HAVE_CXX11_ATOMIC_PRIMITIVES)
+++
+++if (NOT HAVE_CXX11_ATOMIC_PRIMITIVES)
+++    file(READ meson-cc-tests/atomic-ops-gcc-legacy.c GCC_LEGACY_ATOMICS_TEST)
+++    check_source_compiles(C "${GCC_LEGACY_ATOMICS_TEST}" HAVE_GCC_LEGACY_ATOMICS)
+++
+++    if (NOT HAVE_GCC_LEGACY_ATOMICS)
+++        check_include_file(atomic_ops.h HAVE_LIB_ATOMIC_OPS)
+++
+++        if (NOT HAVE_LIB_ATOMIC_OPS)
+++            check_include_file(libkern/OSAtomic.h HAVE_OS_ATOMIC_OPS)
+++        endif ()
+++    endif ()
+++endif ()
+++
+++add_subdirectory(src)
++diff --git a/cmake/FindPixman.cmake b/cmake/FindPixman.cmake
++new file mode 100644
++index 000000000..61738006c
++--- /dev/null
+++++ b/cmake/FindPixman.cmake
++@@ -0,0 +1,90 @@
+++#[=======================================================================[.rst:
+++FindPixman
+++--------------
+++
+++Find Pixman headers and libraries.
+++
+++Imported Targets
+++^^^^^^^^^^^^^^^^
+++
+++``Pixman::Pixman``
+++  The Pixman library, if found.
+++
+++Result Variables
+++^^^^^^^^^^^^^^^^
+++
+++This will define the following variables in your project:
+++
+++``Pixman_FOUND``
+++  true if (the requested version of) Pixman is available.
+++``Pixman_VERSION``
+++  the version of Pixman.
+++``Pixman_LIBRARIES``
+++  the libraries to link against to use Pixman.
+++``Pixman_INCLUDE_DIRS``
+++  where to find the Pixman headers.
+++``Pixman_COMPILE_OPTIONS``
+++  this should be passed to target_compile_options(), if the
+++  target is not used for linking
+++
+++#]=======================================================================]
+++
+++find_package(PkgConfig QUIET)
+++pkg_check_modules(PC_PIXMAN QUIET pixman)
+++set(Pixman_COMPILE_OPTIONS ${PC_PIXMAN_CFLAGS_OTHER})
+++set(Pixman_VERSION ${PC_PIXMAN_VERSION})
+++
+++find_path(
+++    Pixman_INCLUDE_DIR
+++    NAMES pixman.h
+++    HINTS ${PC_PIXMAN_INCLUDEDIR} ${PC_PIXMAN_INCLUDE_DIR}
+++    PATH_SUFFIXES pixman-1
+++)
+++
+++find_library(
+++    Pixman_LIBRARY
+++    NAMES pixman-1 pixman-1d pixman-1_static pixman-1_staticd
+++    HINTS ${PC_PIXMAN_LIBDIR} ${PC_PIXMAN_LIBRARY_DIRS}
+++)
+++
+++if (Pixman_INCLUDE_DIR AND NOT Pixman_VERSION)
+++    if (EXISTS "${Pixman_INCLUDE_DIR}/pixman-version.h")
+++        file(READ "${Pixman_INCLUDE_DIR}/pixman-version.h" PIXMAN_VERSION_CONTENT)
+++
+++        string(REGEX MATCH "#define +PIXMAN_VERSION_MAJOR +([0-9]+)" _dummy "${PIXMAN_VERSION_CONTENT}")
+++        set(PIXMAN_VERSION_MAJOR "${CMAKE_MATCH_1}")
+++
+++        string(REGEX MATCH "#define +PIXMAN_VERSION_MINOR +([0-9]+)" _dummy "${PIXMAN_VERSION_CONTENT}")
+++        set(PIXMAN_VERSION_MINOR "${CMAKE_MATCH_1}")
+++
+++        string(REGEX MATCH "#define +PIXMAN_VERSION_MICRO +([0-9]+)" _dummy "${PIXMAN_VERSION_CONTENT}")
+++        set(PIXMAN_VERSION_MICRO "${CMAKE_MATCH_1}")
+++
+++        set(PIXMAN_VERSION "${PIXMAN_VERSION_MAJOR}.${PIXMAN_VERSION_MINOR}.${PIXMAN_VERSION_MICRO}")
+++    endif ()
+++endif ()
+++
+++include(FindPackageHandleStandardArgs)
+++find_package_handle_standard_args(
+++    Pixman
+++    FOUND_VAR Pixman_FOUND
+++    REQUIRED_VARS Pixman_LIBRARY Pixman_INCLUDE_DIR
+++    VERSION_VAR Pixman_VERSION
+++)
+++
+++if (Pixman_LIBRARY AND NOT TARGET Pixman::Pixman)
+++    add_library(Pixman::Pixman UNKNOWN IMPORTED GLOBAL)
+++    set_target_properties(
+++        Pixman::Pixman
+++        PROPERTIES IMPORTED_LOCATION "${Pixman_LIBRARY}"
+++                   INTERFACE_COMPILE_OPTIONS "${Pixman_COMPILE_OPTIONS}"
+++                   INTERFACE_INCLUDE_DIRECTORIES "${Pixman_INCLUDE_DIR}"
+++    )
+++endif ()
+++
+++mark_as_advanced(Pixman_INCLUDE_DIR Pixman_LIBRARY)
+++
+++if (Pixman_FOUND)
+++    set(Pixman_LIBRARIES ${Pixman_LIBRARY})
+++    set(Pixman_INCLUDE_DIRS ${Pixman_INCLUDE_DIR})
+++endif ()
++diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
++new file mode 100644
++index 000000000..0d56c52dc
++--- /dev/null
+++++ b/src/CMakeLists.txt
++@@ -0,0 +1,253 @@
+++# Porting of the meson.build file to CMake
+++
+++set(cairo_sources
+++    cairo-analysis-surface.c
+++    cairo-arc.c
+++    cairo-array.c
+++    cairo-atomic.c
+++    cairo-base64-stream.c
+++    cairo-base85-stream.c
+++    cairo-bentley-ottmann-rectangular.c
+++    cairo-bentley-ottmann-rectilinear.c
+++    cairo-bentley-ottmann.c
+++    cairo-botor-scan-converter.c
+++    cairo-boxes-intersect.c
+++    cairo-boxes.c
+++    cairo-cache.c
+++    cairo-clip-boxes.c
+++    cairo-clip-polygon.c
+++    cairo-clip-region.c
+++    cairo-clip-surface.c
+++    cairo-clip-tor-scan-converter.c
+++    cairo-clip.c
+++    cairo-color.c
+++    cairo-composite-rectangles.c
+++    cairo-compositor.c
+++    cairo-contour.c
+++    cairo-damage.c
+++    cairo-debug.c
+++    cairo-default-context.c
+++    cairo-device.c
+++    cairo-error.c
+++    cairo-fallback-compositor.c
+++    cairo-fixed.c
+++    cairo-font-face-twin-data.c
+++    cairo-font-face-twin.c
+++    cairo-font-face.c
+++    cairo-font-options.c
+++    cairo-freed-pool.c
+++    cairo-freelist.c
+++    cairo-gstate.c
+++    cairo-hash.c
+++    cairo-hull.c
+++    cairo-image-compositor.c
+++    cairo-image-info.c
+++    cairo-image-source.c
+++    cairo-image-surface.c
+++    cairo-line.c
+++    cairo-lzw.c
+++    cairo-mask-compositor.c
+++    cairo-matrix.c
+++    cairo-mempool.c
+++    cairo-mesh-pattern-rasterizer.c
+++    cairo-misc.c
+++    cairo-mono-scan-converter.c
+++    cairo-mutex.c
+++    cairo-no-compositor.c
+++    cairo-observer.c
+++    cairo-output-stream.c
+++    cairo-paginated-surface.c
+++    cairo-path-bounds.c
+++    cairo-path-fill.c
+++    cairo-path-fixed.c
+++    cairo-path-in-fill.c
+++    cairo-path-stroke-boxes.c
+++    cairo-path-stroke-polygon.c
+++    cairo-path-stroke-traps.c
+++    cairo-path-stroke-tristrip.c
+++    cairo-path-stroke.c
+++    cairo-path.c
+++    cairo-pattern.c
+++    cairo-pen.c
+++    cairo-polygon-intersect.c
+++    cairo-polygon-reduce.c
+++    cairo-polygon.c
+++    cairo-raster-source-pattern.c
+++    cairo-recording-surface.c
+++    cairo-rectangle.c
+++    cairo-rectangular-scan-converter.c
+++    cairo-region.c
+++    cairo-rtree.c
+++    cairo-scaled-font.c
+++    cairo-shape-mask-compositor.c
+++    cairo-slope.c
+++    cairo-spans-compositor.c
+++    cairo-spans.c
+++    cairo-spline.c
+++    cairo-stroke-dash.c
+++    cairo-stroke-style.c
+++    cairo-surface-clipper.c
+++    cairo-surface-fallback.c
+++    cairo-surface-observer.c
+++    cairo-surface-offset.c
+++    cairo-surface-snapshot.c
+++    cairo-surface-subsurface.c
+++    cairo-surface-wrapper.c
+++    cairo-surface.c
+++    cairo-time.c
+++    cairo-tor-scan-converter.c
+++    cairo-tor22-scan-converter.c
+++    cairo-toy-font-face.c
+++    cairo-traps-compositor.c
+++    cairo-traps.c
+++    cairo-tristrip.c
+++    cairo-unicode.c
+++    cairo-user-font.c
+++    cairo-version.c
+++    cairo-wideint.c
+++    cairo.c
+++    cairo-cff-subset.c
+++    cairo-scaled-font-subsets.c
+++    cairo-truetype-subset.c
+++    cairo-type1-fallback.c
+++    cairo-type1-glyph-names.c
+++    cairo-type1-subset.c
+++    cairo-type3-glyph-surface.c
+++    cairo-pdf-operators.c
+++    cairo-pdf-shading.c
+++    cairo-tag-attributes.c
+++    cairo-tag-stack.c
+++    cairo-deflate-stream.c
+++)
+++
+++set(cairo_headers cairo.h cairo-version.h cairo-deprecated.h)
+++
+++# cairo_feature_sources structure
+++#
+++# Find: 'cairo-(.*)': \[
+++# Replace: set(cairo_$1_sources
+++set(cairo_png_sources cairo-png.c)
+++set(cairo_ft_sources cairo-ft-font.c)
+++
+++set(cairo_xlib_sources
+++    cairo-xlib-display.c
+++    cairo-xlib-core-compositor.c
+++    cairo-xlib-fallback-compositor.c
+++    cairo-xlib-render-compositor.c
+++    cairo-xlib-screen.c
+++    cairo-xlib-source.c
+++    cairo-xlib-surface.c
+++    cairo-xlib-surface-shm.c
+++    cairo-xlib-visual.c
+++    cairo-xlib-xcb-surface.c
+++)
+++set(cairo_xcb_sources
+++    cairo-xcb-connection.c
+++    cairo-xcb-connection-core.c
+++    cairo-xcb-connection-render.c
+++    cairo-xcb-connection-shm.c
+++    cairo-xcb-screen.c
+++    cairo-xcb-shm.c
+++    cairo-xcb-surface.c
+++    cairo-xcb-surface-core.c
+++    cairo-xcb-surface-render.c
+++    cairo-xcb-resources.c
+++)
+++set(cairo_quartz_sources cairo-quartz-surface.c)
+++set(cairo_quartz_image_sources cairo-quartz-image-surface.c)
+++set(cairo_quartz_font_sources cairo-quartz-font.c)
+++set(cairo_win32_sources
+++    win32/cairo-win32-debug.c
+++    win32/cairo-win32-device.c
+++    win32/cairo-win32-gdi-compositor.c
+++    win32/cairo-win32-system.c
+++    win32/cairo-win32-surface.c
+++    win32/cairo-win32-display-surface.c
+++    win32/cairo-win32-printing-surface.c
+++)
+++set(cairo_win32_font_sources win32/cairo-win32-font.c)
+++set(cairo_dwrite_font_sources win32/cairo-dwrite-font.cpp)
+++set(cairo_gl_sources
+++    cairo-gl-composite.c
+++    cairo-gl-device.c
+++    cairo-gl-dispatch.c
+++    cairo-gl-glyphs.c
+++    cairo-gl-gradient.c
+++    cairo-gl-info.c
+++    cairo-gl-msaa-compositor.c
+++    cairo-gl-operand.c
+++    cairo-gl-shaders.c
+++    cairo-gl-source.c
+++    cairo-gl-spans-compositor.c
+++    cairo-gl-surface.c
+++    cairo-gl-traps-compositor.c
+++)
+++set(cairo_script_sources cairo-script-surface.c)
+++set(cairo_ps_sources cairo-ps-surface.c)
+++set(cairo_pdf_sources cairo-pdf-surface.c cairo-pdf-interchange.c)
+++set(cairo_svg_sources cairo-svg-surface.c)
+++set(cairo_egl_sources cairo-egl-context.c)
+++set(cairo_glx_sources cairo-glx-context.c)
+++set(cairo_wgl_sources cairo-wgl-context.c)
+++set(cairo_xml_sources cairo-xml-surface.c)
+++set(cairo_tee_sources cairo-tee-surface.c)
+++
+++# cairo_feature_headers structure
+++#
+++# Find: 'cairo-(.*)': \[(.*)\)
+++# Replace: set(cairo_$1_headers $2)
+++set(cairo_ps_headers cairo-ps.h)
+++set(cairo_pdf_headers cairo-pdf.h)
+++set(cairo_svg_headers cairo-svg.h)
+++set(cairo_ft_headers cairo-ft.h)
+++set(cairo_xlib_headers cairo-xlib.h)
+++set(cairo_xlib_xrender_headers cairo-xlib-xrender.h)
+++set(cairo_xcb_headers cairo-xcb.h)
+++set(cairo_quartz_headers cairo-quartz.h)
+++set(cairo_quartz_image_headers cairo-quartz-image.h)
+++set(cairo_win32_headers cairo-win32.h)
+++set(cairo_dwrite_font_headers cairo-dwrite.h)
+++set(cairo_gl_headers cairo-gl.h)
+++set(cairo_script_headers cairo-script.h)
+++set(cairo_tee_headers cairo-tee.h)
+++set(cairo_xml_headers cairo-xml.h)
+++set(cairo_vg_headers cairo-vg.h)
+++
+++# foreach feature: built_features
+++foreach (_feature IN ITEMS ${built_features})
+++    message(STATUS "Enabling ${_feature}")
+++    list(APPEND cairo_sources ${${_feature}_sources})
+++    if (${_feature}_headers)
+++        list(APPEND cairo_headers ${${_feature}_headers})
+++    endif ()
+++endforeach ()
+++
+++configure_file(config.cmake.h.in ${CMAKE_CURRENT_BINARY_DIR}/config.h)
+++configure_file(features.cmake.h.in ${CMAKE_CURRENT_BINARY_DIR}/cairo-features.h)
+++
+++list(APPEND cairo_headers ${CMAKE_CURRENT_BINARY_DIR}/cairo-features.h)
+++
+++add_library(cairo "")
+++target_sources(cairo PRIVATE ${cairo_sources})
+++target_include_directories(cairo PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+++target_compile_definitions(cairo PRIVATE CAIRO_COMPILATION)
+++target_compile_options(cairo PRIVATE ${cairo_c_flags})
+++set_target_properties(cairo PROPERTIES PUBLIC_HEADER "${cairo_headers}")
+++target_link_libraries(cairo ${cairo_libraries})
+++
+++if (WINDOWS AND NOT BUILD_SHARED_LIBS)
+++    target_compile_definitions(cairo PUBLIC CAIRO_WIN32_STATIC_BUILD)
+++endif ()
+++
+++install(
+++    TARGETS cairo
+++    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+++    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+++    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+++    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cairo
+++)
+++
+++# Ignore test script section
+++#
+++# shell = find_program('sh', required: false)
+++# if shell.found()
++diff --git a/src/config.cmake.h.in b/src/config.cmake.h.in
++new file mode 100644
++index 000000000..bd69bbe8e
++--- /dev/null
+++++ b/src/config.cmake.h.in
++@@ -0,0 +1,97 @@
+++/*
+++ * Autogenerated by the CMake build system.
+++ * Do not edit, your changes will be lost.
+++ *
+++ * Declaration order follows appearance in CMakeLists.txt
+++ */
+++
+++#pragma once
+++
+++#cmakedefine WARN_UNUSED_RESULT @WARN_UNUSED_RESULT@
+++
+++#cmakedefine SIZEOF_INT @SIZEOF_INT@
+++#cmakedefine SIZEOF_LONG @SIZEOF_LONG@
+++#cmakedefine SIZEOF_LONG_LONG @SIZEOF_LONG_LONG@
+++#cmakedefine SIZEOF_SIZE_T @SIZEOF_SIZE_T@
+++#cmakedefine SIZEOF_VOID_P @SIZEOF_VOID_P@
+++#cmakedefine SIZEOF___UINT128_T @SIZEOF___UINT128_T@
+++#cmakedefine SIZEOF_UINT128_T @SIZEOF_UINT128_T@
+++#cmakedefine SIZEOF_UINT64_T @SIZEOF_UINT64_T@
+++
+++#cmakedefine HAVE___UINT128_T 1
+++#cmakedefine HAVE_UINT128_T 1
+++#cmakedefine HAVE_UINT64_T 1
+++
+++#cmakedefine HAVE_STDINT_H 1
+++#cmakedefine HAVE_INTTYPES_H 1
+++#cmakedefine HAVE_SYS_INT_TYPES_H 1
+++#cmakedefine HAVE_FCNTL_H 1
+++#cmakedefine HAVE_UNISTD_H 1
+++#cmakedefine HAVE_SIGNAL_H 1
+++#cmakedefine HAVE_SYS_STAT_H 1
+++#cmakedefine HAVE_SYS_SOCKET_H 1
+++#cmakedefine HAVE_POLL_H 1
+++#cmakedefine HAVE_SYS_POLL_H 1
+++#cmakedefine HAVE_SYS_UN_H 1
+++#cmakedefine HAVE_SCHED_H 1
+++#cmakedefine HAVE_SCHED_GETAFFINITY 1
+++#cmakedefine HAVE_SYS_MMAN_H 1
+++#cmakedefine HAVE_SCHED_GETAFFINITY 1
+++#cmakedefine HAVE_TIME_H 1
+++#cmakedefine HAVE_CLOCK_GETTIME 1
+++#cmakedefine HAVE_LIBGEN_H 1
+++#cmakedefine HAVE_BYTESWAP_H 1
+++#cmakedefine HAVE_SIGNAL_H 1
+++#cmakedefine HAVE_SETJMP_H 1
+++#cmakedefine HAVE_FENV_H 1
+++#cmakedefine HAVE_SYS_WAIT_H 1
+++#cmakedefine HAVE_SYS_STAT_H 1
+++#cmakedefine HAVE_IO_H 1
+++#cmakedefine HAVE_FENV_H 1
+++#cmakedefine HAVE_FEENABLEEXCEPT 1
+++#cmakedefine HAVE_FEDISABLEEXCEPT 1
+++#cmakedefine HAVE_FECLEAREXCEPT 1
+++#cmakedefine HAVE_XLOCALE_H 1
+++#cmakedefine HAVE_SYS_IOCTL_H 1
+++#cmakedefine HAVE_INTSAFE_H 1
+++
+++#cmakedefine HAVE_ALARM 1
+++#cmakedefine HAVE_CTIME_R 1
+++#cmakedefine HAVE_LOCALTIME_R 1
+++#cmakedefine HAVE_GMTIME_R 1
+++#cmakedefine HAVE_DRAND48 1
+++#cmakedefine HAVE_FLOCKFILE 1
+++#cmakedefine HAVE_FUNLOCKFILE 1
+++#cmakedefine HAVE_GETLINE 1
+++#cmakedefine HAVE_LINK 1
+++#cmakedefine HAVE_FORK 1
+++#cmakedefine HAVE_WAITPID 1
+++#cmakedefine HAVE_RAISE 1
+++#cmakedefine HAVE_NEWLOCALE 1
+++#cmakedefine HAVE_STRTOD_L 1
+++
+++#cmakedefine WORDS_BIGENDIAN 1
+++#cmakedefine FLOAT_WORDS_BIGENDIAN 1
+++
+++#cmakedefine HAVE_FCINIT 1
+++#cmakedefine HAVE_FCFINI 1
+++
+++#cmakedefine HAVE_FT_GET_X11_FONT_FORMAT 1
+++#cmakedefine HAVE_FT_GLYPHSLOT_EMBOLDEN 1
+++#cmakedefine HAVE_FT_GLYPHSLOT_OBLIQUE 1
+++#cmakedefine HAVE_FT_LOAD_SFNT_TABLE 1
+++#cmakedefine HAVE_FT_LIBRARY_SETLCDFILTER 1
+++#cmakedefine HAVE_FT_GET_VAR_DESIGN_COORDINATES 1
+++#cmakedefine HAVE_FT_DONE_MM_VAR 1
+++#cmakedefine HAVE_FT_PALETTE_SET_FOREGROUND_COLOR 1
+++#cmakedefine FT_HAS_COLOR 1
+++
+++#cmakedefine HAVE_D2D1_3_H 1
+++#cmakedefine HAVE_DWRITE_3_H 1
+++
+++#cmakedefine CAIRO_HAS_PTHREAD 1
+++
+++#cmakedefine HAVE_CXX11_ATOMIC_PRIMITIVES 1
+++#cmakedefine HAVE_GCC_LEGACY_ATOMICS 1
+++#cmakedefine HAVE_LIB_ATOMIC_OPS 1
+++#cmakedefine HAVE_OS_ATOMIC_OPS 1
++diff --git a/src/features.cmake.h.in b/src/features.cmake.h.in
++new file mode 100644
++index 000000000..a77b3d4f8
++--- /dev/null
+++++ b/src/features.cmake.h.in
++@@ -0,0 +1,41 @@
+++/*
+++ * Autogenerated by the CMake build system.
+++ * Do not edit, your changes will be lost.
+++ */
+++
+++#pragma once
+++
+++#define CAIRO_FEATURES_H
+++
+++#cmakedefine CAIRO_HAS_DWRITE_FONT 1
+++#cmakedefine CAIRO_HAS_EGL_FUNCTIONS 1
+++#cmakedefine CAIRO_HAS_FC_FONT 1
+++#cmakedefine CAIRO_HAS_FT_FONT 1
+++#cmakedefine CAIRO_HAS_GLESV2_SURFACE 1
+++#cmakedefine CAIRO_HAS_GLESV3_SURFACE 1
+++#cmakedefine CAIRO_HAS_GLX_FUNCTIONS 1
+++#cmakedefine CAIRO_HAS_GL_SURFACE 1
+++#cmakedefine CAIRO_HAS_GOBJECT_FUNCTIONS 1
+++#cmakedefine CAIRO_HAS_IMAGE_SURFACE 1
+++#cmakedefine CAIRO_HAS_MIME_SURFACE 1
+++#cmakedefine CAIRO_HAS_OBSERVER_SURFACE 1
+++#cmakedefine CAIRO_HAS_PDF_SURFACE 1
+++#cmakedefine CAIRO_HAS_PNG_FUNCTIONS 1
+++#cmakedefine CAIRO_HAS_PS_SURFACE 1
+++#cmakedefine CAIRO_HAS_QUARTZ_FONT 1
+++#cmakedefine CAIRO_HAS_QUARTZ_IMAGE_SURFACE 1
+++#cmakedefine CAIRO_HAS_QUARTZ_SURFACE 1
+++#cmakedefine CAIRO_HAS_RECORDING_SURFACE 1
+++#cmakedefine CAIRO_HAS_SCRIPT_SURFACE 1
+++#cmakedefine CAIRO_HAS_SVG_SURFACE 1
+++#cmakedefine CAIRO_HAS_TEE_SURFACE 1
+++#cmakedefine CAIRO_HAS_USER_FONT 1
+++#cmakedefine CAIRO_HAS_WGL_FUNCTIONS 1
+++#cmakedefine CAIRO_HAS_WIN32_FONT 1
+++#cmakedefine CAIRO_HAS_WIN32_SURFACE 1
+++#cmakedefine CAIRO_HAS_XCB_SHM_FUNCTIONS 1
+++#cmakedefine CAIRO_HAS_XCB_SURFACE 1
+++#cmakedefine CAIRO_HAS_XLIB_SURFACE 1
+++#cmakedefine CAIRO_HAS_XLIB_XCB_FUNCTIONS 1
+++#cmakedefine CAIRO_HAS_XLIB_XRENDER_SURFACE 1
+++#cmakedefine CAIRO_HAS_XML_SURFACE 1
++-- 
++2.42.0.windows.2
++
+diff --git a/WebKitLibraries/ports/cairo/patches/0002-Rename-stat-to-stats.patch b/WebKitLibraries/ports/cairo/patches/0002-Rename-stat-to-stats.patch
+new file mode 100644
+index 0000000000..ae8a66ebee
+--- /dev/null
++++ b/WebKitLibraries/ports/cairo/patches/0002-Rename-stat-to-stats.patch
+@@ -0,0 +1,67 @@
++From 7ae81fc5861554a9d522a9f23502e1e6acbc013f Mon Sep 17 00:00:00 2001
++From: Don <don.j.olmstead@gmail.com>
++Date: Mon, 2 Apr 2018 14:58:45 -0700
++Subject: [PATCH 2/2] Rename stat to stats
++
++There is a struct stat in sys/stat.h that can conflict when building cairo-surface-observer. Rename to avoid this issue.
++---
++ src/cairo-surface-observer-private.h | 6 +++---
++ src/cairo-surface-observer.c         | 4 ++--
++ 2 files changed, 5 insertions(+), 5 deletions(-)
++
++diff --git a/src/cairo-surface-observer-private.h b/src/cairo-surface-observer-private.h
++index 6ed0c18d1..7d7dd8d4c 100644
++--- a/src/cairo-surface-observer-private.h
+++++ b/src/cairo-surface-observer-private.h
++@@ -45,7 +45,7 @@
++ #include "cairo-surface-backend-private.h"
++ #include "cairo-time-private.h"
++ 
++-struct stat {
+++struct stats {
++     double min, max, sum, sum_sq;
++     unsigned count;
++ };
++@@ -57,7 +57,7 @@ struct stat {
++ #define NUM_FILL_RULE (CAIRO_FILL_RULE_EVEN_ODD+1)
++ 
++ struct extents {
++-    struct stat area;
+++    struct stats area;
++     unsigned int bounded, unbounded;
++ };
++ 
++@@ -152,7 +152,7 @@ struct _cairo_observation {
++ 	unsigned int antialias[NUM_ANTIALIAS];
++ 	struct pattern source;
++ 	struct path path;
++-	struct stat line_width;
+++	struct stats line_width;
++ 	struct clip clip;
++ 	unsigned int noop;
++ 
++diff --git a/src/cairo-surface-observer.c b/src/cairo-surface-observer.c
++index 83aa41801..77033a6e6 100644
++--- a/src/cairo-surface-observer.c
+++++ b/src/cairo-surface-observer.c
++@@ -76,7 +76,7 @@ static const cairo_surface_backend_t _cairo_surface_observer_backend;
++ 
++ /* observation/stats */
++ 
++-static void init_stats (struct stat *s)
+++static void init_stats (struct stats *s)
++ {
++     s->min = HUGE_VAL;
++     s->max = -HUGE_VAL;
++@@ -279,7 +279,7 @@ add_clip (struct clip *stats,
++ }
++ 
++ static void
++-stats_add (struct stat *s, double v)
+++stats_add (struct stats *s, double v)
++ {
++     if (v < s->min)
++ 	s->min = v;
++-- 
++2.42.0.windows.2
++
+diff --git a/WebKitLibraries/ports/cairo/portfile.cmake b/WebKitLibraries/ports/cairo/portfile.cmake
+new file mode 100644
+index 0000000000..c26471452f
+--- /dev/null
++++ b/WebKitLibraries/ports/cairo/portfile.cmake
+@@ -0,0 +1,51 @@
++set(VERSION 1.18.4)
++
++set(FILENAME "cairo-${VERSION}.tar.bz2")
++set(URLS "https://gitlab.freedesktop.org/cairo/cairo/-/archive/${VERSION}/${FILENAME}")
++
++# Get archive
++vcpkg_download_distfile(ARCHIVE
++    URLS ${URLS}
++    FILENAME ${FILENAME}
++    SHA512 27b98a17510b4d6f0187fcb280fea1b47ae31243f6999081a7ac94f8cf3c789c05fa6eb0fe65844808ef9ac11bcd29a4c3688c871a6950d888667840385acf9b
++)
++
++# Patches
++set(PATCHES
++    ${CMAKE_CURRENT_LIST_DIR}/patches/0001-Add-CMake-build.patch
++    ${CMAKE_CURRENT_LIST_DIR}/patches/0002-Rename-stat-to-stats.patch
++)
++
++# Extract archive
++vcpkg_extract_source_archive_ex(
++    OUT_SOURCE_PATH SOURCE_PATH
++    ARCHIVE ${ARCHIVE}
++    REF ${VERSION}
++    PATCHES ${PATCHES}
++)
++
++# Run CMake build
++if (freetype IN_LIST FEATURES)
++    message(STATUS "Enabling freetype support")
++    set(CAIRO_ENABLE_FREETYPE ON)
++else ()
++    set(CAIRO_ENABLE_FREETYPE OFF)
++endif ()
++
++vcpkg_cmake_configure(
++    SOURCE_PATH ${SOURCE_PATH}
++    OPTIONS
++        -DCAIRO_ENABLE_FONTCONFIG=OFF
++        -DCAIRO_ENABLE_FREETYPE=${CAIRO_ENABLE_FREETYPE}
++        -DCAIRO_ENABLE_PNG=ON
++        -DCAIRO_ENABLE_ZLIB=ON
++)
++
++vcpkg_cmake_install()
++vcpkg_copy_pdbs()
++vcpkg_fixup_pkgconfig()
++
++# Prepare distribution
++file(REMOVE_RECURSE ${CURRENT_PACKAGES_DIR}/debug/include)
++file(INSTALL ${SOURCE_PATH}/COPYING DESTINATION ${CURRENT_PACKAGES_DIR}/share/cairo RENAME copyright)
++file(WRITE ${CURRENT_PACKAGES_DIR}/share/cairo/version ${VERSION})
+diff --git a/WebKitLibraries/ports/cairo/vcpkg.json b/WebKitLibraries/ports/cairo/vcpkg.json
+new file mode 100644
+index 0000000000..067e1317c9
+--- /dev/null
++++ b/WebKitLibraries/ports/cairo/vcpkg.json
+@@ -0,0 +1,28 @@
++{
++  "name": "cairo",
++  "version": "1.18.4",
++  "description": "Cairo is a 2D graphics library with support for multiple output devices.",
++  "homepage": "https://gitlab.freedesktop.org/cairo/cairo",
++  "license": "MPL-1.1",
++  "dependencies": [
++    "libpng",
++    "pixman",
++    {
++      "name": "vcpkg-cmake",
++      "host": true
++    },
++    {
++      "name": "vcpkg-cmake-config",
++      "host": true
++    },
++    "zlib"
++  ],
++  "features": {
++    "freetype": {
++      "description": "Cairo with freetype support enabled.",
++      "dependencies": [
++        "freetype"
++      ]
++    }
++  }
++}
+diff --git a/vcpkg-configuration.json b/vcpkg-configuration.json
+index 355a95988f..ef8da4bfa4 100644
+--- a/vcpkg-configuration.json
++++ b/vcpkg-configuration.json
+@@ -21,6 +21,9 @@
+       ]
+     }
+   ],
++  "overlay-ports": [
++    "./WebKitLibraries/ports"
++  ],
+   "overlay-triplets": [
+     "./WebKitLibraries/triplets"
+   ]

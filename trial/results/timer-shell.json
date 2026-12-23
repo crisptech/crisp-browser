@@ -13,9 +13,9 @@
                },
     "ms":  {
                "frame":  0,
-               "word":  0,
-               "message":  0.01,
-               "short":  6.36,
+               "word":  1,
+               "message":  0.06,
+               "short":  6.38,
                "ten":  12,
                "fifty":  52,
                "early":  0,

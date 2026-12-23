@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-22 with WebKit commit 47ee477c0 (0.20.0):
+All of these checks passed again on 2026-12-23 with WebKit commit 47ee477c0 (0.21.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -74,7 +74,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.20.0: 116 files, 95.7 MB zipped, 213.6 MB unpacked): `crisp.exe`,
+- Contents (0.21.0: 116 files, 95.9 MB zipped, 214.0 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the list of revoked
@@ -82,7 +82,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,571 places in 0.20.0), so the zip does not carry the builder's
+  path of the same length (3,571 places in 0.21.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -392,7 +392,7 @@ Ctrl+L, Alt+D or F6 address bar, Enter go, Esc undo typing, F5 or Ctrl+R reload,
 Alt+Left and Alt+Right back and forward, Ctrl+Shift+L fill in the saved password, Ctrl+F find, F3 and Shift+F3 (or Ctrl+G and
 Ctrl+Shift+G) next and previous match, Ctrl and plus, minus or the mouse wheel zoom, Ctrl+0
 actual size, Ctrl+D bookmark this page, Ctrl+Shift+O bookmarks, Ctrl+H history, Ctrl+J
-downloads, Ctrl+Shift+D privacy dashboard. The Menu button lists most of them.
+downloads, Ctrl+P print, Ctrl+S save the page, Ctrl+Shift+D privacy dashboard. The Menu button lists most of them.
 
 Forms and files without encryption: when a secure (HTTPS) page is about to send what you typed over plain HTTP,
 or a file comes over plain HTTP, Crisp asks first. "Do not send" and "Do not save" are chosen, so Enter is the
@@ -408,6 +408,25 @@ While a file is incomplete it is called `<name>.crisp-part`; it is deleted when 
 is stopped, or the browser closes (it asks first). Downloads cannot be resumed, and the list is
 forgotten when Crisp closes. The choice and the folder are kept in `Private\settings.txt` in the
 profile.
+
+Printing: Ctrl+P (or "Print..." in the Menu and the right-click menu) opens Windows' classic print window, with the
+printer, its settings, the pages and the number of copies. A small box shows the progress and can cancel. Pages
+that print by themselves (`window.print()`) open the same window, when their tab is the one you see. "Save as
+PDF..." in the Menu makes a PDF on A4, or Letter where that is usual, with real text you can search and links that
+work. Margins are half an inch unless the page sets its own; background colours are left out unless the page
+insists on them, as in other browsers. The page always prints as in the light theme. Not yet: a preview, headers
+and footers, printing only the selection, and a page's wish for landscape paper (choose it in the print window).
+
+Saving a page: Ctrl+S (or "Save page as...") offers three kinds of file. "Web page, one file" (.mhtml) keeps the page
+as it looks now with its pictures, styles, fonts and frames; "HTML only" is the file the site sent; and PDF. A page that
+is only a picture or a text is saved as it came. Saving asks the site for nothing, because Crisp writes what it has
+loaded already; parts that were not loaded, video and sound are left out. A site that uses Ctrl+S or Ctrl+P itself, such as an
+online editor, gets the key first.
+
+Opening a saved page (.mhtml), from Crisp or another browser: it is only something to look at. No scripts run in it, it
+is not treated as the site it says it is from (no cookies, no passwords), and nothing in it is loaded from the
+internet until you click a link. Anyone can write such a file and put any address in it, so one that comes from a
+website is downloaded instead of shown.
 
 Bookmarks: Ctrl+D (or "Bookmark this page..." in the Menu) asks for a name and a folder: pick one you
 have, type a new one (`Shops / Shoes` for a folder in a folder) or leave it empty. On a page you bookmarked already it changes that bookmark.
@@ -468,7 +487,7 @@ other sites that stream through Media Source Extensions play H.264 video with AA
 AV1 and Opus through Media Source (YouTube offers H.264 instead), playback speeds other than
 1x with sound (they play silently), and full screen.
 
-Not yet: printing, saving a whole page, folder uploads, element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
+Not yet: folder uploads, element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
 started from the dashboard (run `crisp-guard idle` for now).
 
 Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\ram-shell.ps1`,
@@ -590,7 +609,7 @@ Security checks (the results feed the "Security status" table above):
 - Run any of the shell tests with `powershell -File trial\quiet.ps1 -Script trial\<name>.ps1` to keep them
   off your screen: they run on a separate desktop that is never shown, at low priority, with a
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors). `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (30 runs in four lanes side by side, about 6
+- `trial\check-all.ps1` runs all of these that way (32 runs in four lanes side by side, about 6
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -615,6 +634,14 @@ Security checks (the results feed the "Security status" table above):
   before a form or a download goes over it (33 checks, about 40 seconds in two halves side by side). It plays
   made-up sites through a proxy on this PC, which needs the test build (`cargo build --release -p crisp-shell
   --features automation --target-dir target\automation`). Releases have no such switch.
+- `trial\print-shell.ps1`: printing and "Save as PDF" (20 checks, about 45 seconds): text, links, pictures and margins in the
+  PDF, the same pages as a printer gets them (no small square of
+  a page may be empty in one and filled in the other), a page that prints itself, a tab that is redrawn while it
+  prints, the dark theme, and the print window.
+  It prints to Windows' "Microsoft Print to PDF" into a file, never to a real printer, and needs the same test build.
+- `trial\save-shell.ps1`: saving pages and opening saved ones (21 checks, about 55 seconds): the saved file must look the
+  same pixel for pixel and ask the site for nothing, a file written the way Chromium browsers write them must be complete, and a file made to do harm must not run a script or
+  contact anyone, though the same page as a plain HTML file sends 17 kinds of requests.
 - `trial\passwords-shell.ps1`: saving, filling, replacing, showing and deleting passwords (31 checks, about
   85 seconds), with made-up logins and local pages. Some of those pages try to get a password they should not:
   another port, a frame, a sandboxed page, a page without encryption, one that replaces the functions a
@@ -883,6 +910,22 @@ optimization in the kind of build that `build-webkit` makes.
 
 0038 ends a seek in a Media Source video once the picture of the new position is there. It used to end earlier, and
 only the slow clock hid it.
+
+0039 prints. WebKit lays pages out for paper on every system, but could draw them only on Macs and Linux. The page's
+sandboxed process draws them now: for a printer as pictures, in strips, which crisp.exe passes to Windows; for a PDF as a
+whole file, through Cairo's PDF writer (Cairo is built with zlib for that, from the source that was there already).
+For a printer, text is drawn as its outlines: DirectWrite's
+coloured edges are for screens, and its gray letters went missing at the size printers need. crisp.exe never reads
+either of them. New C API: `WKPageLayOutForPaper`, `WKPageDrawPrintedRect`, `WKPageDrawPaperToPDF`,
+`WKPageGetMainResourceData`. It also stops WebKit's Windows view from ending a print job each time the tab is redrawn, and hands the time of a key press back to the browser, which is how Ctrl+P and Ctrl+S wait
+until the page has not used them.
+
+0040 turns WebKit's web archives (MHTML) on for Windows. Saving keeps more of the page: pictures chosen from several
+sizes, styles made by scripts, shadow trees with their own styles and the text put into them, fonts and frames written in
+the page. Files from Chromium browsers open too, which name their frames by ID instead of address. Opened, an archive had the address of
+the site it names, with its scripts; now it is sandboxed in every frame, and whatever is not in the file fails to load
+instead of coming from the network or leaving the page loading for ever. Elements that a script would have defined count as
+defined, because many sites hide the others.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows

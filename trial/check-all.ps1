@@ -2,11 +2,12 @@
 # side by side, then the speed test alone because it measures time. About 5 minutes; each lane may use
 # 15% of the processor. Prints one line per check, writes results\check-all.json, and ends with
 # exit code 1 if anything failed. The full output of each check is in tmp\check-all\.
-# The two mixed checks need the test build as well (see mixed-shell.ps1).
-# Usage: powershell -File trial\check-all.ps1 [-Only theme,tls] [-Package] [-NoSpeed]
+# The print check and the two mixed checks need the test build as well (see mixed-shell.ps1).
+# Usage: powershell -File trial\check-all.ps1 [-Only theme,tls] [-Package] [-NoSpeed] [-Cpus 4-11]
 #   -Only     just the checks whose name contains one of these words
 #   -Package  also the packaged zip in dist\ (scripts\package.ps1 first)
-param([string[]]$Only = @(), [switch]$Package, [switch]$NoSpeed)
+#   -Cpus     the logical processors to use (see quiet.ps1): the fast ones, when other programs keep the slow ones busy
+param([string[]]$Only = @(), [switch]$Package, [switch]$NoSpeed, [string]$Cpus = '')
 
 $root = $PSScriptRoot
 $out = Join-Path $root 'tmp\check-all'
@@ -16,9 +17,9 @@ $passLine = '(?m)^PASS'
 # name, script, arguments, what the output must contain
 $lanes = @(
     @(  @('theme', 'theme-shell', '', $counted), @('downloads', 'downloads-shell', '', $counted), @('sleep', 'sleep-shell', '', $counted), @('mixed-asks', 'mixed-shell', '-Part asks', $counted),
-        @('mitigations', 'mitigations-shell', '', '(?m)^WebKitNetworkProcess\.exe\s+True\s+True\s+True\s+True\s+True'),
+        @('print', 'print-shell', '', $counted), @('mitigations', 'mitigations-shell', '', '(?m)^WebKitNetworkProcess\.exe\s+True\s+True\s+True\s+True\s+True'),
         @('security', 'security-shell', '', '(?m)^score: (9\d|100) of 100')),
-    @(  @('upload', 'upload-shell', '', $counted), @('library', 'library-shell', '', $counted), @('page', 'page-shell', '', $counted), @('net', 'net-shell', '', $counted), @('timer', 'timer-shell', '', $counted),
+    @(  @('upload', 'upload-shell', '', $counted), @('library', 'library-shell', '', $counted), @('page', 'page-shell', '', $counted), @('net', 'net-shell', '', $counted), @('save', 'save-shell', '', $counted), @('timer', 'timer-shell', '', $counted),
         @('tabs', 'tabs-shell', '', $counted), @('repaint', 'repaint-shell', '', $counted), @('video', 'video-shell', '', '(?s)(\d+) of \1 videos played.*Media Source[^\n]*frames drawn: RBR'),
         @('audio', 'audio-shell', '', $passLine), @('gpu', 'gpu-shell', '', $counted), @('smoke', 'smoke-shell', '', 'score (9\d|100)/100')),
     @(  @('revoked', 'revoked-shell', '', $counted), @('mixed-parts', 'mixed-shell', '-Part parts', $counted), @('probe-page', 'probe-shell', '', 'this process: 7 of 7 blocked'),
@@ -30,12 +31,12 @@ $lanes = @(
 if ($Package) { $lanes[3] += , @('package', 'package-shell', '', $counted) }
 
 $one = {
-    param($root, $out, $checks)
+    param($root, $out, $checks, $cpus)
     Set-Location (Split-Path $root -Parent)  # jobs start in Documents
     foreach ($c in $checks) {
         $t = Get-Date
         $file = Join-Path $out "$($c[0]).txt"
-        $more = @(if ($c[2]) { '-Arguments', $c[2] })  # PowerShell drops an empty argument
+        $more = @(if ($c[2]) { '-Arguments', $c[2] }; if ($cpus) { '-Cpus', $cpus })  # PowerShell drops an empty argument
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'quiet.ps1') -Script (Join-Path $root "$($c[1]).ps1") -TimeoutSeconds 420 @more *> $file
         $text = [IO.File]::ReadAllText($file) -replace "`r", ''
         $failed = @($text -split "`n" | Where-Object { $_ -match '^FAIL\b|\bFAIL$' } | ForEach-Object { $_.Trim() })
@@ -45,7 +46,7 @@ $one = {
 $t0 = Get-Date
 $jobs = foreach ($lane in $lanes) {
     $mine = @($lane | Where-Object { $n = $_[0]; -not $Only -or @($Only -split ',' | Where-Object { $n -like "*$_*" }).Count })
-    if ($mine.Count) { Start-Job -ScriptBlock $one -ArgumentList $root, $out, $mine }
+    if ($mine.Count) { Start-Job -ScriptBlock $one -ArgumentList $root, $out, $mine, $Cpus }
 }
 $results = @($jobs | Wait-Job | Receive-Job)
 $jobs | Remove-Job
@@ -54,7 +55,8 @@ foreach ($r in $results | Sort-Object name) {
 }
 $speed = $null
 if (-not $NoSpeed -and -not $Only) {
-    $speed = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'quiet.ps1') -Script (Join-Path $root 'speed-shell.ps1') -Arguments '-Runs 5 -Out check-all-speed.json' -TimeoutSeconds 300 | Where-Object { $_ -match '^median' }) -replace '^median: ', ''
+    $more = @(if ($Cpus) { '-Cpus', $Cpus })
+    $speed = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'quiet.ps1') -Script (Join-Path $root 'speed-shell.ps1') -Arguments '-Runs 5 -Out check-all-speed.json' -TimeoutSeconds 300 @more | Where-Object { $_ -match '^median' }) -replace '^median: ', ''
     "speed: $speed"
 }
 $passed = @($results | Where-Object pass).Count

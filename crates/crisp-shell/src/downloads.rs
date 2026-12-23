@@ -370,6 +370,22 @@ fn create_part(target: &Path) -> io::Result<PathBuf> {
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
+/// Saves something of the web that is already here, with the same mark as a download.
+pub fn save_marked(target: &Path, data: &[u8], replace: bool) -> io::Result<PathBuf> {
+    let part = create_part(target)?;
+    // Not File::create, which would drop the mark.
+    let written = std::fs::OpenOptions::new().write(true).open(&part).and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()));
+    written.and_then(|()| complete(&part, target, replace)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&part);
+    })
+}
+
+/// The folder downloads go to.
+pub fn folder() -> Option<PathBuf> {
+    let saved = settings::load(&browser::profile());
+    saved.download_folder.filter(|f| f.is_dir()).or_else(downloads_folder)
+}
+
 /// Gives a complete download its real name. A file that appeared there meanwhile is kept, unless
 /// the user agreed to replace it.
 fn complete(part: &Path, target: &Path, replace: bool) -> io::Result<PathBuf> {
@@ -788,6 +804,23 @@ mod tests {
         assert!(!part.exists());
         let mark = std::fs::read_to_string(format!("{}:Zone.Identifier", target.display())).unwrap();
         assert_eq!(mark, MARK);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn saved_pages_are_whole_and_marked() {
+        let d = folder("saved");
+        let to = d.join("page.mhtml");
+        assert_eq!(save_marked(&to, b"new", false).unwrap(), to);
+        assert_eq!(std::fs::read_to_string(format!("{}:Zone.Identifier", to.display())).unwrap(), MARK);
+        assert_eq!(save_marked(&to, b"other", false).unwrap(), d.join("page (1).mhtml"));
+        assert_eq!(std::fs::read(&to).unwrap(), b"new");
+        assert_eq!(save_marked(&to, b"x", true).unwrap(), to);
+        assert_eq!(std::fs::read(&to).unwrap(), b"x");
+        // Something in the way: nothing is left behind.
+        std::fs::create_dir(d.join("dir.pdf")).unwrap();
+        assert!(save_marked(&d.join("dir.pdf"), b"x", true).is_err());
+        assert!(!d.join("dir.pdf.crisp-part").exists());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

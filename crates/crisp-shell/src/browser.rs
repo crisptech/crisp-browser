@@ -18,6 +18,8 @@ use crate::keys::{self, Action};
 use crate::library::{self, View};
 use crate::menu;
 use crate::passwords::{self, Secret};
+use crate::print::{self, Printed, Turn};
+use crate::savepage;
 use crate::security::{self, Connection};
 use crate::settings;
 use crate::sleep;
@@ -108,6 +110,9 @@ const ID_LOGIN_USER: u16 = 142;
 const ID_LOGIN_DO: u16 = 143;
 const ID_LOGIN_NEVER: u16 = 144;
 const ID_LOGIN_CLOSE: u16 = 145;
+const ID_PRINT: u16 = 146;
+const ID_SAVE_PDF: u16 = 147;
+const ID_SAVE_PAGE: u16 = 148;
 /// The themes, in the order of the menu.
 const ID_THEMES: u16 = 134;
 const THEMES: [(theme::Choice, &str); 3] = [(theme::Choice::System, "Match Windows"), (theme::Choice::Light, "Light"), (theme::Choice::Dark, "Dark")];
@@ -321,6 +326,9 @@ struct App {
     password_trouble: String,
     /// The right-click menu that is open: its tab and the link and picture under the mouse.
     menu: (usize, String, String),
+    /// Ctrl+P or Ctrl+S went to the page first: the time of that key press, and what to do when the page
+    /// has no use for it.
+    offered_key: (u32, u16),
     /// Ctrl+wheel movement not yet turned into a zoom step.
     wheel: i32,
     /// History will be written when its timer runs out.
@@ -439,6 +447,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 next_offer: 1,
                 password_trouble: String::new(),
                 menu: Default::default(),
+                offered_key: (0, 0),
                 wheel: 0,
                 saving: false,
             })
@@ -1070,6 +1079,8 @@ unsafe fn install_clients(page: Ref, id: usize) {
     ui.slots[webkit::ui::RUN_JAVASCRIPT_ALERT] = on_alert as *const c_void;
     ui.slots[webkit::ui::RUN_JAVASCRIPT_CONFIRM] = on_confirm as *const c_void;
     ui.slots[webkit::ui::RUN_JAVASCRIPT_PROMPT] = on_prompt as *const c_void;
+    ui.slots[webkit::ui::DID_NOT_HANDLE_KEY_EVENT] = on_unused_key as *const c_void;
+    ui.slots[webkit::ui::PRINT_FRAME] = on_print as *const c_void;
     ui.slots[webkit::ui::RUN_OPEN_PANEL] = upload::on_open_panel as *const c_void;
 
     let mut nav = webkit::NavigationClientV3 { version: 3, client_info: id as *const c_void, slots: [std::ptr::null(); 27] };
@@ -1285,6 +1296,8 @@ fn menu_item(id: usize, tag: u32) {
     let Some((tab, link, image)) = with_app(|a| std::mem::take(&mut a.menu)) else { return };
     match tag {
         menu::tag::FIND => open_find(),
+        menu::tag::PRINT => print_page(),
+        menu::tag::SAVE_PAGE => save_page(false),
         menu::tag::OPEN_LINK if tab == id => open_behind(&link),
         menu::tag::OPEN_IMAGE if tab == id => open_behind(&image),
         _ => {}
@@ -1716,6 +1729,9 @@ fn show_menu(by_keyboard: bool) {
         (ID_CLOSE_TAB, "Close tab\tCtrl+W"),
         (0, ""),
         (ID_FIND, "Find in page...\tCtrl+F"),
+        (ID_PRINT, "Print...\tCtrl+P"),
+        (ID_SAVE_PAGE, "Save page as...\tCtrl+S"),
+        (ID_SAVE_PDF, "Save as PDF..."),
         (0, ""),
         (ID_ZOOM_IN, "Zoom in\tCtrl++"),
         (ID_ZOOM_OUT, "Zoom out\tCtrl+-"),
@@ -1748,7 +1764,7 @@ fn show_menu(by_keyboard: bool) {
                 0 => (MF_SEPARATOR, 0),
                 // The menu takes over the list of themes and destroys it.
                 THEME => (MF_POPUP, themes as usize),
-                ID_RELOAD if new => (MF_GRAYED, id as usize),
+                ID_RELOAD | ID_PRINT | ID_SAVE_PAGE | ID_SAVE_PDF if new => (MF_GRAYED, id as usize),
                 _ => (MF_STRING, id as usize),
             };
             AppendMenuW(m, flags, id, text.as_ptr());
@@ -1967,6 +1983,70 @@ unsafe extern "C" fn on_prompt(_page: Ref, text: Ref, default: Ref, _frame: Ref,
     // SAFETY: listener is live for this callback; a null string means Cancel.
     unsafe { (wk.WKPageRunJavaScriptPromptResultListenerCall)(listener, answer) };
     wk.release(answer);
+}
+
+/// The page calls print(). It stands still until this returns.
+unsafe extern "C" fn on_print(page: Ref, frame: Ref, info: *const c_void) {
+    let id = info as usize;
+    // A page in the background does not get to open a window over another one.
+    let shown = with_app(|a| a.tabs.get(a.tabs.active()).is_some_and(|t| t.id == id)) == Some(true);
+    let Some(_turn) = Turn::take().filter(|_| shown) else { return };
+    // SAFETY: page is live for this callback.
+    let title = wk().take_string(unsafe { (wk().WKPageCopyTitle)(page) });
+    if let Some(what) = Printed::new(page, Some(frame), &title) {
+        print::print(&what);
+    }
+}
+
+/// The page to print or save, or None when there is nothing to.
+fn page_to_print() -> Option<(Ref, String, String)> {
+    with_app(|a| a.tabs.get(a.tabs.active()).filter(|t| !t.is_new() && !t.page.is_null() && t.committed).map(|t| (t.page, t.title.clone(), t.url.clone()))).flatten()
+}
+
+fn print_page() {
+    let Some((_turn, (page, title, _))) = Turn::take().zip(page_to_print()) else { return };
+    if let Some(what) = Printed::new(page, None, &title) {
+        print::print(&what);
+    }
+}
+
+fn save_page(only_pdf: bool) {
+    let Some((_turn, (page, title, url))) = Turn::take().zip(page_to_print()) else { return };
+    let Some(what) = Printed::new(page, None, &title) else { return };
+    // SAFETY: the page is live, and its main frame with it.
+    let mime = wk().take_string(unsafe { (wk().WKFrameCopyMIMEType)((wk().WKPageGetMainFrame)(page)) });
+    savepage::save(what, page, &mime, &title, &url, only_pdf);
+}
+
+/// Ctrl+P or Ctrl+S in the page. Web apps have uses of their own for these, so the page gets them first.
+fn offer_key(msg: &MSG, action: Action) -> bool {
+    const REPEATED: isize = 1 << 30;
+    let id = match action {
+        Action::Print => ID_PRINT,
+        Action::SavePage => ID_SAVE_PAGE,
+        _ => return false,
+    };
+    if msg.lParam & REPEATED != 0 || !active_page().is_some_and(|(_, view)| msg.hwnd == view) {
+        return false;
+    }
+    with_app(|a| a.offered_key = (msg.time, id)).is_some()
+}
+
+/// The page had no use for a key.
+unsafe extern "C" fn on_unused_key(_page: Ref, event: *const c_void, _info: *const c_void) {
+    if event.is_null() {
+        return;
+    }
+    // SAFETY: on Windows this is the MSG the page was given.
+    let msg = unsafe { &*(event as *const MSG) };
+    if msg.message != WM_KEYDOWN {
+        return;
+    }
+    let id = with_app(|a| (a.offered_key.0 == msg.time && a.offered_key.1 != 0).then(|| std::mem::take(&mut a.offered_key).1)).flatten();
+    if let Some(id) = id {
+        // SAFETY: posting to our own window.
+        unsafe { PostMessageW(main_hwnd(), WM_COMMAND, id as usize, 0) };
+    }
 }
 
 fn active_page() -> Option<(Ref, HWND)> {
@@ -2620,6 +2700,9 @@ fn handle_key(msg: &MSG) -> bool {
         return true;
     }
     let Some(action) = keys::shortcut(ctrl, shift, key_down(VK_MENU), vk) else { return false };
+    if offer_key(msg, action) {
+        return false;
+    }
     match action {
         Action::Dashboard => open_dashboard(),
         Action::Downloads => open_downloads(),
@@ -2627,6 +2710,8 @@ fn handle_key(msg: &MSG) -> bool {
         Action::Bookmarks => open_library(View::Bookmarks),
         Action::History => open_library(View::History),
         Action::FillPassword => fill_password(),
+        Action::Print => print_page(),
+        Action::SavePage => save_page(false),
         Action::NewTab => new_blank_tab(),
         Action::CloseTab => close_active(),
         Action::FocusAddress => focus_address(),
@@ -2709,6 +2794,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ID_LOGIN_DO => login_action(),
             ID_LOGIN_NEVER => never_save(),
             ID_LOGIN_CLOSE => dismiss_login(),
+            ID_PRINT => print_page(),
+            ID_SAVE_PDF => save_page(true),
+            ID_SAVE_PAGE => save_page(false),
             id => {
                 if let Some(&(choice, _)) = id.checked_sub(ID_THEMES).and_then(|i| THEMES.get(i as usize)) {
                     choose_theme(choice);

@@ -1,0 +1,626 @@
+diff --git a/Source/WebCore/css/SelectorCheckerTestFunctions.h b/Source/WebCore/css/SelectorCheckerTestFunctions.h
+index 8f3730e4ca..c34ea01d64 100644
+--- a/Source/WebCore/css/SelectorCheckerTestFunctions.h
++++ b/Source/WebCore/css/SelectorCheckerTestFunctions.h
+@@ -118,10 +118,14 @@ ALWAYS_INLINE bool matchesEnabledPseudoClass(const Element& element)
+     return htmlElement && htmlElement->canBeActuallyDisabled() && !htmlElement->isActuallyDisabled();
+ }
+ 
++// Implemented in DocumentLoader.cpp.
++bool isInSavedPage(const Element&);
++
+ // https://dom.spec.whatwg.org/#concept-element-defined
+ ALWAYS_INLINE bool isDefinedElement(const Element& element)
+ {
+-    return element.isDefinedCustomElement() || element.isUncustomizedCustomElement();
++    // No script will ever define the elements of a saved page, and many sites hide what is not defined.
++    return element.isDefinedCustomElement() || element.isUncustomizedCustomElement() || isInSavedPage(element);
+ }
+ 
+ ALWAYS_INLINE bool isMediaDocument(const Element& element)
+diff --git a/Source/WebCore/editing/MarkupAccumulator.cpp b/Source/WebCore/editing/MarkupAccumulator.cpp
+index 8bf19526c6..6b903c1338 100644
+--- a/Source/WebCore/editing/MarkupAccumulator.cpp
++++ b/Source/WebCore/editing/MarkupAccumulator.cpp
+@@ -253,7 +253,7 @@ bool MarkupAccumulator::includeShadowRoot(const ShadowRoot& shadowRoot) const
+     if (shadowRoot.mode() == ShadowRootMode::UserAgent)
+         return false;
+ 
+-    if (m_serializeShadowRoots == SerializeShadowRoots::AllForInterchange)
++    if (m_serializeShadowRoots == SerializeShadowRoots::AllForInterchange || m_serializeShadowRoots == SerializeShadowRoots::AllWithHostChildren)
+         return true;
+ 
+     if (m_serializeShadowRoots == SerializeShadowRoots::Serializable && shadowRoot.serializable())
+diff --git a/Source/WebCore/editing/MarkupAccumulator.h b/Source/WebCore/editing/MarkupAccumulator.h
+index 0a128b67ea..e010088ae6 100644
+--- a/Source/WebCore/editing/MarkupAccumulator.h
++++ b/Source/WebCore/editing/MarkupAccumulator.h
+@@ -95,6 +95,7 @@ protected:
+     virtual void appendCustomAttributes(StringBuilder&, const Element&, Namespaces*);
+     virtual void appendText(StringBuilder&, const Text&);
+     virtual bool appendContentsForNode(StringBuilder& result, const Node&);
++    virtual void appendShadowRootEnd(StringBuilder&, const ShadowRoot&) { }
+ 
+     void appendOpenTag(StringBuilder&, const Element&, Namespaces*);
+     void appendCloseTag(StringBuilder&, const Element&);
+@@ -140,8 +141,10 @@ inline void MarkupAccumulator::endAppendingNode(const Node& node)
+ {
+     if (RefPtr element = dynamicDowncast<Element>(node))
+         appendEndTag(m_markup, *element);
+-    else if (suitableShadowRoot(node))
++    else if (RefPtr shadowRoot = suitableShadowRoot(node)) {
++        appendShadowRootEnd(m_markup, *shadowRoot);
+         m_markup.append("</template>"_s);
++    }
+ }
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/editing/markup.h b/Source/WebCore/editing/markup.h
+index 0b13d14766..195826b4c2 100644
+--- a/Source/WebCore/editing/markup.h
++++ b/Source/WebCore/editing/markup.h
+@@ -109,7 +109,7 @@ String serializePreservingVisualAppearance(const VisibleSelection&, ResolveURLs
+ 
+ enum class SerializedNodes : uint8_t { SubtreeIncludingNode, SubtreesOfChildren };
+ enum class SerializationSyntax : bool { HTML, XML };
+-enum class SerializeShadowRoots : uint8_t { Explicit, Serializable, AllForInterchange };
++enum class SerializeShadowRoots : uint8_t { Explicit, Serializable, AllForInterchange, AllWithHostChildren };
+ WEBCORE_EXPORT String serializeFragment(const Node&, SerializedNodes, Vector<Ref<Node>>* = nullptr, ResolveURLs = ResolveURLs::NoExcludingURLsForPrivacy, std::optional<SerializationSyntax> = std::nullopt, SerializeShadowRoots = SerializeShadowRoots::Explicit, Vector<Ref<ShadowRoot>>&& explicitShadowRoots = { }, const Vector<MarkupExclusionRule>& exclusionRules = { });
+ WEBCORE_EXPORT String serializeFragmentWithURLReplacement(const Node&, SerializedNodes, Vector<Ref<Node>>*, ResolveURLs, std::optional<SerializationSyntax>, HashMap<String, String>&& replacementURLStrings, HashMap<Ref<CSSStyleSheet>, String>&& replacementURLStringsForCSSStyleSheet, SerializeShadowRoots = SerializeShadowRoots::Explicit, Vector<Ref<ShadowRoot>>&& explicitShadowRoots = { }, const Vector<MarkupExclusionRule>& exclusionRules = { });
+ 
+diff --git a/Source/WebCore/html/parser/HTMLConstructionSite.cpp b/Source/WebCore/html/parser/HTMLConstructionSite.cpp
+index a80d550c05..98c680ceb8 100644
+--- a/Source/WebCore/html/parser/HTMLConstructionSite.cpp
++++ b/Source/WebCore/html/parser/HTMLConstructionSite.cpp
+@@ -32,6 +32,7 @@
+ #include "CustomElementRegistry.h"
+ #include "Document.h"
+ #include "DocumentFragment.h"
++#include "DocumentLoader.h"
+ #include "DocumentType.h"
+ #include "FrameDestructionObserverInlines.h"
+ #include "FrameLoader.h"
+@@ -603,8 +604,11 @@ void HTMLConstructionSite::insertHTMLTemplateElement(AtomHTMLToken&& token)
+         auto slotAssignment = SlotAssignmentMode::Named;
+         String referenceTarget;
+         auto registryKind = Element::CustomElementRegistryKind::Window;
++        RefPtr loader = document().loader();
++        bool inSavedPage = loader && loader->isPartOfSavedPage();
+         for (auto& attribute : token.attributes()) {
+-            if (attribute.name() == HTMLNames::shadowrootmodeAttr)
++            // Chromium browsers write "shadowmode" in the pages they save.
++            if (attribute.name() == HTMLNames::shadowrootmodeAttr || (inSavedPage && attribute.localName() == "shadowmode"_s))
+                 mode = parseShadowRootMode(attribute.value());
+             else if (attribute.name() == HTMLNames::shadowrootdelegatesfocusAttr)
+                 delegatesFocus = ShadowRootDelegatesFocus::Yes;
+diff --git a/Source/WebCore/loader/DocumentLoader.cpp b/Source/WebCore/loader/DocumentLoader.cpp
+index 3ef705e8bc..97fc442723 100644
+--- a/Source/WebCore/loader/DocumentLoader.cpp
++++ b/Source/WebCore/loader/DocumentLoader.cpp
+@@ -1405,6 +1405,15 @@ void DocumentLoader::commitData(const SharedBuffer& data)
+ #if ENABLE(WEB_ARCHIVE) || ENABLE(MHTML)
+         if (RefPtr archive = m_archive; archive && archive->shouldOverrideBaseURL())
+             document->setBaseURLOverride(archive->mainResource()->url());
++#endif
++#if ENABLE(MHTML)
++        // Anyone can write a file that claims to hold a page of any site, and its frames get the address it gives them.
++        // So a saved page is only something to look at: no scripts and no site's identity, in no frame. Its links work.
++        if (isPartOfSavedPage()) {
++            document->enforceSandboxFlags({ SandboxFlag::Navigation, SandboxFlag::Plugins, SandboxFlag::Origin, SandboxFlag::Forms, SandboxFlag::Scripts,
++                SandboxFlag::TopNavigation, SandboxFlag::AutomaticFeatures, SandboxFlag::PointerLock, SandboxFlag::DocumentDomain, SandboxFlag::Modals,
++                SandboxFlag::StorageAccessByUserActivation, SandboxFlag::TopNavigationToCustomProtocols, SandboxFlag::Downloads });
++        }
+ #endif
+         if (m_canUseServiceWorkers) {
+             if (!document->securityOrigin().isOpaque()) {
+@@ -1963,6 +1972,28 @@ void DocumentLoader::cancelPendingSubstituteLoad(ResourceLoader* loader)
+         m_substituteResourceDeliveryTimer.stop();
+ }
+ 
++bool isInSavedPage(const Element& element)
++{
++    RefPtr loader = element.document().loader();
++    return loader && loader->isPartOfSavedPage();
++}
++
++bool DocumentLoader::isPartOfSavedPage() const
++{
++#if ENABLE(MHTML)
++    if (m_archive && m_archive->shouldLoadFromArchiveOnly())
++        return true;
++    RefPtr frame = this->frame();
++    for (RefPtr<Frame> parent = frame ? frame->tree().parent() : nullptr; parent; parent = parent->tree().parent()) {
++        RefPtr localParent = dynamicDowncast<LocalFrame>(*parent);
++        RefPtr loader = localParent ? localParent->loader().documentLoader() : nullptr;
++        if (loader && loader->m_archive && loader->m_archive->shouldLoadFromArchiveOnly())
++            return true;
++    }
++#endif
++    return false;
++}
++
+ #if ENABLE(WEB_ARCHIVE) || ENABLE(MHTML)
+ 
+ bool DocumentLoader::scheduleArchiveLoad(ResourceLoader& loader, const ResourceRequest& request)
+@@ -1972,6 +2003,15 @@ bool DocumentLoader::scheduleArchiveLoad(ResourceLoader& loader, const ResourceR
+         return true;
+     }
+ 
++    if (isPartOfSavedPage()) {
++        if (request.url().protocolIsData())
++            return false;
++        // Fails the load, so that the page still finishes loading.
++        m_pendingSubstituteResources.set(loader, nullptr);
++        deliverSubstituteResourcesAfterDelay();
++        return true;
++    }
++
+     RefPtr archive = m_archive;
+     if (!archive)
+         return false;
+diff --git a/Source/WebCore/loader/DocumentLoader.h b/Source/WebCore/loader/DocumentLoader.h
+index e4a5dc642f..487d5f7927 100644
+--- a/Source/WebCore/loader/DocumentLoader.h
++++ b/Source/WebCore/loader/DocumentLoader.h
+@@ -247,6 +247,8 @@ public:
+     WEBCORE_EXPORT void addAllArchiveResources(Archive&);
+     WEBCORE_EXPORT void addArchiveResource(Ref<ArchiveResource>&&);
+     RefPtr<Archive> popArchiveForSubframe(const String& frameName, const URL&);
++    // In an MHTML file that is open, or in a frame of one. Nothing in it is loaded from anywhere else.
++    bool isPartOfSavedPage() const;
+     NODELETE WEBCORE_EXPORT SharedBuffer* parsedArchiveData() const;
+ 
+     bool hasArchiveResourceCollection() const { return !!m_archiveResourceCollection; }
+diff --git a/Source/WebCore/loader/FrameLoader.cpp b/Source/WebCore/loader/FrameLoader.cpp
+index c03bc4274b..231aa50b07 100644
+--- a/Source/WebCore/loader/FrameLoader.cpp
++++ b/Source/WebCore/loader/FrameLoader.cpp
+@@ -1205,6 +1205,11 @@ void FrameLoader::loadURLIntoChildFrame(const URL& url, const String& referer, L
+             childFrame.loader().loadArchive(subframeArchive.releaseNonNull());
+             return;
+         }
++        // A frame that was not saved stays empty: opening a saved page must not contact its site.
++        if (activeLoader->isPartOfSavedPage() && !url.protocolIsAbout() && !url.protocolIsData()) {
++            continueLoadURLIntoChildFrame(aboutBlankURL(), { }, childFrame);
++            return;
++        }
+     }
+ #endif
+ 
+@@ -5691,6 +5696,9 @@ RefPtr<DocumentLoader> FrameLoader::loaderForWebsitePolicies(CanIncludeCurrentDo
+ 
+ void FrameLoader::prefetchDNSIfNeeded(const URL& url)
+ {
++    if (RefPtr loader = m_documentLoader; loader && loader->isPartOfSavedPage())
++        return;
++
+ #if ENABLE(CONTENT_EXTENSIONS)
+     Ref frame { m_frame.get() };
+     RefPtr page = frame->page();
+diff --git a/Source/WebCore/loader/LinkLoader.cpp b/Source/WebCore/loader/LinkLoader.cpp
+index 4a67e810bc..7c907a657b 100644
+--- a/Source/WebCore/loader/LinkLoader.cpp
++++ b/Source/WebCore/loader/LinkLoader.cpp
+@@ -347,6 +347,9 @@ bool LinkLoader::isSupportedType(CachedResource::Type resourceType, const String
+ 
+ void LinkLoader::preconnectIfNeeded(const LinkLoadParameters& params, Document& document)
+ {
++    if (RefPtr loader = document.loader(); loader && loader->isPartOfSavedPage())
++        return;
++
+     if (!params.relAttribute.isLinkPreconnect || !params.href.isValid() || !params.href.protocolIsInHTTPFamily() || !document.frame())
+         return;
+ 
+diff --git a/Source/WebCore/loader/archive/ArchiveResourceCollection.cpp b/Source/WebCore/loader/archive/ArchiveResourceCollection.cpp
+index 60c1cadb33..0c0c8f18c0 100644
+--- a/Source/WebCore/loader/archive/ArchiveResourceCollection.cpp
++++ b/Source/WebCore/loader/archive/ArchiveResourceCollection.cpp
+@@ -35,17 +35,23 @@ namespace WebCore {
+ 
+ void ArchiveResourceCollection::addAllResources(Archive& archive)
+ {
+-    for (auto& subresource : archive.subresources())
+-        m_subresources.set(subresource->url().string(), subresource);
++    // A part of a saved page may come without an address. Nothing can ask for it, and a null key crashes the table.
++    for (auto& subresource : archive.subresources()) {
++        if (!subresource->url().isNull())
++            m_subresources.set(subresource->url().string(), subresource);
++    }
+ 
+     for (auto& subframeArchive : archive.subframeArchives()) {
+         ASSERT(subframeArchive->mainResource());
+         auto frameName = subframeArchive->mainResource()->frameName();
+-        if (frameName.isNull()) {
+-            // In the MHTML case, frames don't have a name, so we use the URL instead.
+-            frameName = subframeArchive->mainResource()->url().string();
++        // In the MHTML case, frames don't have a name, so we use the URL instead. Some have a Content-ID too, and are found by either.
++        if (frameName.isNull() || frameName.startsWith("cid:"_s)) {
++            auto& url = subframeArchive->mainResource()->url();
++            if (!url.isNull())
++                m_subframes.set(url.string(), subframeArchive);
+         }
+-        m_subframes.set(frameName, subframeArchive);
++        if (!frameName.isNull())
++            m_subframes.set(frameName, subframeArchive);
+     }
+ }
+ 
+diff --git a/Source/WebCore/loader/archive/mhtml/MHTMLParser.cpp b/Source/WebCore/loader/archive/mhtml/MHTMLParser.cpp
+index 2cfed43693..4ba602044f 100644
+--- a/Source/WebCore/loader/archive/mhtml/MHTMLParser.cpp
++++ b/Source/WebCore/loader/archive/mhtml/MHTMLParser.cpp
+@@ -38,6 +38,7 @@
+ #include "MIMEHeader.h"
+ #include "MIMETypeRegistry.h"
+ #include "QuotedPrintable.h"
++#include "ResourceResponse.h"
+ #include <wtf/text/Base64.h>
+ 
+ namespace WebCore {
+@@ -120,7 +121,8 @@ RefPtr<MHTMLArchive> MHTMLParser::parseArchiveWithHeader(MIMEHeader* header)
+ void MHTMLParser::addResourceToArchive(ArchiveResource* resource, MHTMLArchive* archive)
+ {
+     const String& mimeType = resource->mimeType();
+-    if (!MIMETypeRegistry::isSupportedNonImageMIMEType(mimeType) || MIMETypeRegistry::isSupportedJavaScriptMIMEType(mimeType) || mimeType == cssContentTypeAtom()) {
++    // SVG pictures count as documents elsewhere. Here they would become frames that no <img> finds.
++    if ((mimeType.startsWithIgnoringASCIICase("image/"_s) && archive->mainResource()) || !MIMETypeRegistry::isSupportedNonImageMIMEType(mimeType) || MIMETypeRegistry::isSupportedJavaScriptMIMEType(mimeType) || mimeType == cssContentTypeAtom()) {
+         m_resources.append(resource);
+         return;
+     }
+@@ -220,7 +222,16 @@ RefPtr<ArchiveResource> MHTMLParser::parseNextPart(const MIMEHeader& mimeHeader,
+     // The specs mentions 5 ways to resolve a URL: http://tools.ietf.org/html/rfc2557#section-5
+     // IE and Firefox (UNMht) seem to generate only absolute URLs.
+     URL location { mimeHeader.contentLocation().releaseImpl() };
+-    return ArchiveResource::create(WTF::move(contentBuffer), location, mimeHeader.contentType(), mimeHeader.charset(), String());
++    // Files saved by Chromium browsers refer to their frames by Content-ID, and a srcdoc frame has nothing else.
++    String partID = mimeHeader.contentID().isEmpty() ? String() : makeString("cid:"_s, mimeHeader.contentID());
++    if (location.isEmpty() && !partID.isNull())
++        location = URL { partID.impl() };
++    // The saved page has no origin of its own, so its fonts and pictures must be open to every origin.
++    ResourceResponse response { URL { location }, String { mimeHeader.contentType() }, static_cast<long long>(contentBuffer->size()), String { mimeHeader.charset() } };
++    if (location.protocolIsInHTTPFamily())
++        response.setHTTPStatusCode(200);
++    response.setHTTPHeaderField(HTTPHeaderName::AccessControlAllowOrigin, "*"_s);
++    return ArchiveResource::create(WTF::move(contentBuffer), location, mimeHeader.contentType(), mimeHeader.charset(), partID, response);
+ }
+ 
+ size_t MHTMLParser::frameCount() const
+diff --git a/Source/WebCore/loader/cache/CachedResourceLoader.cpp b/Source/WebCore/loader/cache/CachedResourceLoader.cpp
+index db407f86bc..93bf2be086 100644
+--- a/Source/WebCore/loader/cache/CachedResourceLoader.cpp
++++ b/Source/WebCore/loader/cache/CachedResourceLoader.cpp
+@@ -1397,6 +1397,10 @@ ResourceErrorOr<Ref<CachedResource>> CachedResourceLoader::requestResource(Cache
+     if (InspectorInstrumentation::willIntercept(frame.ptr(), request.resourceRequest()))
+         request.setCachingPolicy(CachingPolicy::DisallowCaching);
+ 
++    // A saved page gives its files any address it likes. They stay out of what other pages use.
++    if (m_documentLoader && m_documentLoader->isPartOfSavedPage())
++        request.setCachingPolicy(CachingPolicy::DisallowCaching);
++
+     if (RefPtr documentLoader = m_documentLoader) {
+         bool madeHTTPS { request.resourceRequest().wasSchemeOptimisticallyUpgraded() };
+ #if ENABLE(CONTENT_EXTENSIONS)
+diff --git a/Source/WebCore/page/PageSerializer.cpp b/Source/WebCore/page/PageSerializer.cpp
+index ae8ccb7269..1a536d5a9c 100644
+--- a/Source/WebCore/page/PageSerializer.cpp
++++ b/Source/WebCore/page/PageSerializer.cpp
+@@ -37,9 +37,12 @@
+ #include "CSSImportRule.h"
+ #include "CSSStyleRule.h"
+ #include "CachedImage.h"
++#include "CachedResourceLoader.h"
+ #include "CommonAtomStrings.h"
+ #include "ContainerNodeInlines.h"
+ #include "DocumentInlines.h"
++#include "DocumentResourceLoader.h"
++#include "DocumentType.h"
+ #include "ElementInlines.h"
+ #include "HTMLFrameOwnerElement.h"
+ #include "HTMLHeadElement.h"
+@@ -49,6 +52,8 @@
+ #include "HTMLMetaElement.h"
+ #include "HTMLNames.h"
+ #include "HTMLObjectElement.h"
++#include "HTMLPictureElement.h"
++#include "HTMLSourceElement.h"
+ #include "HTMLStyleElement.h"
+ #include "HTTPParsers.h"
+ #include "Image.h"
+@@ -58,6 +63,7 @@
+ #include "RenderElement.h"
+ #include "StyleCachedImage.h"
+ #include "StyleImage.h"
++#include "markup.h"
+ #include "StylePropertiesInlines.h"
+ #include "StyleRule.h"
+ #include "StyleSheetContents.h"
+@@ -92,7 +98,45 @@ template<typename NodeType> static bool isCharsetSpecifyingNode(const NodeType&
+ 
+ static bool shouldIgnoreElement(const Element& element)
+ {
+-    return element.hasTagName(HTMLNames::scriptTag) || element.hasTagName(HTMLNames::noscriptTag) || isCharsetSpecifyingNode(element);
++    if (element.hasTagName(HTMLNames::scriptTag) || element.hasTagName(HTMLNames::noscriptTag) || isCharsetSpecifyingNode(element))
++        return true;
++    // A policy of the live site would block the saved resources, and a refresh would leave the saved page.
++    if (RefPtr meta = dynamicDowncast<HTMLMetaElement>(element)) {
++        auto& kind = meta->attributeWithoutSynchronization(HTMLNames::http_equivAttr);
++        return kind.startsWithIgnoringASCIICase("content-security-policy"_s) || equalLettersIgnoringASCIICase(kind, "refresh"_s);
++    }
++    // The picture that was shown is written as the src of the img.
++    return is<HTMLSourceElement>(element) && is<HTMLPictureElement>(element.parentElement());
++}
++
++// The address of the picture an img shows: one of several when it has a srcset or is in a picture element.
++static URL shownImageURL(const HTMLImageElement& image)
++{
++    if (auto url = image.currentURL(); !url.isEmpty())
++        return url;
++    return image.document().encodingParseURL(image.attributeWithoutSynchronization(HTMLNames::srcAttr));
++}
++
++static bool isLeftOut(const Element& element, const Attribute& attribute)
++{
++    auto& name = attribute.name();
++    // Hashes of files that are written anew here.
++    if (name == HTMLNames::integrityAttr || name == HTMLNames::nonceAttr)
++        return true;
++    // The frame is a file of its own.
++    if (name == HTMLNames::srcdocAttr)
++        return true;
++    return is<HTMLImageElement>(element) && (name == HTMLNames::srcAttr || name == HTMLNames::srcsetAttr || name == HTMLNames::sizesAttr || name == HTMLNames::loadingAttr);
++}
++
++static String styleSheetText(CSSStyleSheet& sheet)
++{
++    StringBuilder text;
++    for (unsigned i = 0; i < sheet.length(); ++i) {
++        if (RefPtr rule = sheet.item(i))
++            text.append(rule->cssText(), '\n');
++    }
++    return text.toString();
+ }
+ 
+ NODELETE static const QualifiedName& frameOwnerURLAttributeName(const HTMLFrameOwnerElement& frameOwner)
+@@ -113,10 +157,13 @@ private:
+     void appendStartTag(StringBuilder&, const Element&, Namespaces*) override;
+     void appendCustomAttributes(StringBuilder&, const Element&, Namespaces*) override;
+     void appendEndTag(StringBuilder&, const Element&) override;
++    bool appendContentsForNode(StringBuilder&, const Node&) override;
++    void appendShadowRootEnd(StringBuilder&, const ShadowRoot&) override;
++    void appendAdoptedStyleSheets(StringBuilder&, const TreeScope&);
+ };
+ 
+ PageSerializer::SerializerMarkupAccumulator::SerializerMarkupAccumulator(PageSerializer& serializer, Document& document, Vector<Ref<Node>>* nodes)
+-    : MarkupAccumulator(nodes, ResolveURLs::YesExcludingURLsForPrivacy, MarkupAccumulator::serializationSyntax(document))
++    : MarkupAccumulator(nodes, ResolveURLs::YesExcludingURLsForPrivacy, MarkupAccumulator::serializationSyntax(document), SerializeShadowRoots::AllWithHostChildren)
+     , m_serializer(serializer)
+     , m_document(document)
+ {
+@@ -134,8 +181,29 @@ void PageSerializer::SerializerMarkupAccumulator::appendText(StringBuilder& out,
+ 
+ void PageSerializer::SerializerMarkupAccumulator::appendStartTag(StringBuilder& out, const Element& element, Namespaces* namespaces)
+ {
+-    if (!shouldIgnoreElement(element))
+-        MarkupAccumulator::appendStartTag(out, element, namespaces);
++    if (!shouldIgnoreElement(element)) {
++        bool changed = is<HTMLImageElement>(element);
++        if (element.hasAttributes() && !changed) {
++            for (auto& attribute : element.attributes())
++                changed |= isLeftOut(element, attribute);
++        }
++        if (changed) {
++            appendOpenTag(out, element, namespaces);
++            if (element.hasAttributes()) {
++                for (auto& attribute : element.attributes()) {
++                    if (!isLeftOut(element, attribute))
++                        appendAttribute(out, element, attribute, namespaces);
++                }
++            }
++            if (RefPtr image = dynamicDowncast<HTMLImageElement>(element)) {
++                if (auto url = shownImageURL(*image); !url.isEmpty())
++                    appendAttribute(out, element, Attribute(HTMLNames::srcAttr, AtomString { url.string() }), namespaces);
++            }
++            appendCustomAttributes(out, element, namespaces);
++            appendCloseTag(out, element);
++        } else
++            MarkupAccumulator::appendStartTag(out, element, namespaces);
++    }
+ 
+     if (element.hasTagName(HTMLNames::headTag))
+         out.append("<meta charset=\""_s, protect(m_document)->charset(), "\">"_s);
+@@ -162,8 +230,33 @@ void PageSerializer::SerializerMarkupAccumulator::appendCustomAttributes(StringB
+     appendAttribute(out, element, Attribute(frameOwnerURLAttributeName(*frameOwner), AtomString { url.string() }), namespaces);
+ }
+ 
++bool PageSerializer::SerializerMarkupAccumulator::appendContentsForNode(StringBuilder& out, const Node& node)
++{
++    // Scripts often fill a style element through its rules, which its text does not show.
++    RefPtr styleElement = dynamicDowncast<HTMLStyleElement>(node);
++    RefPtr sheet = styleElement ? styleElement->sheet() : nullptr;
++    if (!sheet || !sheet->length() || (!sheet->contents().isMutable() && !styleElement->textContent().containsOnly<isASCIIWhitespace>()))
++        return false;
++    out.append(makeStringByReplacingAll(styleSheetText(*sheet), "</"_s, "<\\/"_s));
++    return true;
++}
++
++void PageSerializer::SerializerMarkupAccumulator::appendAdoptedStyleSheets(StringBuilder& out, const TreeScope& scope)
++{
++    for (auto& sheet : scope.adoptedStyleSheets())
++        out.append("<style>"_s, makeStringByReplacingAll(styleSheetText(sheet.get()), "</"_s, "<\\/"_s), "</style>"_s);
++}
++
++void PageSerializer::SerializerMarkupAccumulator::appendShadowRootEnd(StringBuilder& out, const ShadowRoot& shadowRoot)
++{
++    appendAdoptedStyleSheets(out, shadowRoot);
++}
++
+ void PageSerializer::SerializerMarkupAccumulator::appendEndTag(StringBuilder& out, const Element& element)
+ {
++    if (element.hasTagName(HTMLNames::headTag)) {
++        appendAdoptedStyleSheets(out, m_document.get());
++    }
+     if (!shouldIgnoreElement(element))
+         MarkupAccumulator::appendEndTag(out, element);
+ }
+@@ -204,6 +297,9 @@ void PageSerializer::serializeFrame(LocalFrame* frame)
+     Vector<Ref<Node>> serializedNodes;
+     SerializerMarkupAccumulator accumulator(*this, *document, &serializedNodes);
+     String text = accumulator.serializeNodes(*protect(document->documentElement()), SerializedNodes::SubtreeIncludingNode);
++    // Without it the saved page would be laid out by the rules for very old pages.
++    if (RefPtr doctype = document->doctype(); doctype && document->isHTMLDocument())
++        text = makeString(serializeFragment(*doctype, SerializedNodes::SubtreeIncludingNode), text);
+     m_resources.append({ url, document->suggestedMIMEType(), SharedBuffer::create(textEncoding.encode(text, PAL::UnencodableHandling::Entities)) });
+     m_resourceURLs.add(url);
+ 
+@@ -216,7 +312,7 @@ void PageSerializer::serializeFrame(LocalFrame* frame)
+             retrieveResourcesForProperties(protect(styledElement->inlineStyle()).get(), document.get());
+ 
+         if (RefPtr imageElement = dynamicDowncast<HTMLImageElement>(*element)) {
+-            auto url = document->encodingParseURL(imageElement->attributeWithoutSynchronization(HTMLNames::srcAttr));
++            auto url = shownImageURL(*imageElement);
+             RefPtr cachedImage = imageElement->cachedImage();
+             addImageToResources(cachedImage, protect(imageElement->renderer()), url);
+         } else if (RefPtr linkElement = dynamicDowncast<HTMLLinkElement>(*element)) {
+@@ -231,6 +327,8 @@ void PageSerializer::serializeFrame(LocalFrame* frame)
+         }
+     }
+ 
++    addLoadedResources(*document);
++
+     for (RefPtr childFrame = frame->tree().firstChild(); childFrame; childFrame = childFrame->tree().nextSibling()) {
+         auto* localFrame = dynamicDowncast<LocalFrame>(childFrame.get());
+         if (!localFrame)
+@@ -265,10 +363,9 @@ void PageSerializer::serializeCSSStyleSheet(CSSStyleSheet* styleSheet, const URL
+     }
+ 
+     if (url.isValid() && !m_resourceURLs.contains(url)) {
+-        // FIXME: We should check whether a charset has been specified and if none was found add one.
+-        PAL::TextEncoding textEncoding(styleSheet->contents().charset());
+-        ASSERT(textEncoding.isValid());
+-        m_resources.append({ url, cssContentTypeAtom(), SharedBuffer::create(textEncoding.encode(cssText.toString(), PAL::UnencodableHandling::Entities)) });
++        // The archive does not say which encoding a part has, so the style sheet does.
++        auto text = makeUTF8CString(makeString("@charset \"UTF-8\";\n"_s, cssText.toString()));
++        m_resources.append({ url, cssContentTypeAtom(), SharedBuffer::create(byteCast<uint8_t>(text.span())) });
+         m_resourceURLs.add(url);
+     }
+ }
+@@ -294,6 +391,41 @@ void PageSerializer::addImageToResources(CachedImage* image, RenderElement* imag
+     m_resourceURLs.add(url);
+ }
+ 
++void PageSerializer::addLoadedResources(Document& document)
++{
++    for (auto& handle : document.cachedResourceLoader().allCachedResources().values()) {
++        CachedResourceHandle resource = handle;
++        if (!resource || !resource->isLoaded() || resource->errorOccurred())
++            continue;
++        String fallbackType;
++        switch (resource->type()) {
++        case CachedResource::Type::ImageResource:
++        case CachedResource::Type::SVGDocumentResource:
++            fallbackType = "image/x-unknown"_s;
++            break;
++        case CachedResource::Type::FontResource:
++        case CachedResource::Type::SVGFontResource:
++            fallbackType = "application/octet-stream"_s;
++            break;
++        case CachedResource::Type::CSSStyleSheet:
++            fallbackType = cssContentTypeAtom();
++            break;
++        default:
++            continue;
++        }
++        auto& url = resource->url();
++        RefPtr data = resource->resourceBuffer();
++        if (!data || !url.isValid() || url.protocolIsData() || m_resourceURLs.contains(url))
++            continue;
++        // A part with the type of a document would come back as a frame.
++        auto type = resource->response().mimeType();
++        if (!type.startsWithIgnoringASCIICase(resource->type() == CachedResource::Type::ImageResource || resource->type() == CachedResource::Type::SVGDocumentResource ? "image/"_s : "font/"_s))
++            type = fallbackType;
++        m_resources.append({ url, WTF::move(type), data->makeContiguous() });
++        m_resourceURLs.add(url);
++    }
++}
++
+ void PageSerializer::retrieveResourcesForRule(StyleRule& rule, Document* document)
+ {
+     retrieveResourcesForProperties(protect(rule.properties()).ptr(), document);
+diff --git a/Source/WebCore/page/PageSerializer.h b/Source/WebCore/page/PageSerializer.h
+index fabed03be0..b3d3775f33 100644
+--- a/Source/WebCore/page/PageSerializer.h
++++ b/Source/WebCore/page/PageSerializer.h
+@@ -76,6 +76,8 @@ private:
+     void serializeCSSStyleSheet(CSSStyleSheet*, const URL&);
+ 
+     void addImageToResources(CachedImage*, RenderElement*, const URL&);
++    // Pictures, style sheets and fonts the document loaded in a way the functions above do not follow.
++    void addLoadedResources(Document&);
+     void retrieveResourcesForProperties(const StyleProperties*, Document*);
+     void retrieveResourcesForRule(StyleRule&, Document*);
+ 
+diff --git a/Source/WebCore/platform/network/MIMEHeader.cpp b/Source/WebCore/platform/network/MIMEHeader.cpp
+index 30c9cf9860..6c181f8460 100644
+--- a/Source/WebCore/platform/network/MIMEHeader.cpp
++++ b/Source/WebCore/platform/network/MIMEHeader.cpp
+@@ -117,6 +117,13 @@ RefPtr<MIMEHeader> MIMEHeader::parseHeader(SharedBufferChunkReader& buffer)
+     if (mimeParametersIterator != keyValuePairs.end())
+         mimeHeader->m_contentLocation = mimeParametersIterator->value;
+ 
++    mimeParametersIterator = keyValuePairs.find("content-id"_s);
++    if (mimeParametersIterator != keyValuePairs.end()) {
++        auto& value = mimeParametersIterator->value;
++        if (value.length() > 2 && value.startsWith('<') && value.endsWith('>'))
++            mimeHeader->m_contentID = value.substring(1, value.length() - 2);
++    }
++
+     return mimeHeader;
+ }
+ 
+diff --git a/Source/WebCore/platform/network/MIMEHeader.h b/Source/WebCore/platform/network/MIMEHeader.h
+index 9da75dcb49..7abea6d2e9 100644
+--- a/Source/WebCore/platform/network/MIMEHeader.h
++++ b/Source/WebCore/platform/network/MIMEHeader.h
+@@ -59,6 +59,7 @@ public:
+     String charset() const { return m_charset; }
+     Encoding contentTransferEncoding() const { return m_contentTransferEncoding; }
+     String contentLocation() const { return m_contentLocation; }
++    String contentID() const { return m_contentID; }
+ 
+     // Multi-part type and boundaries are only valid for multipart MIME headers.
+     String multiPartType() const { return m_multipartType; }
+@@ -74,6 +75,7 @@ private:
+     String m_charset;
+     Encoding m_contentTransferEncoding;
+     String m_contentLocation;
++    String m_contentID;
+     String m_multipartType;
+     String m_endOfPartBoundary;
+     String m_endOfDocumentBoundary;
+diff --git a/Source/WebCore/platform/win/MIMETypeRegistryWin.cpp b/Source/WebCore/platform/win/MIMETypeRegistryWin.cpp
+index fc997caea4..d99faa5dc9 100644
+--- a/Source/WebCore/platform/win/MIMETypeRegistryWin.cpp
++++ b/Source/WebCore/platform/win/MIMETypeRegistryWin.cpp
+@@ -88,6 +88,10 @@ String MIMETypeRegistry::mimeTypeForExtension(StringView string)
+         mimetypeMap.add("xhtml"_s, "application/xhtml+xml"_s);
+         mimetypeMap.add("rss"_s, "application/rss+xml"_s);
+         mimetypeMap.add("webarchive"_s, "application/x-webarchive"_s);
++#if ENABLE(MHTML)
++        mimetypeMap.add("mht"_s, "application/x-mimearchive"_s);
++        mimetypeMap.add("mhtml"_s, "application/x-mimearchive"_s);
++#endif
+ #if USE(AVIF)
+         mimetypeMap.add("avif"_s, "image/avif"_s);
+ #endif
+diff --git a/Source/cmake/OptionsWin.cmake b/Source/cmake/OptionsWin.cmake
+index defdb04977..e1353d5c22 100644
+--- a/Source/cmake/OptionsWin.cmake
++++ b/Source/cmake/OptionsWin.cmake
+@@ -78,6 +78,7 @@ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_GEOLOCATION PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_LAYOUT_TESTS PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MATHML PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MEDIA_SOURCE PUBLIC ON)
++WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MHTML PRIVATE ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MEDIA_STATISTICS PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MINIBROWSER PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_MOUSE_CURSOR_SCALE PUBLIC ON)

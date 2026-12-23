@@ -1,0 +1,31 @@
+{
+    "date":  "2026-12-23T03:29:47",
+    "passed":  21,
+    "total":  21,
+    "measured":  {
+                     "bytes":  377714
+                 },
+    "checks":  {
+                   "the page is saved":  true,
+                   "named after its title":  true,
+                   "marked as from the internet":  true,
+                   "saving asks the site for nothing":  true,
+                   "it looks the same":  true,
+                   "opening it asks the site for nothing":  true,
+                   "and so does a copy of the copy":  true,
+                   "HTML only is the file the site sent":  true,
+                   "PDF, with the ending added":  true,
+                   "plain.txt is saved as it is":  true,
+                   "red.png is saved as it is":  true,
+                   "a web app gets its own Ctrl+S":  true,
+                   "Ctrl+S saves any other page":  true,
+                   "the harmful page works as a plain file":  true,
+                   "a saved page runs no scripts":  true,
+                   "and contacts nobody":  true,
+                   "not from a javascript: link or a form either":  true,
+                   "an ordinary link works":  true,
+                   "a page saved by a Chromium browser is complete":  true,
+                   "cut off files do no harm":  true,
+                   "a saved page from a site is downloaded, not shown":  true
+               }
+}

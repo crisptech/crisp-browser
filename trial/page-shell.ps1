@@ -88,7 +88,7 @@ try {
   $m = Window '#32768'
   $items = [U]::Menu($m) -join ' | '
   Shot $m 'page-shell-menu'
-  Check 'menu on the page' ($items -eq 'Back | Reload | - | Find in page...') $items
+  Check 'menu on the page' ($items -eq 'Back | Reload | - | Save page as... | Print... | Find in page...') $items
   Key $m 0x1B; Start-Sleep -Milliseconds 300
   RightClick 50 20
   $m = Window '#32768'

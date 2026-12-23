@@ -168,6 +168,39 @@ webkit_api! {
     WKDownloadGetWasUserInitiated: fn(Ref) -> bool;
     WKDownloadCopyRedirectChain: fn(Ref) -> Ref;
     WKDownloadCancel: fn(Ref, *const c_void, unsafe extern "C" fn(Ref, *const c_void));
+    // Printing (patch 0039) and saving a page (0040).
+    WKPageGetMainFrame: fn(Ref) -> Ref;
+    WKFrameCopyMIMEType: fn(Ref) -> Ref;
+    WKDataGetBytes: fn(Ref) -> *const u8;
+    WKDataGetSize: fn(Ref) -> usize;
+    WKPageLayOutForPaper: fn(Ref, Ref, PrintPaper, unsafe extern "C" fn(*const Rect, usize, f64, PrintPaper, *const c_void), *const c_void);
+    WKPageDrawPrintedRect: fn(Ref, Ref, PrintPaper, Rect, u32, u32, unsafe extern "C" fn(*const u8, u32, u32, u32, *const c_void), *const c_void);
+    WKPageDrawPaperToPDF: fn(Ref, Ref, PrintPaper, u32, u32, unsafe extern "C" fn(Ref, *const c_void), *const c_void);
+    WKPageEndPrinting: fn(Ref);
+    WKPageGetContentsAsMHTMLData: fn(Ref, *const c_void, unsafe extern "C" fn(Ref, Ref, *const c_void));
+    WKPageGetMainResourceData: fn(Ref, Ref, unsafe extern "C" fn(Ref, *const c_void), *const c_void);
+}
+
+/// WKRect.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// WKPrintPaper: a sheet and its margins in points.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrintPaper {
+    pub width: f32,
+    pub height: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
 }
 
 /// Finds the folder holding WebKit2.dll: `CRISP_WEBKIT_BIN`, then next to crisp.exe, then
@@ -306,7 +339,9 @@ pub struct UiClientV13 {
 pub mod ui {
     pub const CLOSE: usize = 2;
     pub const TAKE_FOCUS: usize = 3;
+    pub const DID_NOT_HANDLE_KEY_EVENT: usize = 12;
     pub const RUN_OPEN_PANEL: usize = 28;
+    pub const PRINT_FRAME: usize = 34;
     pub const CREATE_NEW_PAGE: usize = 57;
     pub const RUN_JAVASCRIPT_ALERT: usize = 58;
     pub const RUN_JAVASCRIPT_CONFIRM: usize = 59;
@@ -390,6 +425,7 @@ mod tests {
         assert_eq!(std::mem::offset_of!(UiClientV13, slots), 16);
         assert_eq!(std::mem::size_of::<UiClientV13>(), 16 + 72 * 8);
         const { assert!(ui::RUN_JAVASCRIPT_PROMPT < 72) };
+        assert_eq!((std::mem::size_of::<PrintPaper>(), std::mem::size_of::<Rect>()), (24, 32));
         assert_eq!(std::mem::offset_of!(NavigationClientV3, slots), 16);
         assert_eq!(std::mem::size_of::<NavigationClientV3>(), 16 + 27 * 8);
         assert_eq!(std::mem::size_of::<DownloadClientV0>(), 16 + 6 * 8);

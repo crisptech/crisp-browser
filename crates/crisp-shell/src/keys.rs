@@ -10,6 +10,8 @@ pub enum Action {
     Bookmarks,
     History,
     FillPassword,
+    Print,
+    SavePage,
     NewTab,
     CloseTab,
     FocusAddress,
@@ -42,6 +44,8 @@ pub fn shortcut(ctrl: bool, shift: bool, alt: bool, vk: u16) -> Option<Action> {
         (true, 0x4F) if shift => Action::Bookmarks,  // Ctrl+Shift+O
         (true, 0x48) => Action::History,             // Ctrl+H
         (true, 0x4A) => Action::Downloads,           // Ctrl+J
+        (true, 0x50) if !shift => Action::Print,     // Ctrl+P
+        (true, 0x53) if !shift => Action::SavePage,  // Ctrl+S
         (true, 0x54) => Action::NewTab,              // Ctrl+T
         (true, 0x57) | (true, VK_F4) => Action::CloseTab, // Ctrl+W, Ctrl+F4
         (true, 0x4C) if shift => Action::FillPassword, // Ctrl+Shift+L
@@ -95,6 +99,9 @@ mod tests {
         assert_eq!(s(true, false, 0x48), Some(Action::History));
         assert_eq!(s(true, true, 0x4C), Some(Action::FillPassword));
         assert_eq!(s(true, false, 0x4C), Some(Action::FocusAddress));
+        assert_eq!(s(true, false, 0x50), Some(Action::Print));
+        assert_eq!(s(true, false, 0x53), Some(Action::SavePage));
+        assert_eq!((s(true, true, 0x53), s(false, false, 0x50)), (None, None));
         assert_eq!(s(true, false, VK_TAB), Some(Action::NextTab));
         assert_eq!(s(true, true, VK_TAB), Some(Action::PreviousTab));
         assert_eq!(s(true, false, 0x43), None, "Ctrl+C belongs to the page");

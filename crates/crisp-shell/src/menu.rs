@@ -19,6 +19,8 @@ pub mod tag {
     pub const OPEN_LINK: u32 = 10_001;
     pub const OPEN_IMAGE: u32 = 10_002;
     pub const FIND: u32 = 10_003;
+    pub const SAVE_PAGE: u32 = 10_004;
+    pub const PRINT: u32 = 10_005;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,7 +70,12 @@ pub fn build(proposed: &[u32], link: &str, image: &str, page: &str) -> Vec<Entry
         (has(tag::STOP), tag::STOP, "Stop"),
         (has(tag::RELOAD), tag::RELOAD, "Reload"),
     ]);
-    group(&[(has(tag::RELOAD) || has(tag::STOP), tag::FIND, "Find in page...")]);
+    let on_page = has(tag::RELOAD) || has(tag::STOP);
+    group(&[
+        (on_page, tag::SAVE_PAGE, "Save page as..."),
+        (on_page, tag::PRINT, "Print..."),
+        (on_page, tag::FIND, "Find in page..."),
+    ]);
     groups.join(&Entry::Separator)
 }
 
@@ -84,7 +91,7 @@ mod tests {
 
     #[test]
     fn a_page_a_link_and_a_picture() {
-        assert_eq!(titles(&build(&[9, 12], "", "", WEB)), ["Back", "Reload", "-", "Find in page..."]);
+        assert_eq!(titles(&build(&[9, 12], "", "", WEB)), ["Back", "Reload", "-", "Save page as...", "Print...", "Find in page..."]);
         assert_eq!(titles(&build(&[106, 1, 2, 3], "https://a.example/x", "", WEB)), ["Open link in new tab", "Save link as...", "Copy link address"]);
         assert_eq!(
             titles(&build(&[106, 1, 2, 3, 0, 4, 5, 6], "https://a.example/x", "https://a.example/x.png", WEB)),
@@ -97,7 +104,7 @@ mod tests {
     fn no_entry_crisp_does_not_know() {
         // Every tag WebKit has: the menu holds only the ones listed above, and never Search Web (21).
         let all: Vec<u32> = (0..200).collect();
-        let allowed = [2, 3, 5, 6, 8, 9, 10, 11, 12, 13, 14, tag::OPEN_LINK, tag::OPEN_IMAGE, tag::FIND];
+        let allowed = [2, 3, 5, 6, 8, 9, 10, 11, 12, 13, 14, tag::OPEN_LINK, tag::OPEN_IMAGE, tag::FIND, tag::SAVE_PAGE, tag::PRINT];
         let menu = build(&all, "https://a.example", "https://a.example/i.png", WEB);
         for e in &menu {
             if let Entry::Item(t, _) = e {

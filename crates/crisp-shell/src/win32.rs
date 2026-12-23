@@ -612,6 +612,88 @@ unsafe extern "system" {
     #[allow(clippy::too_many_arguments)]
     pub fn BitBlt(to: HDC, x: i32, y: i32, w: i32, h: i32, from: HDC, fx: i32, fy: i32, how: u32) -> i32;
     pub fn DeleteDC(dc: HDC) -> i32;
+    pub fn GetDeviceCaps(dc: HDC, what: i32) -> i32;
+    pub fn StartDocW(dc: HDC, d: *const DOCINFOW) -> i32;
+    pub fn StartPage(dc: HDC) -> i32;
+    pub fn EndPage(dc: HDC) -> i32;
+    pub fn EndDoc(dc: HDC) -> i32;
+    pub fn AbortDoc(dc: HDC) -> i32;
+    pub fn SetStretchBltMode(dc: HDC, mode: i32) -> i32;
+    #[allow(clippy::too_many_arguments)]
+    pub fn StretchDIBits(dc: HDC, x: i32, y: i32, w: i32, h: i32, fx: i32, fy: i32, fw: i32, fh: i32, bits: *const c_void, info: *const BITMAPINFO, usage: u32, how: u32) -> i32;
+    #[cfg(feature = "automation")]
+    pub fn CreateDCW(driver: *const u16, device: *const u16, port: *const u16, mode: *const c_void) -> HDC;
+}
+
+pub const HORZRES: i32 = 8;
+pub const VERTRES: i32 = 10;
+pub const LOGPIXELSX: i32 = 88;
+pub const LOGPIXELSY: i32 = 90;
+pub const PHYSICALWIDTH: i32 = 110;
+pub const PHYSICALHEIGHT: i32 = 111;
+pub const PHYSICALOFFSETX: i32 = 112;
+pub const PHYSICALOFFSETY: i32 = 113;
+
+#[repr(C)]
+pub struct DOCINFOW {
+    pub cbSize: i32,
+    pub lpszDocName: *const u16,
+    pub lpszOutput: *const u16,
+    pub lpszDatatype: *const u16,
+    pub fwType: u32,
+}
+
+/// BITMAPINFOHEADER and room for the colours of an 8-bit picture.
+#[repr(C)]
+pub struct BITMAPINFO {
+    biSize: u32,
+    biWidth: i32,
+    biHeight: i32,
+    biPlanes: u16,
+    biBitCount: u16,
+    biCompression: u32,
+    biSizeImage: u32,
+    biXPelsPerMeter: i32,
+    biYPelsPerMeter: i32,
+    biClrUsed: u32,
+    biClrImportant: u32,
+    pub colors: [u32; 256],
+}
+
+impl BITMAPINFO {
+    pub fn top_down(width: i32, height: i32, bits: u16) -> BITMAPINFO {
+        BITMAPINFO { biSize: 40, biWidth: width, biHeight: -height, biPlanes: 1, biBitCount: bits, biCompression: 0, biSizeImage: 0, biXPelsPerMeter: 0, biYPelsPerMeter: 0, biClrUsed: 0, biClrImportant: 0, colors: [0; 256] }
+    }
+}
+
+#[repr(C)]
+pub struct PRINTDLGW {
+    pub lStructSize: u32,
+    pub hwndOwner: HWND,
+    pub hDevMode: *mut c_void,
+    pub hDevNames: *mut c_void,
+    pub hDC: HDC,
+    pub Flags: u32,
+    pub nFromPage: u16,
+    pub nToPage: u16,
+    pub nMinPage: u16,
+    pub nMaxPage: u16,
+    pub nCopies: u16,
+    pub hInstance: HINSTANCE,
+    pub lCustData: isize,
+    pub lpfnPrintHook: *const c_void,
+    pub lpfnSetupHook: *const c_void,
+    pub lpPrintTemplateName: *const u16,
+    pub lpSetupTemplateName: *const u16,
+    pub hPrintTemplate: *mut c_void,
+    pub hSetupTemplate: *mut c_void,
+}
+
+const _: () = assert!(size_of::<PRINTDLGW>() == 120 && size_of::<BITMAPINFO>() == 40 + 1024);
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    pub fn GetLocaleInfoEx(name: *const u16, what: u32, to: *mut u16, room: i32) -> i32;
 }
 
 #[link(name = "kernel32")]

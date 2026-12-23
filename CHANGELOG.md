@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.21.0 - 2026-12-23
+
+- Crisp prints: Ctrl+P, "Print..." in the Menu and the right-click menu, and pages that print by themselves.
+- "Save as PDF..." in the Menu makes a PDF with real text you can search and links that work. A Wikipedia article gave
+  9 pages with 298 links in 1.5 s.
+- Ctrl+S saves a page: everything in one file (.mhtml), only its HTML, or a PDF. Saving asks the site for nothing. A
+  saved MDN page, a saved Wikipedia article and the test page looked the same when opened again (0 pixels differ).
+- Crisp opens saved pages (.mhtml), also from other browsers, but only to look at: no scripts run in them, they do not
+  count as the site they say they are from, and nothing is loaded from the internet until you click a link. A page made
+  to do harm sends 17 kinds of requests as a plain HTML file and none as a saved page.
+- A web page that uses Ctrl+S or Ctrl+P itself, such as an online editor, still gets the key first.
+- Not yet: a print preview, headers and footers, printing only the selection, and a page's wish for landscape paper.
+- For developers: `trial\print-shell.ps1` (20 checks) and `trial\save-shell.ps1` (21 checks).
+
 ## 0.20.0 - 2026-12-22
 
 - Crisp is faster: 20.0 on Speedometer 3.1, against 13.0 in 0.19.0 (+54%). Brave gets 32.4 on the same PC. How it was

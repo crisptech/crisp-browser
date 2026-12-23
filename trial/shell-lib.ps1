@@ -7,6 +7,7 @@ using System; using System.Collections.Generic; using System.Text; using System.
 public static class U {
   [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
   delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool InvalidateRect(IntPtr h, IntPtr rect, bool erase);
   [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint tid, Each f, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr l);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -46,8 +47,10 @@ public static class U {
 $results = [ordered]@{}
 function Check($name, $ok, $detail) { $results[$name] = [bool]$ok; "{0,-5} {1}  ({2})" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $detail }
 # Waits until the block gives something true (or the time is up) and returns what it gave last.
+# Ends as soon as it happens. Limits of 5 seconds and more are for things that should happen: they get three times as long,
+# because a busy PC gives hidden windows little time. Shorter ones are mostly for things that should not.
 function Wait([scriptblock]$what, [int]$seconds = 10) {
-  $t = Get-Date
+  $t = Get-Date; if ($seconds -ge 5) { $seconds *= 3 }
   while ($true) { $v = & $what; if ($v -or ((Get-Date) - $t).TotalSeconds -gt $seconds) { return $v }; Start-Sleep -Milliseconds 100 }
 }
 # `private` ones show folder names of this PC and go to profiles\, which git ignores.
@@ -100,5 +103,5 @@ function Start-Node($script, $arguments) {
 }
 function Stop-All($server) {
   if (-not $script:p.HasExited) { taskkill /PID $script:p.Id /T /F | Out-Null }
-  $server.StandardInput.Close(); if (-not $server.WaitForExit(3000)) { $server.Kill() }
+  $server.StandardInput.Close(); if (-not $server.WaitForExit(3000)) { try { $server.Kill() } catch { } }
 }

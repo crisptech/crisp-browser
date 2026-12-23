@@ -90,6 +90,12 @@ pub enum Answer {
     Nothing,
 }
 
+/// A saved page belongs in a file the user opened. One that a site sends could pose as pages of others.
+fn web_archive(mime: &str, path: &str) -> bool {
+    let kind = ["multipart/related", "application/x-mimearchive", "message/rfc822"].iter().any(|m| mime.eq_ignore_ascii_case(m));
+    kind && !path.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+}
+
 /// What to do with a site's answer. `can_show` is WebKit's opinion of the type, which is "no" when
 /// the site names none; such an answer is shown unless its address plainly names a file.
 pub fn answer(status: i32, attachment: bool, mime: &str, can_show: bool, url: &str) -> Answer {
@@ -97,7 +103,7 @@ pub fn answer(status: i32, attachment: bool, mime: &str, can_show: bool, url: &s
     let file = || path.rsplit('/').next().unwrap_or("").rsplit_once('.').is_some_and(|(_, e)| NOT_A_PAGE.iter().any(|n| e.eq_ignore_ascii_case(n)));
     match status {
         204 | 205 => Answer::Nothing,
-        _ if attachment => Answer::Save,
+        _ if attachment || web_archive(mime, path) => Answer::Save,
         _ if mime.is_empty() => if file() { Answer::Save } else { Answer::Show },
         _ => if can_show { Answer::Show } else { Answer::Save },
     }
@@ -112,6 +118,10 @@ mod tests {
         assert_eq!(answer(200, false, "text/html", true, "index.html"), Answer::Show);
         assert_eq!(answer(200, true, "text/html", true, "index.html"), Answer::Save);
         assert_eq!(answer(200, false, "application/zip", false, "a.zip"), Answer::Save);
+        // Saved pages are only shown from this PC.
+        assert_eq!(answer(200, false, "multipart/related", true, "https://a.com/x.mhtml"), Answer::Save);
+        assert_eq!(answer(0, false, "Application/X-MimeArchive", true, "blob:https://a.com/1"), Answer::Save);
+        assert_eq!(answer(0, false, "application/x-mimearchive", true, "file:///C:/x.mhtml"), Answer::Show);
         // No type at all.
         assert_eq!(answer(200, false, "", false, "http://a.zip/page?f=b.zip"), Answer::Show);
         assert_eq!(answer(200, false, "", false, "http://a.com/setup.EXE?v=1"), Answer::Save);

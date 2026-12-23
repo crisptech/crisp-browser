@@ -74,9 +74,105 @@ pub fn ask(owner: HWND, title: &str, message: &str, fields: &[Field]) -> Option<
 }
 
 /// Shows the box and waits. The first button gives the texts of the fields, the second None.
-/// `owner` and the browser window take no input meanwhile. Without fields the keyboard starts on
-/// button number `focus`.
 fn show(owner: HWND, title: &str, message: &str, fields: &[Field], labels: &[&str], focus: usize) -> Option<Vec<String>> {
+    let shown = open(owner, title, message, fields, labels, focus)?;
+    while !shown.answered() && shown.step() {}
+    shown.close()
+}
+
+/// Says that something takes a while, with a button to cancel it. The browser window takes no input
+/// until this is dropped.
+pub struct Busy {
+    shown: Option<Shown>,
+    cancelled: bool,
+}
+
+impl Busy {
+    pub fn new(title: &str, text: &str) -> Option<Busy> {
+        Some(Busy { shown: Some(open(main_hwnd(), title, text, &[], &["Cancel"], 0)?), cancelled: false })
+    }
+
+    pub fn set(&self, text: &str) {
+        if let Some(s) = &self.shown {
+            // SAFETY: the box and its text are live.
+            set_text(unsafe { GetDlgItem(s.hwnd, ID_MESSAGE as i32) }, text);
+        }
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.cancelled || self.shown.as_ref().is_none_or(Shown::answered)
+    }
+
+    /// Waits until `done`, or until the user cancels.
+    pub fn wait(&mut self, done: impl Fn() -> bool) {
+        while !done() && !self.cancelled() {
+            if !self.shown.as_ref().is_some_and(Shown::step) {
+                self.cancelled = true;
+            }
+        }
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if let Some(s) = self.shown.take() {
+            s.close();
+        }
+    }
+}
+
+/// A box on the screen.
+struct Shown {
+    hwnd: HWND,
+    font: HFONT,
+    /// Windows that take no input meanwhile.
+    disabled: Vec<HWND>,
+}
+
+impl Shown {
+    fn answered(&self) -> bool {
+        with(self.hwnd, |o| o.answer.is_none()) != Some(true)
+    }
+
+    /// Handles one message. False when the browser is ending.
+    fn step(&self) -> bool {
+        // SAFETY: an all-zero MSG is valid; the box is live.
+        unsafe {
+            let mut msg: MSG = std::mem::zeroed();
+            if GetMessageW(&mut msg, null_mut(), 0, 0) <= 0 {
+                // Let the browser's own loop see that too.
+                PostQuitMessage(msg.wParam as i32);
+                return false;
+            }
+            if !theme::dialog_message(self.hwnd, &msg) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        true
+    }
+
+    fn close(self) -> Option<Vec<String>> {
+        // SAFETY: the box is live until here, and its font until it is gone.
+        unsafe {
+            // Before the box goes, or Windows would activate another program's window.
+            for h in self.disabled {
+                EnableWindow(h, 1);
+            }
+            let closed = OPEN.with(|o| {
+                let mut o = o.borrow_mut();
+                o.iter().position(|o| o.hwnd == self.hwnd).map(|i| o.remove(i))
+            });
+            DestroyWindow(self.hwnd);
+            DeleteObject(self.font);
+            closed.and_then(|o| o.answer).flatten()
+        }
+    }
+}
+
+/// Shows the box. `owner` and the browser window take no input meanwhile. Without fields the keyboard
+/// starts on button number `focus`.
+fn open(owner: HWND, title: &str, message: &str, fields: &[Field], labels: &[&str], focus: usize) -> Option<Shown> {
     // SAFETY: Win32 window creation with NUL-terminated strings; every handle used is alive until
     // DestroyWindow below, and the font until the window that uses it is gone.
     unsafe {
@@ -194,29 +290,7 @@ fn show(owner: HWND, title: &str, message: &str, fields: &[Field], labels: &[&st
             }
         }
 
-        let mut msg: MSG = std::mem::zeroed();
-        while with(hwnd, |o| o.answer.is_none()) == Some(true) {
-            if GetMessageW(&mut msg, null_mut(), 0, 0) <= 0 {
-                // The browser is ending: let its own loop see that too.
-                PostQuitMessage(msg.wParam as i32);
-                break;
-            }
-            if !theme::dialog_message(hwnd, &msg) {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        }
-        // Before the box goes, or Windows would activate another program's window.
-        for h in disabled {
-            EnableWindow(h, 1);
-        }
-        let closed = OPEN.with(|o| {
-            let mut o = o.borrow_mut();
-            o.iter().position(|o| o.hwnd == hwnd).map(|i| o.remove(i))
-        });
-        DestroyWindow(hwnd);
-        DeleteObject(font);
-        closed.and_then(|o| o.answer).flatten()
+        Some(Shown { hwnd, font, disabled })
     }
 }
 
