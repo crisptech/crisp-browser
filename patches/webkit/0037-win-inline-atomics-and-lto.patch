@@ -1,0 +1,33 @@
+diff --git a/Source/cmake/OptionsMSVC.cmake b/Source/cmake/OptionsMSVC.cmake
+index 86d51ada5e..2449202ff3 100644
+--- a/Source/cmake/OptionsMSVC.cmake
++++ b/Source/cmake/OptionsMSVC.cmake
+@@ -75,6 +75,13 @@ endfunction()
+ # Use AT&T syntax for inline asm
+ MSVC_ADD_COMPILE_OPTIONS(/clang:-masm=att)
+ 
++# Microsoft's <atomic> turns on CMPXCHG16B for its own functions. Clang does not inline a function into
++# one that lacks a CPU feature it uses, so without this every std::atomic operation is a call. All
++# processors that run 64-bit Windows 8.1 or later have the instruction.
++if (COMPILER_IS_CLANG_CL AND WTF_CPU_X86_64)
++    MSVC_ADD_COMPILE_OPTIONS(/clang:-mcx16)
++endif ()
++
+ # Create pdb files for debugging purposes, also for Release builds
+ if (DEBUG_LINE_TABLES_ONLY)
+     MSVC_ADD_COMPILE_OPTIONS(-gline-tables-only /GS)
+diff --git a/Source/cmake/WebKitCompilerFlags.cmake b/Source/cmake/WebKitCompilerFlags.cmake
+index 41129ebe97..608171bc55 100644
+--- a/Source/cmake/WebKitCompilerFlags.cmake
++++ b/Source/cmake/WebKitCompilerFlags.cmake
+@@ -368,7 +368,9 @@ if (LTO_MODE AND COMPILER_IS_CLANG AND NOT MSVC)
+     # FIXME: consider passing LTO for Swift (it has never been toggled in Xcode
+     # either).
+     add_link_options("$<$<NOT:$<LINK_LANGUAGE:Swift>>:-flto=${LTO_MODE}>")
+-elseif (LTO_MODE AND COMPILER_IS_CLANG AND MSVC AND NOT DEVELOPER_MODE)
++elseif (LTO_MODE AND COMPILER_IS_CLANG AND MSVC)
++    # The cache makes a link after a small change quick, six threads keep its memory use in bounds.
++    add_link_options(/lldltocache:${CMAKE_BINARY_DIR}/lto-cache /opt:lldltojobs=6)
+     set(CMAKE_C_FLAGS "-flto=${LTO_MODE} ${CMAKE_C_FLAGS}")
+     set(CMAKE_CXX_FLAGS "-flto=${LTO_MODE} ${CMAKE_CXX_FLAGS}")
+     set(CMAKE_EXE_LINKER_FLAGS "/opt:lldlto=2 ${CMAKE_EXE_LINKER_FLAGS}")

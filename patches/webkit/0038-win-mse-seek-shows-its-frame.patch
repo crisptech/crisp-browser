@@ -1,0 +1,183 @@
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp
+index ec36e39407..c2ca934449 100644
+--- a/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp
+@@ -832,9 +832,15 @@ void MediaFoundationMSEDecoder::drain(uint64_t generation)
+         // A drained transform takes new input after a key frame.
+         m_transform->flush();
+     }
+-    Locker locker { m_lock };
+-    if (generation == m_generation)
++    {
++        Locker locker { m_lock };
++        if (generation != m_generation)
++            return;
+         m_ended = true;
++    }
++    // A seek may be waiting for a frame that does not exist.
++    if (m_isVideo)
++        postToClient([](auto& client) { client.decoderDidDecodeVideo(); });
+ }
+ 
+ void MediaFoundationMSEDecoder::receiveOutput(uint64_t generation)
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp
+index a24c0add2f..c9b084a38e 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp
+@@ -49,6 +49,9 @@ static constexpr Seconds tickInterval = 8_ms;
+ // clock waits for data.
+ static constexpr double maximumFrameLateness = 0.1;
+ 
++// A seek ends without its frame after this long.
++static constexpr Seconds maximumSeekFrameWait = 2_s;
++
+ class MediaPlayerFactoryMediaFoundationMSE final : public MediaPlayerFactory {
+     WTF_MAKE_TZONE_ALLOCATED_INLINE(MediaPlayerFactoryMediaFoundationMSE);
+     WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(MediaPlayerFactoryMediaFoundationMSE);
+@@ -103,6 +106,7 @@ MediaPlayer::SupportsType MediaPlayerPrivateMediaFoundationMSE::supportsType(con
+ MediaPlayerPrivateMediaFoundationMSE::MediaPlayerPrivateMediaFoundationMSE(MediaPlayer& player)
+     : m_player(player)
+     , m_timer(RunLoop::mainSingleton(), "MediaPlayerPrivateMediaFoundationMSE::Timer"_s, this, &MediaPlayerPrivateMediaFoundationMSE::tick)
++    , m_seekTimer(RunLoop::mainSingleton(), "MediaPlayerPrivateMediaFoundationMSE::SeekTimer"_s, this, &MediaPlayerPrivateMediaFoundationMSE::finishSeek)
+ #if !RELEASE_LOG_DISABLED
+     , m_logger(player.mediaPlayerLogger())
+     , m_logIdentifier(player.mediaPlayerLogIdentifier())
+@@ -120,6 +124,7 @@ MediaPlayerPrivateMediaFoundationMSE::~MediaPlayerPrivateMediaFoundationMSE()
+ void MediaPlayerPrivateMediaFoundationMSE::shutdown()
+ {
+     m_timer.stop();
++    m_seekTimer.stop();
+     if (m_audio)
+         m_audio->stop();
+     m_audio = nullptr;
+@@ -196,7 +201,7 @@ void MediaPlayerPrivateMediaFoundationMSE::play()
+         m_videoDecoder->setPlaying(true);
+     if (m_audioDecoder)
+         m_audioDecoder->setPlaying(true);
+-    if (m_audio && !m_ended && m_rate == 1)
++    if (m_audio && !m_ended && m_rate == 1 && !m_seekTarget)
+         m_audio->start();
+     startTimerIfNeeded();
+ }
+@@ -345,6 +350,8 @@ Ref<MediaTimePromise> MediaPlayerPrivateMediaFoundationMSE::seekToTarget(const S
+ {
+     if (auto previous = std::exchange(m_seekPromise, std::nullopt))
+         previous->reject(PlatformMediaError::Cancelled);
++    m_seekTimer.stop();
++    m_seekTimeWaitingForFrame = std::nullopt;
+     m_seekTarget = target;
+     m_ended = false;
+     m_seekPromise.emplace(PlatformMediaError::Cancelled);
+@@ -357,6 +364,10 @@ Ref<MediaTimePromise> MediaPlayerPrivateMediaFoundationMSE::seekToTarget(const S
+         return promise;
+     }
+ 
++    // finishSeek() starts it again, together with the picture.
++    if (m_audio)
++        m_audio->stop();
++
+     mediaSource->waitForTarget(target)->whenSettled(RunLoop::currentSingleton(), [weakThis = WeakPtr { *this }, target](auto&& result) {
+         RefPtr protectedThis = weakThis.get();
+         if (!protectedThis || !protectedThis->m_seekTarget || protectedThis->m_seekTarget->time != target.time)
+@@ -365,6 +376,8 @@ Ref<MediaTimePromise> MediaPlayerPrivateMediaFoundationMSE::seekToTarget(const S
+             protectedThis->m_seekTarget = std::nullopt;
+             if (auto seekPromise = std::exchange(protectedThis->m_seekPromise, std::nullopt))
+                 seekPromise->reject(result.error());
++            if (protectedThis->m_audio && !protectedThis->m_paused && protectedThis->m_rate == 1)
++                protectedThis->m_audio->start();
+             return;
+         }
+         MediaTime seekTime = *result;
+@@ -373,23 +386,37 @@ Ref<MediaTimePromise> MediaPlayerPrivateMediaFoundationMSE::seekToTarget(const S
+             RefPtr protectedThis = weakThis.get();
+             if (!protectedThis || !protectedThis->m_seekTarget || protectedThis->m_seekTarget->time != target.time)
+                 return;
+-            protectedThis->m_seekTarget = std::nullopt;
+-            protectedThis->setClock(seekTime);
+             protectedThis->m_currentFrameTime = MediaTime::invalidTime();
+-            protectedThis->m_audioClockDone = false;
+-            protectedThis->m_lastAudioClockTime = seekTime;
+-            if (protectedThis->m_audio && !protectedThis->m_paused && protectedThis->m_rate == 1)
+-                protectedThis->m_audio->start();
+-            if (auto seekPromise = std::exchange(protectedThis->m_seekPromise, std::nullopt))
+-                seekPromise->resolve(seekTime);
+-            if (RefPtr player = protectedThis->m_player.get())
+-                player->timeChanged();
+-            protectedThis->startTimerIfNeeded();
++            protectedThis->m_seekTimeWaitingForFrame = seekTime;
++            protectedThis->m_seekTimer.startOneShot(maximumSeekFrameWait);
++            // Its frame may be there already.
++            protectedThis->decoderDidDecodeVideo();
+         });
+     });
+     return promise;
+ }
+ 
++// A seek is over once the frame of the new position is on screen: pages draw it when they hear of it.
++void MediaPlayerPrivateMediaFoundationMSE::finishSeek()
++{
++    RefPtr protectedThis { this };
++    m_seekTimer.stop();
++    auto seekTime = std::exchange(m_seekTimeWaitingForFrame, std::nullopt);
++    if (!seekTime)
++        return;
++    m_seekTarget = std::nullopt;
++    setClock(*seekTime);
++    m_audioClockDone = false;
++    m_lastAudioClockTime = *seekTime;
++    if (m_audio && !m_paused && m_rate == 1)
++        m_audio->start();
++    if (auto seekPromise = std::exchange(m_seekPromise, std::nullopt))
++        seekPromise->resolve(*seekTime);
++    if (RefPtr player = m_player.get())
++        player->timeChanged();
++    startTimerIfNeeded();
++}
++
+ void MediaPlayerPrivateMediaFoundationMSE::setRate(float rate)
+ {
+     if (rate == m_rate)
+@@ -506,6 +533,15 @@ std::optional<VideoPlaybackQualityMetrics> MediaPlayerPrivateMediaFoundationMSE:
+ 
+ void MediaPlayerPrivateMediaFoundationMSE::decoderDidDecodeVideo()
+ {
++    if (m_seekTimeWaitingForFrame) {
++        MediaTime frameTime;
++        if (auto frame = m_videoDecoder ? m_videoDecoder->firstFrame(frameTime) : nullptr)
++            showFrame(WTF::move(frame), frameTime);
++        else if (m_videoDecoder && !m_videoDecoder->isEnded())
++            return;
++        finishSeek();
++        return;
++    }
+     // A paused or just-seeked video shows its first frame without waiting for the clock.
+     if (!m_videoDecoder || (m_currentFrame && m_currentFrameTime.isValid() && !m_paused))
+         return;
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h
+index 9ef85c76e5..6127718e61 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h
+@@ -122,6 +122,7 @@ private:
+     void decoderFailed() final;
+ 
+     void tick();
++    void finishSeek();
+     MediaTime clockTime() const;
+     std::optional<MediaTime> audioClockTime() const;
+     void setClock(const MediaTime&);
+@@ -136,6 +137,7 @@ private:
+     RefPtr<MediaFoundationMSEDecoder> m_audioDecoder;
+     RefPtr<MediaFoundationAudioOutput> m_audio;
+     RunLoop::Timer m_timer;
++    RunLoop::Timer m_seekTimer;
+ 
+     MediaPlayer::NetworkState m_networkState { MediaPlayer::NetworkState::Empty };
+     FloatSize m_naturalSize;
+@@ -146,6 +148,7 @@ private:
+     float m_volume { 1 };
+     bool m_muted { false };
+     std::optional<SeekTarget> m_seekTarget;
++    std::optional<MediaTime> m_seekTimeWaitingForFrame;
+     std::optional<MediaTimePromise::AutoRejectProducer> m_seekPromise;
+     mutable PlatformTimeRanges m_buffered;
+ 

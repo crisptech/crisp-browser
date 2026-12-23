@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-21 with WebKit commit 47ee477c0 (0.19.0):
+All of these checks passed again on 2026-12-22 with WebKit commit 47ee477c0 (0.20.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -74,7 +74,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.19.0: 116 files, 94.1 MB zipped, 211.3 MB unpacked): `crisp.exe`,
+- Contents (0.20.0: 116 files, 95.7 MB zipped, 213.6 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the list of revoked
@@ -82,7 +82,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,637 places in 0.19.0), so the zip does not carry the builder's
+  path of the same length (3,571 places in 0.20.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -494,10 +494,13 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
   minute (62 ms with it never opened) and 0.4 MB more memory (5.9 MB instead of 5.5 MB). Start
   time and memory with it closed are unchanged (window on screen 60 ms vs 56 ms, crisp.exe
   5.5 MB vs 5.4 MB, median of 5 starts each); crisp.exe grew from 357 KB to 464 KB.
+- Speedometer 3.1 (`trial\speedometer.ps1`, 10 iterations, higher is better): **20.0**, against 13.0 in 0.19.0 and
+  32.4 for Brave, measured in turns on 2026-12-22. That is 62% of Brave's speed (40% in 0.19.0). How, and what is
+  left: [docs/perf/0.20.0-speed.md](docs/perf/0.20.0-speed.md).
 - CPU with one page open (`trial\cpu-shell.ps1`, 60 s per page after 15 s to settle): a blank
   page 62 ms per minute (all in crisp.exe), a static local page 140 ms plus 31 ms in the page
-  process, and a Wikipedia article 8.6 s across all processes (crisp.exe 1.4 s, page process
-  5.6 s, GPU process 1.6 s), against 35.8 s in 0.9.0. Most of what is left is drawing the
+  process (both on 2026-12-16), and a Wikipedia article 7.1 s across all processes in 0.20.0 (crisp.exe 1.4 s, page
+  process 4.4 s, GPU process 1.2 s), against 8.5 and 9.8 s in two runs of 0.19.0 on the same evening and 35.8 s in 0.9.0. Most of what is left is drawing the
   article's pulsing dot; with the window minimized it costs close to nothing.
 - YouTube (a 60 s run of Big Buck Bunny at 854x480, 30 frames per second, volume 0.001): 60.7 s
   of video played in 60.6 s, 0 frames dropped, 20.8 s of CPU per minute across all processes
@@ -587,7 +590,7 @@ Security checks (the results feed the "Security status" table above):
 - Run any of the shell tests with `powershell -File trial\quiet.ps1 -Script trial\<name>.ps1` to keep them
   off your screen: they run on a separate desktop that is never shown, at low priority, with a
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors). `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (29 runs in four lanes side by side, about 6
+- `trial\check-all.ps1` runs all of these that way (30 runs in four lanes side by side, about 6
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -654,6 +657,10 @@ Security checks (the results feed the "Security status" table above):
   process at the volume the page set, and the page process must have no audio session (about
   20 seconds). `-Clip colors.webm` plays the same tone in Opus; `-Clip mse` plays it through
   Media Source, from `trial\media\colors-v.mp4` and `colors-a.mp4` appended by the page.
+- `trial\timer-shell.ps1`: whether timers and messages in a page arrive on time, and whether a page that keeps
+  changing stays at about 60 frames per second (10 checks, about 10 seconds; 0.19.0 passes 3).
+- `trial\speedometer.ps1`: Speedometer 3.1 from browserbench.org in Crisp or Brave, with the time spent in scripts
+  and after them (about 40 seconds). Needs the `automation` build. See [docs/perf/0.20.0-speed.md](docs/perf/0.20.0-speed.md).
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
 - `trial\cpu-shell.ps1`: CPU use per minute with a blank page, a static local page and a
@@ -864,22 +871,35 @@ redirect, and which addresses a download came through (`WKNavigationActionCopySo
 that are moved in keep their old permissions, so after an update that was unpacked within seconds of a folder's
 first start, the sandboxed processes could not read their own files and no page loaded any more.
 
+0036 makes timers and messages arrive on time. WebKit's run loop on Windows waited for the system clock's tick, every
+15.6 ms, so a message a page sent to itself took 30.8 ms (now 0.02) and a 10 ms timer 15 (now 12). It waits on a
+high-resolution timer now, which does not speed up the clock for the rest of Windows. WebKit's own timers in crisp.exe
+never ran at all, because crisp.exe has a message loop of its own; now they do. The slow clock had also hidden that
+nothing limited how often an animated page is drawn: without it, pages drew up to 600 frames per second. The patch
+adds the missing limit (about 60).
+
+0037 lets the compiler inline atomic operations (it made a function call for each one), and allows link-time
+optimization in the kind of build that `build-webkit` makes.
+
+0038 ends a seek in a Media Source video once the picture of the new position is there. It used to end earlier, and
+only the slow clock hid it.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
-Developer Mode. About 20 GB of disk.
+Developer Mode. About 25 GB of disk.
 
 ```powershell
 git init third_party/WebKit
 git -C third_party/WebKit fetch --depth 1 https://github.com/WebKit/WebKit.git 47ee477c059d5c1422ca9ee3dd9addc10db3029b
 git -C third_party/WebKit checkout FETCH_HEAD
-powershell -File scripts\build-webkit.ps1        # uses 12 threads at below-normal priority
+powershell -File scripts\build-webkit.ps1        # uses 8 threads at below-normal priority
 powershell -File trial\smoke-minibrowser.ps1 -NoCompositing   # opens a page, screenshots it
 ```
 
 The build script turns vcpkg's usage reporting off and keeps every download and cache inside
 `third_party/`. The patches fit WebKit commit 47ee477c0 (2026-12-20) only, so fetch that commit
 rather than the newest one. About 45 minutes of build time on a 16-thread machine, 13 GB build
-folder, 3.1 GB library cache.
+folder, 5.2 GB for link-time optimization, 3.1 GB library cache.
 
 ### Keeping WebKit up to date
 
@@ -971,7 +991,8 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    playback inside that sandbox (done), YouTube playback (done: Media Source Extensions with
    H.264; VP9 and AV1 next), a sandbox for the network process (done: a restricted
    token, 6 of 7 probe checks blocked; the seventh is network access), a sandbox for the
-   GPU process (done: an AppContainer, 7 of 7), video calls (WebRTC), speed.
+   GPU process (done: an AppContainer, 7 of 7), video calls (WebRTC), speed
+   (62% of Brave on Speedometer in 0.20.0, 40% before).
 6. **De-Google over time:** zero Google contact from day one. Google-written libraries still
    inside (ANGLE for GPU graphics; libwebp, brotli, woff2, highway and libjxl for image, font
    and compression formats) get replaced by Crisp Tech libraries one at a time, with the count

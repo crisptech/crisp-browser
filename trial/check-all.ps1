@@ -18,7 +18,7 @@ $lanes = @(
     @(  @('theme', 'theme-shell', '', $counted), @('downloads', 'downloads-shell', '', $counted), @('sleep', 'sleep-shell', '', $counted), @('mixed-asks', 'mixed-shell', '-Part asks', $counted),
         @('mitigations', 'mitigations-shell', '', '(?m)^WebKitNetworkProcess\.exe\s+True\s+True\s+True\s+True\s+True'),
         @('security', 'security-shell', '', '(?m)^score: (9\d|100) of 100')),
-    @(  @('upload', 'upload-shell', '', $counted), @('library', 'library-shell', '', $counted), @('page', 'page-shell', '', $counted), @('net', 'net-shell', '', $counted),
+    @(  @('upload', 'upload-shell', '', $counted), @('library', 'library-shell', '', $counted), @('page', 'page-shell', '', $counted), @('net', 'net-shell', '', $counted), @('timer', 'timer-shell', '', $counted),
         @('tabs', 'tabs-shell', '', $counted), @('repaint', 'repaint-shell', '', $counted), @('video', 'video-shell', '', '(?s)(\d+) of \1 videos played.*Media Source[^\n]*frames drawn: RBR'),
         @('audio', 'audio-shell', '', $passLine), @('gpu', 'gpu-shell', '', $counted), @('smoke', 'smoke-shell', '', 'score (9\d|100)/100')),
     @(  @('revoked', 'revoked-shell', '', $counted), @('mixed-parts', 'mixed-shell', '-Part parts', $counted), @('probe-page', 'probe-shell', '', 'this process: 7 of 7 blocked'),

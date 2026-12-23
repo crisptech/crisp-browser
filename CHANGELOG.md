@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.20.0 - 2026-12-22
+
+- Crisp is faster: 20.0 on Speedometer 3.1, against 13.0 in 0.19.0 (+54%). Brave gets 32.4 on the same PC. How it was
+  measured, and what is left: docs/perf/0.20.0-speed.md.
+- Timers and messages inside pages arrive on time. They waited for Windows' 15.6 ms clock: a message a page sends to
+  itself took 30.8 ms and takes 0.02 ms now.
+- Less CPU for pages with an animation: a Wikipedia article left open uses 7.1 s of CPU per minute,
+  against 8.5 and 9.8 s in two runs of 0.19.0.
+- WebKit's own timers in the browser process run now. They never did, so work it puts off until later, such as
+  dropping old cached pages, was not done.
+- A jump in a streamed video counts as done only when its picture is there. It ended sooner before, which the slow
+  clock covered up.
+- For developers: `trial\timer-shell.ps1` (10 checks) and `trial\speedometer.ps1`. The WebKit build uses link-time
+  optimization (5.2 GB more disk space) and 8 threads instead of 12, because 12 nearly used up the memory of a 32 GB PC.
+
 ## 0.19.0 - 2026-12-21
 
 - Crisp asks before a form on a secure page sends what you typed without encryption. "Do not send" is the

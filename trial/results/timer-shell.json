@@ -1,0 +1,26 @@
+{
+    "checks":  {
+                   "a frame in which nothing changes":  true,
+                   "a frame in which a word changes":  true,
+                   "a message the page sends itself":  true,
+                   "the shortest timer":  true,
+                   "a 10 ms timer":  true,
+                   "a 50 ms timer":  true,
+                   "a 10 ms timer amid a stream of messages":  true,
+                   "timers that came early, of 39":  true,
+                   "frames per second while a text changes":  true,
+                   "frames per second during an animation":  true
+               },
+    "ms":  {
+               "frame":  0,
+               "word":  0,
+               "message":  0.01,
+               "short":  6.36,
+               "ten":  12,
+               "fifty":  52,
+               "early":  0,
+               "busy":  12,
+               "textRate":  63,
+               "animationRate":  63
+           }
+}

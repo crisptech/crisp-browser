@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
 if (-not $Exe) { $Exe = Join-Path $repo 'target\release\crisp.exe' }
-$profile = Join-Path $root "profiles\video-$(Get-Date -Format yyyyMMddHHmmss)"
+$profile = Join-Path $root "profiles\video-$(Get-Date -Format yyyyMMddHHmmss)-$PID"
 $site = Join-Path $profile 'site'
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp", $site | Out-Null
 Copy-Item (Join-Path $root 'media\colors.mp4'), (Join-Path $root 'media\colors.webm'), (Join-Path $root 'media\colors-v.mp4'), (Join-Path $root 'media\colors-a.mp4') $site
