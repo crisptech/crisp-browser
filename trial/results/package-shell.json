@@ -1,5 +1,5 @@
 ﻿{
-    "zip":  "crisp-0.22.0-win64.zip",
+    "zip":  "crisp-0.23.0-win64.zip",
     "passed":  9,
     "of":  9,
     "checks":  {
@@ -15,10 +15,10 @@
                },
     "facts":  {
                   "zipMB":  100.8,
-                  "unzipMs":  1204,
+                  "unzipMs":  1325,
                   "files":  119,
                   "unpackedMB":  213.8,
-                  "windowMs":  116,
+                  "windowMs":  158,
                   "title":  "Web browser - Wikipedia - Crisp",
                   "connection":  "Secure (HTTPS)",
                   "blocking":  "Blocking 112,715 rules",
@@ -27,7 +27,7 @@
                   "pageProcess":  "appContainer=True integrity=Low",
                   "modules":  {
                                   "fromZip":  156,
-                                  "fromWindows":  253,
+                                  "fromWindows":  273,
                                   "fromBuildOrWrongPlace":  0,
                                   "otherSoftware":  [
                                                         "WebKitWebProcess.exe: av1decodermft_store.dll",
@@ -44,7 +44,7 @@
                                                  ]
                               },
                   "revokedSite":  "Not loaded: certificate revoked - Crisp",
-                  "revokedSiteAttempts":  2,
+                  "revokedSiteAttempts":  1,
                   "afterMovingFiles":  "119 files, \u0027played 4.0 RB - Crisp\u0027",
                   "video":  "played 4.0 RB - Crisp"
               }

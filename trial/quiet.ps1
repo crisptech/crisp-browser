@@ -2,6 +2,8 @@
 # never shown (its windows cannot appear on the screen or take the keyboard), at below-normal
 # priority, and with a hard limit on the CPU share of the script and everything it starts.
 # If one of its windows does show up on the visible desktop, the whole run is ended.
+# Everything the run starts is muted through Windows' volume mixer (hush.cs), and the run is ended if that cannot
+# be done. The summary says how often something could be heard: it must be 0.
 # Ending this script ends everything it started.
 #   powershell -File trial\quiet.ps1 -Script trial\tabs-shell.ps1 [-Arguments '-Name x'] [-Cpu 15]
 # -Cpus 4-11 keeps everything on those logical processors. Without it Windows puts hidden work on the slow
@@ -14,8 +16,7 @@ $Script = (Resolve-Path $Script).Path
 [uint64]$mask = 0
 if ($Cpus) { $a, $b = [int[]]($Cpus -split '-'); if ($null -eq $b) { $b = $a }; foreach ($i in $a..$b) { $mask = $mask -bor ([uint64]1 -shl $i) } }
 
-Add-Type @'
-using System; using System.Collections.Generic; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text;
+Add-Type ((Get-Content (Join-Path $PSScriptRoot 'hush.cs') -Raw) + (@'
 public static class Quiet {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct STARTUPINFO { public int cb; public string r, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, hin, hout, herr; }
   [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr process, thread; public int pid, tid; }
@@ -58,6 +59,10 @@ public static class Quiet {
     IntPtr p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return false;
     bool r; IsProcessInJob(p, job, out r); CloseHandle(p); return r;
   }
+  static bool OursById(uint pid) {
+    IntPtr p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return false;
+    bool r; IsProcessInJob(p, job, out r); CloseHandle(p); return r;
+  }
   // A visible window of the run on the desktop this script runs on.
   // Returns what they are (class, program, size), or null.
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, int[] r);
@@ -91,7 +96,7 @@ public static class Quiet {
     string name = "CrispTest-" + System.Diagnostics.Process.GetCurrentProcess().Id;
     IntPtr desktop = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
     Check(desktop != IntPtr.Zero, "CreateDesktop");
-    IntPtr output = IntPtr.Zero; var pi = new PROCESS_INFORMATION();
+    Hush hush = null; IntPtr output = IntPtr.Zero; var pi = new PROCESS_INFORMATION();
     try {
       // Same access rules and integrity label as the normal desktop, so sandboxed processes work on it.
       uint info = 4 | 0x10, need; IntPtr here = GetThreadDesktop(GetCurrentThreadId());
@@ -114,12 +119,14 @@ public static class Quiet {
       if (!AssignProcessToJobObject(job, pi.process)) { int e = Marshal.GetLastWin32Error(); TerminateJobObject(job, 1); throw new Win32Exception(e, "job"); }
       running = true;
       var hider = new System.Threading.Thread(HideIndicators); hider.IsBackground = true; hider.Start(desktop);
+      hush = new Hush(OursById); hush.Start();
       ResumeThread(pi.thread);
 
       var clock = System.Diagnostics.Stopwatch.StartNew(); double peak = 0; long lastCpu = 0; double lastAt = 0; int focus = 0; string end = "finished";
       while (WaitForSingleObject(pi.process, 50) != 0) {
         if (Ours(GetForegroundWindow())) focus++;
         string leak = Leaked(); if (leak != null) { end = "ENDED: a test window appeared on the visible desktop (" + leak + ")"; break; }
+        if (hush.Problem != null) { end = "ENDED: the run could not be muted (" + hush.Problem + ")"; break; }
         if (clock.Elapsed.TotalSeconds > timeoutSeconds) { end = "ENDED: took longer than " + timeoutSeconds + " s"; break; }
         double now = clock.Elapsed.TotalSeconds;
         if (now - lastAt >= 2) {
@@ -130,18 +137,20 @@ public static class Quiet {
       uint code; GetExitCodeProcess(pi.process, out code);
       ACCOUNTING t; QueryInformationJobObject(job, 1, out t, Marshal.SizeOf(typeof(ACCOUNTING)), IntPtr.Zero);
       double secs = clock.Elapsed.TotalSeconds;
-      return String.Format(System.Globalization.CultureInfo.InvariantCulture, "quiet: {0}, exit code {1}, {2:0} s; took the keyboard {3} times; CPU {4:0.0}% average, {5:0.0}% peak of the whole PC (limit {6}%)",
-        end, code == 259 ? "none" : code.ToString(), secs, focus, (t.user + t.kernel) / 1e7 / secs / Environment.ProcessorCount * 100, peak, cpu);
+      return String.Format(System.Globalization.CultureInfo.InvariantCulture, "quiet: {0}, exit code {1}, {2:0} s; took the keyboard {3} times; heard {7} times (muted {8}, played up to {9:0.000}); CPU {4:0.0}% average, {5:0.0}% peak of the whole PC (limit {6}%)",
+        end, code == 259 ? "none" : code.ToString(), secs, focus, (t.user + t.kernel) / 1e7 / secs / Environment.ProcessorCount * 100, peak, cpu, hush.Heard, hush.Muted, hush.Loudest);
     } finally {
       running = false; System.Threading.Thread.Sleep(50);
-      if (job != IntPtr.Zero) { TerminateJobObject(job, 1); CloseHandle(job); }
+      if (job != IntPtr.Zero) TerminateJobObject(job, 1);
+      if (hush != null) hush.Stop();
+      if (job != IntPtr.Zero) CloseHandle(job);
       if (pi.process != IntPtr.Zero) { CloseHandle(pi.process); CloseHandle(pi.thread); }
       if (output != IntPtr.Zero) CloseHandle(output);
       CloseDesktop(desktop);
     }
   }
 }
-'@
+'@))
 
 $outFile = [IO.Path]::GetTempFileName()
 try {

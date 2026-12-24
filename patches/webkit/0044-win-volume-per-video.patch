@@ -1,0 +1,115 @@
+diff --git a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp
+index 95b28d26ac..8de966c0fa 100644
+--- a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp
++++ b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp
+@@ -39,12 +39,15 @@ namespace WebKit {
+ static constexpr REFERENCE_TIME deviceBufferDuration = 1000000;
+ static constexpr DWORD idleWakeMilliseconds = 50;
+ 
++// Crisp's entry in Windows' volume mixer. Its volume belongs to the user and is never set here. Not the default
++// entry: earlier versions set that one's volume, and Windows remembers it.
++static constexpr GUID audioSession { 0x5f0c2c1e, 0x7a0b, 0x4c52, { 0x9e, 0x1d, 0x3b, 0x8a, 0x64, 0xd2, 0x90, 0x17 } };
++
+ struct WebAudioOutputProxyWin::Device {
+     WTF_DEPRECATED_MAKE_FAST_ALLOCATED(Device);
+ public:
+     COMPtr<IAudioClient> client;
+     COMPtr<IAudioRenderClient> renderClient;
+-    COMPtr<ISimpleAudioVolume> volume;
+     HANDLE event { nullptr };
+     UINT32 bufferFrames { 0 };
+ 
+@@ -156,6 +159,7 @@ void WebAudioOutputProxyWin::run()
+             switch (command.type) {
+             case CommandType::Start:
+                 if (m_device && !m_running) {
++                    m_appliedVolume = m_volume;
+                     fill();
+                     m_running = SUCCEEDED(m_device->client->Start());
+                 }
+@@ -170,8 +174,6 @@ void WebAudioOutputProxyWin::run()
+                 break;
+             case CommandType::Volume:
+                 m_volume = command.volume;
+-                if (m_device && m_device->volume)
+-                    m_device->volume->SetMasterVolume(m_volume, nullptr);
+                 break;
+             case CommandType::Quit:
+                 quit = true;
+@@ -221,7 +223,7 @@ bool WebAudioOutputProxyWin::openDevice()
+ 
+     // The audio engine converts the stream's rate and channels to the device's.
+     DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+-    if (FAILED(device->client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, deviceBufferDuration, 0, &format.Format, nullptr)))
++    if (FAILED(device->client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, deviceBufferDuration, 0, &format.Format, &audioSession)))
+         return false;
+     device->event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+     if (!device->event || FAILED(device->client->SetEventHandle(device->event)))
+@@ -230,8 +232,6 @@ bool WebAudioOutputProxyWin::openDevice()
+         return false;
+     if (FAILED(device->client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&device->renderClient))))
+         return false;
+-    if (SUCCEEDED(device->client->GetService(__uuidof(ISimpleAudioVolume), reinterpret_cast<void**>(&device->volume))))
+-        device->volume->SetMasterVolume(m_volume, nullptr);
+     m_device = WTF::move(device);
+     return true;
+ }
+@@ -270,6 +270,7 @@ void WebAudioOutputProxyWin::fill()
+             memcpySpan(destination.first(first * m_channels), ring.subspan(start * m_channels, first * m_channels));
+             if (frames > first)
+                 memcpySpan(destination.subspan(first * m_channels), ring.first((frames - first) * m_channels));
++            applyVolume(destination);
+             m_device->renderClient->ReleaseBuffer(static_cast<UINT32>(frames), 0);
+             m_readFrames += frames;
+             padding += static_cast<UINT32>(frames);
+@@ -279,6 +280,22 @@ void WebAudioOutputProxyWin::fill()
+     publish();
+ }
+ 
++// The volume of this output alone. Windows' ISimpleAudioVolume is the volume of the whole program: a muted video
++// silenced all others with it, and a new one set them all to full. A change is spread over the buffer: no click.
++void WebAudioOutputProxyWin::applyVolume(std::span<float> frames)
++{
++    float from = std::exchange(m_appliedVolume, m_volume);
++    if (from == 1 && m_volume == 1)
++        return;
++    size_t count = frames.size() / m_channels;
++    float step = (m_volume - from) / count;
++    for (size_t i = 0; i < count; ++i) {
++        float level = from == m_volume ? m_volume : from + step * (i + 1);
++        for (auto& sample : frames.subspan(i * m_channels, m_channels))
++            sample *= level;
++    }
++}
++
+ void WebAudioOutputProxyWin::flushNow(uint64_t generation)
+ {
+     if (m_device) {
+@@ -290,6 +307,7 @@ void WebAudioOutputProxyWin::flushNow(uint64_t generation)
+     m_playedFrames = m_readFrames;
+     publish();
+     header().flushGeneration.store(generation, std::memory_order_release);
++    m_appliedVolume = m_volume;
+     if (m_device && m_running)
+         m_running = SUCCEEDED(m_device->client->Start());
+ }
+diff --git a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h
+index 6ae453575e..93e4a56f95 100644
+--- a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h
++++ b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h
+@@ -64,6 +64,7 @@ private:
+     bool openDevice();
+     void closeDevice();
+     void fill();
++    void applyVolume(std::span<float>);
+     void flushNow(uint64_t generation);
+     void publish();
+ 
+@@ -86,6 +87,7 @@ private:
+     std::unique_ptr<Device> m_device;
+     bool m_running { false };
+     float m_volume { 1 };
++    float m_appliedVolume { 1 };
+     uint64_t m_readFrames { 0 };
+     uint64_t m_playedFrames { 0 };
+ };

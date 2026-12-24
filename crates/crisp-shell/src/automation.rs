@@ -84,6 +84,17 @@ fn exported<F: Copy>(name: &std::ffi::CStr) -> Option<F> {
     }
 }
 
+/// Mutes the page when a script drives the browser (`CRISP_AUTOMATION_PORT`) or `test-mute.txt` lies next to
+/// crisp.exe: tests visit sites that play videos, and nobody should hear them. The page plays on and is not told.
+pub fn mute(page: Ref) {
+    let quiet = std::env::var_os("CRISP_AUTOMATION_PORT").is_some()
+        || std::env::current_exe().is_ok_and(|exe| exe.with_file_name("test-mute.txt").exists());
+    if quiet && let Some(set) = exported::<unsafe extern "C" fn(Ref, u32)>(c"WKPageSetMuted") {
+        // SAFETY: a live page; 1 is kWKMediaAudioMuted.
+        unsafe { set(page, 1) };
+    }
+}
+
 /// Sends the data store's traffic through the test's proxy.
 pub fn use_test_net(api: &crate::webkit::Api, store: Ref) {
     let Some(proxy) = test_net() else { return };

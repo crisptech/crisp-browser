@@ -1,0 +1,149 @@
+diff --git a/Source/WebCore/loader/FrameLoadRequest.h b/Source/WebCore/loader/FrameLoadRequest.h
+index 7a8e2f06df..8a699c0a46 100644
+--- a/Source/WebCore/loader/FrameLoadRequest.h
++++ b/Source/WebCore/loader/FrameLoadRequest.h
+@@ -87,6 +87,9 @@ public:
+     AllowFragmentNavigationToCurrentURL allowFragmentNavigationToCurrentURL() const { return m_allowFragmentNavigationToCurrentURL; }
+     void setAllowFragmentNavigationToCurrentURL(AllowFragmentNavigationToCurrentURL allow) { m_allowFragmentNavigationToCurrentURL = allow; }
+ 
++    void setIsFormSubmission() { m_isFormSubmission = true; }
++    bool isFormSubmission() const { return m_isFormSubmission; }
++
+     bool isInitialFrameSrcLoad() const { return m_isInitialFrameSrcLoad; }
+     void setIsInitialFrameSrcLoad(bool isInitialFrameSrcLoad) { m_isInitialFrameSrcLoad = isInitialFrameSrcLoad; }
+ 
+@@ -126,6 +129,7 @@ private:
+     InitiatedByMainFrame m_initiatedByMainFrame { InitiatedByMainFrame::Unknown };
+     std::optional<BackForwardItemIdentifier> m_targetBackForwardItemIdentifier;
+     bool m_isRequestFromClientOrUserInput { false };
++    bool m_isFormSubmission { false };
+     bool m_hasCrossOriginRedirect { false };
+     AllowFragmentNavigationToCurrentURL m_allowFragmentNavigationToCurrentURL { AllowFragmentNavigationToCurrentURL::No };
+     bool m_isInitialFrameSrcLoad { false };
+diff --git a/Source/WebCore/loader/FrameLoader.cpp b/Source/WebCore/loader/FrameLoader.cpp
+index 231aa50b07..1ff45b9f6c 100644
+--- a/Source/WebCore/loader/FrameLoader.cpp
++++ b/Source/WebCore/loader/FrameLoader.cpp
+@@ -1765,6 +1765,8 @@ void FrameLoader::loadURL(FrameLoadRequest&& frameLoadRequest, const String& ref
+         // reaches the main frame (see the frame->isMainFrame() check below). When the main frame is remote (site
+         // isolation) that path is never reached, so hand the data to the RemoteFrameClient directly to be
+         // re-attached to the cross-process NavigationAction.
++        if (isFormSubmission)
++            frameLoadRequest.setIsFormSubmission();
+         remoteEffectiveTargetFrame->client().changeLocation(WTF::move(frameLoadRequest), remoteEffectiveTargetFrame->isMainFrame() ? WTF::move(privateClickMeasurement) : std::nullopt);
+         return;
+     }
+diff --git a/Source/WebCore/loader/NavigationScheduler.cpp b/Source/WebCore/loader/NavigationScheduler.cpp
+index 3efcdc97af..9b47a5517b 100644
+--- a/Source/WebCore/loader/NavigationScheduler.cpp
++++ b/Source/WebCore/loader/NavigationScheduler.cpp
+@@ -568,8 +568,11 @@ public:
+         frameLoadRequest.setNavigationHistoryBehavior(navigationHistoryBehavior);
+         if (localFrame)
+             localFrame->loader().loadFrameRequest(WTF::move(frameLoadRequest), m_submission->event(), m_submission.copyRef());
+-        else
++        else {
++            // The UI process still has to learn that this is a form.
++            frameLoadRequest.setIsFormSubmission();
+             frame.changeLocation(WTF::move(frameLoadRequest));
++        }
+     }
+ 
+     void didStartTimer(Frame& frame, Timer& timer) final
+diff --git a/Source/WebCore/page/EventHandler.cpp b/Source/WebCore/page/EventHandler.cpp
+index 68729ca5a1..34b7a8a03c 100644
+--- a/Source/WebCore/page/EventHandler.cpp
++++ b/Source/WebCore/page/EventHandler.cpp
+@@ -1758,11 +1758,8 @@ std::optional<Cursor> EventHandler::selectCursor(const HitTestResult& result, bo
+         return std::nullopt;
+ 
+ #if ENABLE(PAN_SCROLLING)
+-    auto* localFrame = dynamicDowncast<LocalFrame>(m_frame->mainFrame());
+-    if (!localFrame)
+-        return std::nullopt;
+-
+-    if (localFrame->eventHandler().panScrollInProgress())
++    RefPtr localFrame = dynamicDowncast<LocalFrame>(m_frame->mainFrame());
++    if (localFrame && localFrame->eventHandler().panScrollInProgress())
+         return std::nullopt;
+ #endif
+ 
+@@ -2184,11 +2181,8 @@ HandleUserInputEventResult EventHandler::handleMousePressEvent(const PlatformMou
+ #if ENABLE(PAN_SCROLLING)
+     // We store whether pan scrolling is in progress before calling stopAutoscrollTimer()
+     // because it will set m_autoscrollType to NoAutoscroll on return.
+-    auto* localFrame = dynamicDowncast<LocalFrame>(frame->mainFrame());
+-    if (!localFrame)
+-        return false;
+-
+-    bool isPanScrollInProgress = Ref(*localFrame)->eventHandler().panScrollInProgress();
++    RefPtr localFrame = dynamicDowncast<LocalFrame>(frame->mainFrame());
++    bool isPanScrollInProgress = localFrame && localFrame->eventHandler().panScrollInProgress();
+     stopAutoscrollTimer();
+     if (isPanScrollInProgress) {
+         // We invalidate the click when exiting pan scrolling so that we don't inadvertently navigate
+@@ -4503,11 +4497,8 @@ bool EventHandler::internalKeyEvent(const PlatformKeyboardEvent& initialKeyEvent
+         capsLockStateMayHaveChanged();
+ 
+ #if ENABLE(PAN_SCROLLING)
+-    auto* localFrame = dynamicDowncast<LocalFrame>(frame->mainFrame());
+-    if (!localFrame)
+-        return false;
+-
+-    if (Ref(*localFrame)->eventHandler().panScrollInProgress()) {
++    RefPtr localFrame = dynamicDowncast<LocalFrame>(frame->mainFrame());
++    if (localFrame && localFrame->eventHandler().panScrollInProgress()) {
+         // If a key is pressed while the panScroll is in progress then we want to stop
+         if (initialKeyEvent.type() == PlatformEvent::Type::KeyDown || initialKeyEvent.type() == PlatformEvent::Type::RawKeyDown)
+             stopAutoscrollTimer();
+diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
+index 8826461e55..e16575e09a 100644
+--- a/Source/WebKit/UIProcess/WebPageProxy.cpp
++++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
+@@ -5852,6 +5852,8 @@ void WebPageProxy::handleWheelEvent(Ref<WebWheelEvent>&& wheelEventMoveIn)
+         scrollingCoordinatorProxy->handleWheelEvent(WTF::move(wheelEvent), rubberBandingBehavior);
+         // continueWheelEventHandling() will get called after the event has been handled by the scrolling thread.
+     }
++#elif PLATFORM(WIN)
++    continueWheelEventHandling(WTF::move(wheelEvent), { { WheelEventProcessingSteps::SynchronousScrolling, WheelEventProcessingSteps::BlockingDOMEventDispatch }, false }, { });
+ #endif
+ }
+ 
+@@ -6787,6 +6789,15 @@ static std::optional<WebArchiveSource> webArchiveSourceForNavigation(API::Naviga
+     return std::nullopt;
+ }
+ 
++// The parts of a page saved as MHTML exist only in the process that opened the file.
++static bool showsSavedPage(WebFrameProxy* mainFrame)
++{
++    if (!mainFrame || !mainFrame->url().protocolIsFile())
++        return false;
++    String path { mainFrame->url().fileSystemPath() };
++    return path.endsWithIgnoringASCIICase(".mhtml"_s) || path.endsWithIgnoringASCIICase(".mht"_s);
++}
++
+ #if ENABLE(WEB_ARCHIVE)
+ std::expected<WebPageProxy::DataStoreUpdateResult, WebCore::ResourceError> WebPageProxy::dataStoreForWebArchiveLoad(WebFrameProxy& frame, PolicyAction policyAction, NavigationType navigationType, API::Navigation& navigation)
+ {
+@@ -7425,6 +7436,8 @@ void WebPageProxy::receivedNavigationActionPolicyDecision(WebProcessProxy& proce
+         ASSERT(&frame.process() == &protect(mainFrame())->process());
+         return continueWithProcessForNavigation(Ref { frame.process() }, nullptr, "Navigation is treated as same-site (archive load)"_s);
+     }
++    if (preferences->siteIsolationEnabled() && !frame.isMainFrame() && showsSavedPage(protect(mainFrame()).get()))
++        return continueWithProcessForNavigation(Ref { frame.process() }, nullptr, "Part of a saved page"_s);
+ 
+     selectProcessForNavigation(frame, navigation, processInitiatingNavigation, browsingContextGroup, websiteDataStore, policies.get(), site, mainFrameSite, sourceURL, processSwapRequestedByClient, lockdownMode, enhancedSecurity, loadedWebArchive, frameInfo, backForwardInheritedSite, WTF::move(continueWithProcessForNavigation));
+ }
+diff --git a/Source/WebKit/WebProcess/WebCoreSupport/WebRemoteFrameClient.cpp b/Source/WebKit/WebProcess/WebCoreSupport/WebRemoteFrameClient.cpp
+index 13b3f08ecc..46594c7d1c 100644
+--- a/Source/WebKit/WebProcess/WebCoreSupport/WebRemoteFrameClient.cpp
++++ b/Source/WebKit/WebProcess/WebCoreSupport/WebRemoteFrameClient.cpp
+@@ -153,7 +153,7 @@ void WebRemoteFrameClient::changeLocation(FrameLoadRequest&& request, std::optio
+     if (RefPtr page = protect(request.requester())->page())
+         request.resourceRequest().setIsAppInitiated(page->topDocumentLastNavigationWasAppInitiated());
+ 
+-    NavigationAction action(request);
++    NavigationAction action(request, request.isFormSubmission() ? NavigationType::FormSubmitted : NavigationType::Other);
+     // Private Click Measurement parsed in this process for a cross-process main-frame navigation
+     // (e.g. <a target="_top"> in a cross-origin iframe) is passed in explicitly; attach it to the
+     // NavigationAction so it is sent to the UI process in the NavigationActionData.

@@ -13,14 +13,14 @@
                },
     "ms":  {
                "frame":  0,
-               "word":  0,
-               "message":  0.02,
+               "word":  1,
+               "message":  0.01,
                "short":  6.36,
                "ten":  12,
                "fifty":  52,
                "early":  0,
                "busy":  12,
-               "textRate":  63,
-               "animationRate":  63
+               "textRate":  61,
+               "animationRate":  61
            }
 }

@@ -1,0 +1,1138 @@
+diff --git a/Source/WebKit/GPUProcess/graphics/wc/RemoteWCLayerTreeHost.cpp b/Source/WebKit/GPUProcess/graphics/wc/RemoteWCLayerTreeHost.cpp
+index 71541ce453..1c778cd9dc 100644
+--- a/Source/WebKit/GPUProcess/graphics/wc/RemoteWCLayerTreeHost.cpp
++++ b/Source/WebKit/GPUProcess/graphics/wc/RemoteWCLayerTreeHost.cpp
+@@ -62,12 +62,12 @@ RemoteWCLayerTreeHost::RemoteWCLayerTreeHost(GPUConnectionToWebProcess& connecti
+     : m_connectionToWebProcess(connectionToWebProcess)
+     , m_webProcessIdentifier(connectionToWebProcess.webProcessIdentifier())
+     , m_identifier(identifier)
+-    , m_sharedSceneContextHolder(connectionToWebProcess.gpuProcess().sharedSceneContext().ensureHolderForWindow(nativeWindow))
++    , m_sharedSceneContextHolder(usesOffscreenRendering ? connectionToWebProcess.gpuProcess().sharedSceneContext().ensureOffscreenHolder() : connectionToWebProcess.gpuProcess().sharedSceneContext().ensureHolderForWindow(nativeWindow))
+ {
+     m_connectionToWebProcess->messageReceiverMap().addMessageReceiver(Messages::RemoteWCLayerTreeHost::messageReceiverName(), m_identifier.toUInt64(), *this);
+     m_scene = makeUnique<WCScene>(m_webProcessIdentifier, usesOffscreenRendering);
+ 
+-    remoteGraphicsStreamWorkQueue().dispatch([scene = m_scene.get(), sceneContextHolder = m_sharedSceneContextHolder.get(), nativeWindow] {
++    remoteGraphicsStreamWorkQueue().dispatch([scene = m_scene.get(), sceneContextHolder = m_sharedSceneContextHolder.get(), nativeWindow = m_sharedSceneContextHolder->nativeWindow] {
+         if (!sceneContextHolder->context)
+             sceneContextHolder->context.emplace(nativeWindow);
+         scene->initialize(*sceneContextHolder->context);
+diff --git a/Source/WebKit/GPUProcess/graphics/wc/WCRemoteFrameHostLayerManager.cpp b/Source/WebKit/GPUProcess/graphics/wc/WCRemoteFrameHostLayerManager.cpp
+index 5b9ff277cb..94adb449f5 100644
+--- a/Source/WebKit/GPUProcess/graphics/wc/WCRemoteFrameHostLayerManager.cpp
++++ b/Source/WebKit/GPUProcess/graphics/wc/WCRemoteFrameHostLayerManager.cpp
+@@ -66,9 +66,15 @@ public:
+     void setWebProcessIdentifier(WebCore::ProcessIdentifier webProcessIdentifier) { m_webProcessIdentifier = webProcessIdentifier; }
+     WCRemoteFrameHostLayer& layer() { return m_layer; }
+ 
++    // How many layers of the frame host show this frame. A page that replaces the layer adds the new one before it
++    // removes the old one, so the texture and the layer must outlive the first release.
++    void addUser() { ++m_users; }
++    bool removeUser() { return m_users && !--m_users; }
++
+ private:
+     // A web process identifier currently owning the texture. Remote frame process or frame host process.
+     WebCore::ProcessIdentifier m_webProcessIdentifier;
++    unsigned m_users { 0 };
+     WCRemoteFrameHostLayer m_layer;
+ };
+ 
+@@ -85,12 +91,15 @@ WebCore::TextureMapperPlatformLayer* WCRemoteFrameHostLayerManager::acquireRemot
+     }).iterator->value;
+     // Transfer the data ownership to the frame host process.
+     data.setWebProcessIdentifier(webProcessIdentifier);
++    data.addUser();
+     return &data.layer();
+ }
+ 
+ void WCRemoteFrameHostLayerManager::releaseRemoteFrameHostLayer(WebCore::LayerHostingContextIdentifier layerHostingContextIdentifier)
+ {
+-    m_layers.remove(layerHostingContextIdentifier);
++    auto iterator = m_layers.find(layerHostingContextIdentifier);
++    if (iterator != m_layers.end() && iterator->value->removeUser())
++        m_layers.remove(iterator);
+ }
+ 
+ void WCRemoteFrameHostLayerManager::updateTexture(WebCore::LayerHostingContextIdentifier layerHostingContextIdentifier, WebCore::ProcessIdentifier webProcessIdentifier, RefPtr<WebCore::BitmapTexture> texture)
+diff --git a/Source/WebKit/GPUProcess/graphics/wc/WCScene.cpp b/Source/WebKit/GPUProcess/graphics/wc/WCScene.cpp
+index d82bbeb339..a6b7f61481 100644
+--- a/Source/WebKit/GPUProcess/graphics/wc/WCScene.cpp
++++ b/Source/WebKit/GPUProcess/graphics/wc/WCScene.cpp
+@@ -42,6 +42,8 @@
+ #include <WebCore/TextureMapperLayer.h>
+ #include <WebCore/TextureMapperPlatformLayer.h>
+ #include <WebCore/TextureMapperSparseBackingStore.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/StdLibExtras.h>
+ #include <wtf/TZoneMallocInlines.h>
+ #include <wtf/UniqueRef.h>
+ 
+@@ -66,6 +68,7 @@ public:
+     {
+         contentBuffer = nullptr;
+         texmapLayer->setContentsLayer(nullptr);
++        changed = true;
+     }
+ 
+     const UniqueRef<WebCore::TextureMapperLayer> texmapLayer { makeUniqueRef<WebCore::TextureMapperLayer>() };
+@@ -73,6 +76,20 @@ public:
+     std::unique_ptr<WebCore::TextureMapperLayer> backdropLayer;
+     WCContentBuffer* contentBuffer { nullptr };
+     Markable<WebCore::LayerHostingContextIdentifier> hostIdentifier;
++
++    // For WCScene::changedArea.
++    Vector<WebCore::PlatformLayerIdentifier> children;
++    WebCore::FloatRect contentsRect;
++    WebCore::FloatRect shownAt; // In the last picture.
++    unsigned pass { 0 };
++    bool changed { true };
++    bool hasFilters { false };
++    bool hasMask { false };
++    bool hasReplica { false };
++    bool hasBackdrop { false };
++    bool is3D { false };
++    bool reachesOutside { false }; // Changes can show outside the bounds of the layer.
++    bool reachedOutside { false };
+ };
+ 
+ void WCScene::initialize(WCSceneContext& context)
+@@ -90,8 +107,158 @@ WCScene::WCScene(WebCore::ProcessIdentifier webProcessIdentifier, bool usesOffsc
+ {
+ }
+ 
++// The last picture that was sent to a window, to put together and send only what differs from it next time. One is
++// enough: a page that finds another page's picture here sends all of its own. Used on the work queue only.
++struct LastPicture {
++    const WCScene* scene { nullptr };
++    WebCore::IntSize size;
++    Vector<uint8_t> pixels;
++    Vector<uint8_t> read;
++};
++
++static LastPicture& lastPicture()
++{
++    static NeverDestroyed<LastPicture> picture;
++    return picture;
++}
++
++static size_t pixelOffset(const WebCore::IntSize& size, int x, int y)
++{
++    return (static_cast<size_t>(y) * size.width() + x) * 4;
++}
++
++// Where the part that was read differs from the last picture.
++static WebCore::IntRect difference(std::span<const uint8_t> part, const WebCore::IntRect& area, std::span<const uint8_t> picture, const WebCore::IntSize& size)
++{
++    size_t rowBytes = static_cast<size_t>(area.width()) * 4;
++    int top = area.height();
++    int bottom = 0;
++    size_t left = rowBytes;
++    size_t right = 0;
++    for (int y = 0; y < area.height(); ++y) {
++        auto rowA = part.subspan(y * rowBytes, rowBytes);
++        auto rowB = picture.subspan(pixelOffset(size, area.x(), area.y() + y), rowBytes);
++        if (equalSpans(rowA, rowB))
++            continue;
++        top = std::min(top, y);
++        bottom = y + 1;
++        // Only outside the columns already known to differ.
++        size_t x = 0;
++        while (x < left && equalSpans(rowA.subspan(x, 4), rowB.subspan(x, 4)))
++            x += 4;
++        left = std::min(left, x);
++        x = rowBytes;
++        while (x > right && equalSpans(rowA.subspan(x - 4, 4), rowB.subspan(x - 4, 4)))
++            x -= 4;
++        right = std::max(right, x);
++    }
++    if (top >= bottom)
++        return { };
++    return { area.x() + static_cast<int>(left / 4), area.y() + top, static_cast<int>((right - left) / 4), bottom - top };
++}
++
++// Reads the part of the picture in area. The rest is as it was last time.
++std::optional<UpdateInfo> WCScene::readPicture(const WebCore::IntSize& size, const WebCore::IntRect& area, bool whole)
++{
++    auto& last = lastPicture();
++    size_t areaRowBytes = static_cast<size_t>(area.width()) * 4;
++    last.read.resize(areaRowBytes * area.height());
++    glReadPixels(area.x(), area.y(), area.width(), area.height(), GL_BGRA, GL_UNSIGNED_BYTE, last.read.mutableSpan().data());
++
++    WebCore::IntRect rect = area;
++    if (!whole && last.scene == this && last.size == size) {
++        rect = difference(last.read.span(), area, last.pixels.span(), size);
++        if (rect.isEmpty())
++            return std::nullopt;
++    } else
++        last.pixels.resize(pixelOffset(size, 0, size.height()));
++
++    last.scene = nullptr;
++    RefPtr bitmap = WebCore::ShareableBitmap::create({ rect.size() });
++    auto handle = bitmap ? bitmap->createHandle() : std::nullopt;
++    if (!handle)
++        return std::nullopt;
++    size_t rowBytes = static_cast<size_t>(rect.width()) * 4;
++    for (int y = 0; y < rect.height(); ++y) {
++        auto row = last.read.span().subspan((rect.y() - area.y() + y) * areaRowBytes + static_cast<size_t>(rect.x() - area.x()) * 4, rowBytes);
++        memcpySpan(bitmap->mutableSpan().subspan(y * bitmap->bytesPerRow(), rowBytes), row);
++        memcpySpan(last.pixels.mutableSpan().subspan(pixelOffset(size, rect.x(), rect.y() + y), rowBytes), row);
++    }
++    last.scene = this;
++    last.size = size;
++
++    UpdateInfo result;
++    result.viewSize = size;
++    result.deviceScaleFactor = 1;
++    result.updateScaleFactor = 1;
++    result.updateRectBounds = rect;
++    result.updateRects.append(rect);
++    result.isComposition = true;
++    result.bitmapHandle = WTF::move(*handle);
++    return result;
++}
++
++// Notes where a layer and those inside it are now. Adds to m_changedArea where the ones that changed are and were;
++// sets m_changedAreaIsUnknown when a change can show elsewhere, as with a blur. Returns whether anything changed.
++bool WCScene::noteLayer(Layer& layer, bool parentChanged)
++{
++    layer.pass = m_pass;
++    // The picture of a frame from another process changes without a word from this page.
++    bool changed = parentChanged || layer.changed || layer.hostIdentifier;
++    auto& transform = layer.texmapLayer->toSurfaceTransform();
++    WebCore::FloatRect bounds { { }, layer.texmapLayer->size() };
++    bounds.unite(layer.contentsRect);
++    bounds = transform.mapRect(bounds);
++    if (!transform.isAffine())
++        layer.reachesOutside = true;
++    if (changed || bounds != layer.shownAt) {
++        m_changedArea.unite(layer.shownAt);
++        m_changedArea.unite(bounds);
++        layer.shownAt = bounds;
++        changed = true;
++    }
++    bool anyChanged = changed;
++    for (auto id : layer.children) {
++        if (auto* child = m_layers.get(id)) {
++            if (noteLayer(*child, changed))
++                anyChanged = true;
++        }
++    }
++    if (layer.hasBackdrop || (anyChanged && (layer.reachesOutside || layer.reachedOutside)))
++        m_changedAreaIsUnknown = true;
++    layer.reachedOutside = layer.reachesOutside;
++    layer.changed = false;
++    return anyChanged;
++}
++
++// The part of the picture that has to be put together again.
++WebCore::IntRect WCScene::changedArea(Layer& root, const WebCore::IntSize& size, bool whole)
++{
++    ++m_pass;
++    noteLayer(root, false);
++    for (auto& layer : m_layers.values()) {
++        // No longer part of the page.
++        if (layer->pass != m_pass && !layer->shownAt.isEmpty()) {
++            m_changedArea.unite(layer->shownAt);
++            m_changedAreaIsUnknown |= layer->reachedOutside || layer->hasBackdrop;
++            layer->shownAt = { };
++        }
++    }
++    WebCore::IntRect all { { }, size };
++    auto area = std::exchange(m_changedArea, { });
++    whole |= std::exchange(m_changedAreaIsUnknown, false);
++    if (whole || lastPicture().scene != this || lastPicture().size != size)
++        return all;
++    if (area.isEmpty())
++        return { };
++    area.inflate(2);
++    return intersection(enclosingIntRect(area), all);
++}
++
+ WCScene::~WCScene()
+ {
++    if (lastPicture().scene == this)
++        lastPicture() = { };
+     if (!m_context->makeContextCurrent())
+         return;
+     m_textureMapper = nullptr;
+@@ -109,23 +276,33 @@ std::optional<UpdateInfo> WCScene::update(WCUpdateInfo&& update)
+     }
+ 
+     for (auto& layerUpdate : update.changedLayers) {
++        // A page that has not noticed that this process is a new one still sends changes of layers it never sent.
+         auto layer = m_layers.get(layerUpdate.id);
++        if (!layer)
++            continue;
++        layer->changed = true;
+         if (layerUpdate.changes & WCLayerChange::Children) {
+-            layer->texmapLayer->setChildren(WTF::map(layerUpdate.children, [&](auto id) {
+-                return &m_layers.get(id)->texmapLayer.get();
+-            }));
++            layer->children = layerUpdate.children;
++            Vector<WebCore::TextureMapperLayer*> children;
++            for (auto id : layerUpdate.children) {
++                if (auto* child = m_layers.get(id))
++                    children.append(&child->texmapLayer.get());
++            }
++            layer->texmapLayer->setChildren(children);
+         }
+         if (layerUpdate.changes & WCLayerChange::MaskLayer) {
+             WebCore::TextureMapperLayer* maskLayer = nullptr;
+-            if (layerUpdate.maskLayer)
+-                maskLayer = &m_layers.get(*layerUpdate.maskLayer)->texmapLayer.get();
++            if (auto* mask = layerUpdate.maskLayer ? m_layers.get(*layerUpdate.maskLayer) : nullptr)
++                maskLayer = &mask->texmapLayer.get();
+             layer->texmapLayer->setMaskLayer(maskLayer);
++            layer->hasMask = maskLayer;
+         }
+         if (layerUpdate.changes & WCLayerChange::ReplicaLayer) {
+             WebCore::TextureMapperLayer* replicaLayer = nullptr;
+-            if (layerUpdate.replicaLayer)
+-                replicaLayer = &m_layers.get(*layerUpdate.replicaLayer)->texmapLayer.get();
++            if (auto* replica = layerUpdate.replicaLayer ? m_layers.get(*layerUpdate.replicaLayer) : nullptr)
++                replicaLayer = &replica->texmapLayer.get();
+             layer->texmapLayer->setReplicaLayer(replicaLayer);
++            layer->hasReplica = replicaLayer;
+         }
+         if (layerUpdate.changes & WCLayerChange::Position)
+             layer->texmapLayer->setPosition(layerUpdate.position);
+@@ -135,10 +312,14 @@ std::optional<UpdateInfo> WCScene::update(WCUpdateInfo&& update)
+             layer->texmapLayer->setSize(layerUpdate.size);
+         if (layerUpdate.changes & WCLayerChange::BoundsOrigin)
+             layer->texmapLayer->setBoundsOrigin(layerUpdate.boundsOrigin);
+-        if (layerUpdate.changes & WCLayerChange::Preserves3D)
++        if (layerUpdate.changes & WCLayerChange::Preserves3D) {
+             layer->texmapLayer->setPreserves3D(layerUpdate.preserves3D);
+-        if (layerUpdate.changes & WCLayerChange::ContentsRect)
++            layer->is3D = layerUpdate.preserves3D;
++        }
++        if (layerUpdate.changes & WCLayerChange::ContentsRect) {
+             layer->texmapLayer->setContentsRect(layerUpdate.contentsRect);
++            layer->contentsRect = layerUpdate.contentsRect;
++        }
+         if (layerUpdate.changes & WCLayerChange::ContentsClippingRect)
+             layer->texmapLayer->setContentsClippingRect(layerUpdate.contentsClippingRect);
+         if (layerUpdate.changes & WCLayerChange::ContentsRectClipsDescendants)
+@@ -194,8 +375,10 @@ std::optional<UpdateInfo> WCScene::update(WCUpdateInfo&& update)
+             layer->texmapLayer->setTransform(layerUpdate.transform);
+         if (layerUpdate.changes & WCLayerChange::ChildrenTransform)
+             layer->texmapLayer->setChildrenTransform(layerUpdate.childrenTransform);
+-        if (layerUpdate.changes & WCLayerChange::Filters)
++        if (layerUpdate.changes & WCLayerChange::Filters) {
+             layer->texmapLayer->setFilters(layerUpdate.filters);
++            layer->hasFilters = !layerUpdate.filters.isEmpty();
++        }
+         if (layerUpdate.changes & WCLayerChange::BackdropFilters || layerUpdate.changes & WCLayerChange::BackdropFiltersRect) {
+             if (!layer->backdropLayer) {
+                 layer->backdropLayer = makeUnique<WebCore::TextureMapperLayer>();
+@@ -205,6 +388,7 @@ std::optional<UpdateInfo> WCScene::update(WCUpdateInfo&& update)
+             }
+         }
+         if (layerUpdate.changes & WCLayerChange::BackdropFilters) {
++            layer->hasBackdrop = !layerUpdate.backdropFilters.isEmpty();
+             if (layerUpdate.backdropFilters.isEmpty())
+                 layer->texmapLayer->setBackdropLayer(nullptr);
+             else {
+@@ -241,25 +425,41 @@ std::optional<UpdateInfo> WCScene::update(WCUpdateInfo&& update)
+             if (layerUpdate.hostIdentifier) {
+                 auto platformLayer = WCRemoteFrameHostLayerManager::singleton().acquireRemoteFrameHostLayer(*layerUpdate.hostIdentifier, m_webProcessIdentifier);
+                 layer->texmapLayer->setContentsLayer(platformLayer);
+-            } else {
+-                ASSERT(layer->hostIdentifier);
++            } else if (layer->hostIdentifier)
++                layer->texmapLayer->setContentsLayer(nullptr);
++            if (layer->hostIdentifier)
+                 WCRemoteFrameHostLayerManager::singleton().releaseRemoteFrameHostLayer(*layer->hostIdentifier);
+-            }
+             layer->hostIdentifier = layerUpdate.hostIdentifier;
+         }
++        layer->reachesOutside = layer->hasFilters || layer->hasMask || layer->hasReplica || layer->is3D;
+     }
+ 
+-    for (auto id : update.removedLayers)
+-        m_layers.remove(id);
++    for (auto id : update.removedLayers) {
++        if (auto layer = m_layers.take(id)) {
++            m_changedArea.unite(layer->shownAt);
++            m_changedAreaIsUnknown |= layer->reachedOutside || layer->hasBackdrop;
++        }
++    }
+ 
+-    auto rootLayer = &m_layers.get(*update.rootLayer)->texmapLayer.get();
++    auto* root = update.rootLayer ? m_layers.get(*update.rootLayer) : nullptr;
++    if (!root || update.viewport.isEmpty())
++        return std::nullopt;
++    auto rootLayer = &root->texmapLayer.get();
+     rootLayer->applyAnimationsRecursively(MonotonicTime::now());
+ 
++    WebCore::IntRect area { { }, update.viewport };
++    if (m_usesOffscreenRendering && !update.remoteContextHostedIdentifier) {
++        rootLayer->prepareForPainting(*m_textureMapper);
++        area = changedArea(*root, update.viewport, update.needsWholePicture);
++        if (area.isEmpty())
++            return std::nullopt;
++    }
++
+     WebCore::BitmapTexture* surface = nullptr;
+     RefPtr<WebCore::BitmapTexture> texture;
+     bool showFPS = true;
+     bool readPixel = false;
+-    RefPtr<WebCore::ShareableBitmap> bitmap;
++    std::optional<UpdateInfo> result;
+ 
+     if (update.remoteContextHostedIdentifier) {
+         showFPS = false;
+@@ -267,36 +467,27 @@ std::optional<UpdateInfo> WCScene::update(WCUpdateInfo&& update)
+         surface = texture.get();
+     } else if (m_usesOffscreenRendering) {
+         readPixel = true;
+-        texture = WebCore::BitmapTexturePool::singleton().acquireTexture(update.viewport, { WebCore::BitmapTexture::Flags::SupportsAlpha });
++        // In the byte order it is read back in: ANGLE converts pixel by pixel otherwise.
++        texture = WebCore::BitmapTexturePool::singleton().acquireTexture(update.viewport, { WebCore::BitmapTexture::Flags::SupportsAlpha, WebCore::BitmapTexture::Flags::UseBGRALayout });
+         surface = texture.get();
+     } else
+         glViewport(0, 0, update.viewport.width(), update.viewport.height());
+ 
+     m_textureMapper->beginPainting(WebCore::TextureMapper::FlipY::No, surface);
++    if (readPixel)
++        m_textureMapper->beginClip({ }, WebCore::FloatRoundedRect { area });
+     rootLayer->paint(*m_textureMapper);
++    if (readPixel)
++        m_textureMapper->endClip();
+     if (showFPS)
+         m_fpsCounter.updateFPSAndDisplay(*m_textureMapper);
+-    if (readPixel) {
+-        bitmap = WebCore::ShareableBitmap::create({ update.viewport });
+-        glReadPixels(0, 0, update.viewport.width(), update.viewport.height(), GL_BGRA, GL_UNSIGNED_BYTE, bitmap->mutableSpan().data());
+-    }
++    if (readPixel)
++        result = readPicture(update.viewport, area, update.needsWholePicture);
+     m_textureMapper->endPainting();
+ 
+-    std::optional<UpdateInfo> result;
+     if (update.remoteContextHostedIdentifier)
+         WCRemoteFrameHostLayerManager::singleton().updateTexture(*update.remoteContextHostedIdentifier, m_webProcessIdentifier, WTF::move(texture));
+-    else if (m_usesOffscreenRendering) {
+-        if (auto handle = bitmap->createHandle()) {
+-            result.emplace();
+-            result->viewSize = update.viewport;
+-            result->deviceScaleFactor = 1;
+-            result->updateScaleFactor = 1;
+-            WebCore::IntRect viewport = { { }, update.viewport };
+-            result->updateRectBounds = viewport;
+-            result->updateRects.append(viewport);
+-            result->bitmapHandle = WTF::move(*handle);
+-        }
+-    } else
++    else if (!m_usesOffscreenRendering)
+         m_context->swapBuffers();
+     return result;
+ }
+diff --git a/Source/WebKit/GPUProcess/graphics/wc/WCScene.h b/Source/WebKit/GPUProcess/graphics/wc/WCScene.h
+index a54c0da621..65ced04750 100644
+--- a/Source/WebKit/GPUProcess/graphics/wc/WCScene.h
++++ b/Source/WebKit/GPUProcess/graphics/wc/WCScene.h
+@@ -28,6 +28,7 @@
+ #if USE(GRAPHICS_LAYER_WC)
+ 
+ #include "UpdateInfo.h"
++#include <WebCore/FloatRect.h>
+ #include <WebCore/GraphicsLayer.h>
+ #include <WebCore/ProcessIdentifier.h>
+ #include <WebCore/TextureMapperFPSCounter.h>
+@@ -64,6 +65,14 @@ private:
+     std::unique_ptr<WebCore::TextureMapper> m_textureMapper;
+     WebCore::TextureMapperFPSCounter m_fpsCounter;
+     LayerMap m_layers;
++    std::optional<UpdateInfo> readPicture(const WebCore::IntSize&, const WebCore::IntRect& area, bool whole);
++    bool noteLayer(Layer&, bool parentChanged);
++    WebCore::IntRect changedArea(Layer& root, const WebCore::IntSize&, bool whole);
++
++    WebCore::FloatRect m_changedArea;
++    bool m_changedAreaIsUnknown { false };
++    unsigned m_pass { 0 };
++
+     bool m_usesOffscreenRendering;
+ };
+ 
+diff --git a/Source/WebKit/GPUProcess/graphics/wc/WCSharedSceneContextHolder.h b/Source/WebKit/GPUProcess/graphics/wc/WCSharedSceneContextHolder.h
+index 993432785e..5d695c6fe9 100644
+--- a/Source/WebKit/GPUProcess/graphics/wc/WCSharedSceneContextHolder.h
++++ b/Source/WebKit/GPUProcess/graphics/wc/WCSharedSceneContextHolder.h
+@@ -62,6 +62,18 @@ public:
+         return holder;
+     }
+ 
++    // All pages that are not drawn into a window use one context, and it stays: the framebuffers of the textures in the
++    // BitmapTexturePool belong to the context they were made in, and their numbers mean other framebuffers in any other.
++    Ref<Holder> ensureOffscreenHolder()
++    {
++        ASSERT(RunLoop::isMain());
++        if (!m_offscreenHolder) {
++            m_offscreenHolder = adoptRef(*new Holder);
++            m_offscreenHolder->nativeWindow = 0;
++        }
++        return *m_offscreenHolder;
++    }
++
+     RefPtr<Holder> removeHolder(Ref<Holder>&& holder)
+     {
+         ASSERT(RunLoop::isMain());
+@@ -73,6 +85,7 @@ public:
+ 
+ private:
+     HashMap<int64_t, Holder*> m_hash;
++    RefPtr<Holder> m_offscreenHolder;
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/WebKit/Shared/UpdateInfo.h b/Source/WebKit/Shared/UpdateInfo.h
+index 19817ec51b..1b784cfda9 100644
+--- a/Source/WebKit/Shared/UpdateInfo.h
++++ b/Source/WebKit/Shared/UpdateInfo.h
+@@ -62,6 +62,9 @@ struct UpdateInfo {
+ 
+     // The offset in the bitmap where the rendered contents are.
+     WebCore::IntPoint bitmapOffset;
++
++    // A picture put together by the GPU process, or the part of it that changed, in the pixels of the screen.
++    bool isComposition { false };
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/WebKit/Shared/UpdateInfo.serialization.in b/Source/WebKit/Shared/UpdateInfo.serialization.in
+index 3d19fe8a6f..69050e2f73 100644
+--- a/Source/WebKit/Shared/UpdateInfo.serialization.in
++++ b/Source/WebKit/Shared/UpdateInfo.serialization.in
+@@ -32,6 +32,7 @@
+     float updateScaleFactor;
+     std::optional<WebCore::ShareableBitmapHandle> bitmapHandle;
+     WebCore::IntPoint bitmapOffset;
++    bool isComposition;
+ }
+ 
+ #endif
+diff --git a/Source/WebKit/UIProcess/DrawingAreaProxy.h b/Source/WebKit/UIProcess/DrawingAreaProxy.h
+index ae5a4c66b4..3ec888bd41 100644
+--- a/Source/WebKit/UIProcess/DrawingAreaProxy.h
++++ b/Source/WebKit/UIProcess/DrawingAreaProxy.h
+@@ -31,6 +31,7 @@
+ #include "MessageReceiver.h"
+ #include "MessageSender.h"
+ #include <WebCore/FloatRect.h>
++#include <WebCore/FrameIdentifier.h>
+ #include <WebCore/IntRect.h>
+ #include <WebCore/IntSize.h>
+ #include <WebCore/ProcessIdentifier.h>
+@@ -186,6 +187,9 @@ private:
+ 
+ #if !USE(ACCELERATED_SURFACE) && (USE(COORDINATED_GRAPHICS) || USE(TEXTURE_MAPPER))
+     virtual void update(uint64_t /* backingStoreStateID */, UpdateInfo&&) { }
++#if USE(GRAPHICS_LAYER_WC)
++    virtual void hostedFrameDidDraw(WebCore::FrameIdentifier) { }
++#endif
+     virtual void exitAcceleratedCompositingMode(uint64_t /* backingStoreStateID */, UpdateInfo&&) { }
+ #endif
+ 
+diff --git a/Source/WebKit/UIProcess/DrawingAreaProxy.messages.in b/Source/WebKit/UIProcess/DrawingAreaProxy.messages.in
+index b2df9f1328..072ff76bc7 100644
+--- a/Source/WebKit/UIProcess/DrawingAreaProxy.messages.in
++++ b/Source/WebKit/UIProcess/DrawingAreaProxy.messages.in
+@@ -29,6 +29,9 @@ messages -> DrawingAreaProxy {
+ #if !PLATFORM(COCOA)
+     EnterAcceleratedCompositingMode(uint64_t backingStoreStateID, WebKit::LayerTreeContext context)
+     UpdateAcceleratedCompositingMode(uint64_t backingStoreStateID, WebKit::LayerTreeContext context)
++#endif
++#if USE(GRAPHICS_LAYER_WC)
++    HostedFrameDidDraw(WebCore::FrameIdentifier frameID)
+ #endif
+     DispatchPresentationCallbacksAfterFlushingLayers(Vector<IPC::AsyncReplyID> callbackIDs);
+ 
+diff --git a/Source/WebKit/UIProcess/RemotePageDrawingAreaProxy.cpp b/Source/WebKit/UIProcess/RemotePageDrawingAreaProxy.cpp
+index 60d5b5c76e..c4145e23e0 100644
+--- a/Source/WebKit/UIProcess/RemotePageDrawingAreaProxy.cpp
++++ b/Source/WebKit/UIProcess/RemotePageDrawingAreaProxy.cpp
+@@ -27,6 +27,7 @@
+ #include "RemotePageDrawingAreaProxy.h"
+ 
+ #include "DrawingAreaProxy.h"
++#include "DrawingAreaProxyMessages.h"
+ #include "WebPageProxy.h"
+ #include "WebProcessProxy.h"
+ #include <wtf/TZoneMallocInlines.h>
+@@ -62,6 +63,13 @@ RemotePageDrawingAreaProxy::~RemotePageDrawingAreaProxy()
+ 
+ void RemotePageDrawingAreaProxy::didReceiveMessage(IPC::Connection& connection, IPC::Decoder& decoder)
+ {
++#if USE(GRAPHICS_LAYER_WC)
++    // The process of a frame says that the frame was drawn. The picture of the window, and whether there is one, is up to
++    // the process of the main frame alone: another site's frame could draw over the whole page otherwise.
++    if (decoder.messageName() != Messages::DrawingAreaProxy::HostedFrameDidDraw::name()
++        && decoder.messageName() != Messages::DrawingAreaProxy::DispatchPresentationCallbacksAfterFlushingLayers::name())
++        return;
++#endif
+     if (RefPtr drawingArea = m_drawingArea.get())
+         drawingArea->didReceiveMessage(connection, decoder);
+ }
+diff --git a/Source/WebKit/UIProcess/WebFrameProxy.cpp b/Source/WebKit/UIProcess/WebFrameProxy.cpp
+index e621edea9b..bbc3ca9f86 100644
+--- a/Source/WebKit/UIProcess/WebFrameProxy.cpp
++++ b/Source/WebKit/UIProcess/WebFrameProxy.cpp
+@@ -88,6 +88,7 @@
+ #include <wtf/Borrow.h>
+ #include <wtf/CallbackAggregator.h>
+ #include <wtf/CheckedPtr.h>
++#include <wtf/CryptographicallyRandomNumber.h>
+ #include <wtf/RefCountedAndCanMakeWeakPtr.h>
+ #include <wtf/RunLoop.h>
+ #include <wtf/TZoneMallocInlines.h>
+@@ -166,13 +167,31 @@ bool WebFrameProxy::canCreateFrame(FrameIdentifier frameID)
+     return !allFrames().contains(frameID);
+ }
+ 
++#if USE(GRAPHICS_LAYER_WC)
++// The GPU process lets whoever knows this identifier draw the frame, so it must not be guessable:
++// only the frame's own process and the one that shows the frame are told.
++static LayerHostingContextIdentifier generateLayerHostingContextIdentifier()
++{
++    while (true) {
++        uint64_t number = cryptographicallyRandomNumber<uint64_t>() >> 1;
++        if (LayerHostingContextIdentifier::isValidIdentifier(number))
++            return LayerHostingContextIdentifier { number };
++    }
++}
++#else
++static LayerHostingContextIdentifier generateLayerHostingContextIdentifier()
++{
++    return LayerHostingContextIdentifier::generate();
++}
++#endif
++
+ WebFrameProxy::WebFrameProxy(WebPageProxy& page, FrameProcess& process, FrameIdentifier frameID, SandboxFlags effectiveSandboxFlags, ReferrerPolicy effectiveReferrerPolicy, WebCore::ScrollbarMode scrollingMode, WebFrameProxy* opener, WebFrameProxy* parent, IsMainFrame isMainFrame, std::optional<URL>&& previousURL)
+     : m_page(page)
+     , m_frameProcess(process)
+     , m_opener(opener)
+     , m_frameLoadState(isMainFrame)
+     , m_frameID(frameID)
+-    , m_layerHostingContextIdentifier(LayerHostingContextIdentifier::generate())
++    , m_layerHostingContextIdentifier(generateLayerHostingContextIdentifier())
+     , m_effectiveSandboxFlags(effectiveSandboxFlags)
+     , m_effectiveReferrerPolicy(effectiveReferrerPolicy)
+     , m_scrollingMode(scrollingMode)
+diff --git a/Source/WebKit/UIProcess/wc/DrawingAreaProxyWC.cpp b/Source/WebKit/UIProcess/wc/DrawingAreaProxyWC.cpp
+index 2a5f7ebbd1..06b3d195e7 100644
+--- a/Source/WebKit/UIProcess/wc/DrawingAreaProxyWC.cpp
++++ b/Source/WebKit/UIProcess/wc/DrawingAreaProxyWC.cpp
+@@ -34,8 +34,13 @@
+ #include "DrawingAreaMessages.h"
+ #include "MessageSenderInlines.h"
+ #include "UpdateInfo.h"
++#include "WebFrameProxy.h"
+ #include "WebPageProxy.h"
++#include "WebPreferences.h"
++#include "WebProcessProxy.h"
++#include <WebCore/FloatRect.h>
+ #include <WebCore/Region.h>
++#include <cairo.h>
+ 
+ namespace WebKit {
+ 
+@@ -57,8 +62,23 @@ void DrawingAreaProxyWC::paint(PlatformPaintContextPtr context, const WebCore::I
+ 
+     if (!m_backingStore)
+         return;
+-    m_backingStore->paint(context, rect);
+-    unpaintedRegion.subtract(WebCore::IntRect({ }, m_backingStore->size()));
++    if (!m_backingStoreIsComposition) {
++        m_backingStore->paint(context, rect);
++        unpaintedRegion.subtract(WebCore::IntRect({ }, m_backingStore->size()));
++        return;
++    }
++    // A composition is in the screen's pixels already.
++    auto* surface = cairo_get_target(context);
++    double scaleX, scaleY;
++    cairo_surface_get_device_scale(surface, &scaleX, &scaleY);
++    WebCore::FloatRect screenRect { rect };
++    screenRect.scale(scaleX, scaleY);
++    cairo_surface_set_device_scale(surface, 1, 1);
++    m_backingStore->paint(context, enclosingIntRect(screenRect));
++    cairo_surface_set_device_scale(surface, scaleX, scaleY);
++    WebCore::FloatSize size { m_backingStore->size() };
++    size.scale(1 / scaleX, 1 / scaleY);
++    unpaintedRegion.subtract(WebCore::IntRect({ }, expandedIntSize(size)));
+ }
+ 
+ void DrawingAreaProxyWC::deviceScaleFactorDidChange(CompletionHandler<void()>&& completionHandler)
+@@ -82,6 +102,23 @@ void DrawingAreaProxyWC::update(uint64_t backingStoreStateID, UpdateInfo&& updat
+     send(Messages::DrawingArea::DisplayDidRefresh(MonotonicTime::now()));
+ }
+ 
++void DrawingAreaProxyWC::hostedFrameDidDraw(WebCore::FrameIdentifier frameID)
++{
++    RefPtr page = this->page();
++    RefPtr frame = WebFrameProxy::webFrame(frameID);
++    if (!page || !frame || frame->page() != page.get())
++        return;
++    if (RefPtr parent = frame->parentFrame())
++        protect(parent->process())->send(Messages::DrawingArea::HostedFrameDidDraw(), identifier());
++}
++
++bool DrawingAreaProxyWC::shouldSendWheelEventsToEventDispatcher() const
++{
++    // The dispatcher cannot pass an event on to a frame in another process.
++    RefPtr page = this->page();
++    return !page || !protect(page->preferences())->siteIsolationEnabled();
++}
++
+ void DrawingAreaProxyWC::enterAcceleratedCompositingMode(uint64_t backingStoreStateID, const LayerTreeContext&)
+ {
+     discardBackingStore();
+@@ -92,8 +129,17 @@ void DrawingAreaProxyWC::incorporateUpdate(UpdateInfo&& updateInfo)
+     if (updateInfo.updateRectBounds.isEmpty())
+         return;
+ 
+-    if (!m_backingStore)
++    if (m_backingStore && m_backingStoreIsComposition != updateInfo.isComposition)
++        discardBackingStore();
++
++    // A part is no use without the rest. The whole picture is on its way: the page asks for it when it changes modes.
++    if (!m_backingStore && updateInfo.isComposition && updateInfo.updateRectBounds.size() != updateInfo.viewSize)
++        return;
++
++    if (!m_backingStore) {
+         m_backingStore.emplace(updateInfo.viewSize, updateInfo.deviceScaleFactor);
++        m_backingStoreIsComposition = updateInfo.isComposition;
++    }
+ 
+     RefPtr page = this->page();
+     if (!page)
+@@ -101,8 +147,14 @@ void DrawingAreaProxyWC::incorporateUpdate(UpdateInfo&& updateInfo)
+ 
+     WebCore::Region damageRegion;
+     if (updateInfo.scrollRect.isEmpty()) {
+-        for (const auto& rect : updateInfo.updateRects)
++        for (auto rect : updateInfo.updateRects) {
++            // A composition is in the screen's pixels, and the view scales what it is given.
++            if (float scale = page->intrinsicDeviceScaleFactor(); updateInfo.isComposition && scale != 1) {
++                rect.scale(1 / scale);
++                rect.inflate(2);
++            }
+             damageRegion.unite(rect);
++        }
+     } else
+         damageRegion = WebCore::IntRect({ }, page->viewSize());
+ 
+diff --git a/Source/WebKit/UIProcess/wc/DrawingAreaProxyWC.h b/Source/WebKit/UIProcess/wc/DrawingAreaProxyWC.h
+index 5ede972f4b..87309be351 100644
+--- a/Source/WebKit/UIProcess/wc/DrawingAreaProxyWC.h
++++ b/Source/WebKit/UIProcess/wc/DrawingAreaProxyWC.h
+@@ -56,10 +56,11 @@ private:
+     // DrawingAreaProxy
+     void deviceScaleFactorDidChange(CompletionHandler<void()>&&) override;
+     void sizeDidChange() override;
+-    bool shouldSendWheelEventsToEventDispatcher() const final { return true; }
++    bool shouldSendWheelEventsToEventDispatcher() const final;
+ 
+     // message handers
+     void update(uint64_t, UpdateInfo&&) override;
++    void hostedFrameDidDraw(WebCore::FrameIdentifier) override;
+     void enterAcceleratedCompositingMode(uint64_t, const LayerTreeContext&) override;
+ 
+     void incorporateUpdate(UpdateInfo&&);
+@@ -67,6 +68,7 @@ private:
+ 
+     uint64_t m_currentBackingStoreStateID { 0 };
+     std::optional<BackingStore> m_backingStore;
++    bool m_backingStoreIsComposition { false };
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/WebKit/WebProcess/GPU/graphics/RemoteRenderingBackendProxy.cpp b/Source/WebKit/WebProcess/GPU/graphics/RemoteRenderingBackendProxy.cpp
+index f2049971d4..73e3ac661f 100644
+--- a/Source/WebKit/WebProcess/GPU/graphics/RemoteRenderingBackendProxy.cpp
++++ b/Source/WebKit/WebProcess/GPU/graphics/RemoteRenderingBackendProxy.cpp
+@@ -849,8 +849,13 @@ Function<bool()> RemoteRenderingBackendProxy::flushImageBuffers()
+             return false;
+         };
+     }
+-    return [flushSemaphore = WTF::move(flushSemaphore), timeoutDuration = m_connection->defaultTimeoutDuration()]() mutable {
+-        return flushSemaphore.waitFor(timeoutDuration);
++    // A GPU process that is gone never signals: waiting for the timeout would stop the page for 15 seconds.
++    return [flushSemaphore = WTF::move(flushSemaphore), gpuProcessIPCConnection = m_gpuProcessIPCConnection, deadline = MonotonicTime::now() + m_connection->defaultTimeoutDuration()]() mutable {
++        while (!flushSemaphore.waitFor(50_ms)) {
++            if (!gpuProcessIPCConnection || !gpuProcessIPCConnection->isValid() || MonotonicTime::now() > deadline)
++                return flushSemaphore.waitFor(0_s);
++        }
++        return true;
+     };
+ }
+ 
+diff --git a/Source/WebKit/WebProcess/GPU/graphics/wc/RemoteWCLayerTreeHostProxy.cpp b/Source/WebKit/WebProcess/GPU/graphics/wc/RemoteWCLayerTreeHostProxy.cpp
+index 2230e343ca..4cb39f30ef 100644
+--- a/Source/WebKit/WebProcess/GPU/graphics/wc/RemoteWCLayerTreeHostProxy.cpp
++++ b/Source/WebKit/WebProcess/GPU/graphics/wc/RemoteWCLayerTreeHostProxy.cpp
+@@ -39,9 +39,10 @@ namespace WebKit {
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(RemoteWCLayerTreeHostProxy);
+ 
+-RemoteWCLayerTreeHostProxy::RemoteWCLayerTreeHostProxy(WebPage& page, bool usesOffscreenRendering)
++RemoteWCLayerTreeHostProxy::RemoteWCLayerTreeHostProxy(WebPage& page, bool usesOffscreenRendering, Function<void()>&& didLoseLayers)
+     : m_page(page)
+     , m_usesOffscreenRendering(usesOffscreenRendering)
++    , m_didLoseLayers(WTF::move(didLoseLayers))
+ {
+ }
+ 
+@@ -70,6 +71,7 @@ void RemoteWCLayerTreeHostProxy::gpuProcessConnectionDidClose(GPUProcessConnecti
+ {
+     ASSERT_UNUSED(previousConnection, m_connection.get() == &previousConnection.connection());
+     m_connection = nullptr;
++    m_didLoseLayers();
+ }
+ 
+ void RemoteWCLayerTreeHostProxy::update(WCUpdateInfo&& updateInfo, CompletionHandler<void(std::optional<WebKit::UpdateInfo>)>&& completionHandler)
+diff --git a/Source/WebKit/WebProcess/GPU/graphics/wc/RemoteWCLayerTreeHostProxy.h b/Source/WebKit/WebProcess/GPU/graphics/wc/RemoteWCLayerTreeHostProxy.h
+index e3804fae81..635217456a 100644
+--- a/Source/WebKit/WebProcess/GPU/graphics/wc/RemoteWCLayerTreeHostProxy.h
++++ b/Source/WebKit/WebProcess/GPU/graphics/wc/RemoteWCLayerTreeHostProxy.h
+@@ -43,9 +43,11 @@ class RemoteWCLayerTreeHostProxy
+     , public ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr<RemoteWCLayerTreeHostProxy> {
+     WTF_MAKE_TZONE_ALLOCATED(RemoteWCLayerTreeHostProxy);
+ public:
+-    RemoteWCLayerTreeHostProxy(WebPage&, bool usesOffscreenRendering);
++    RemoteWCLayerTreeHostProxy(WebPage&, bool usesOffscreenRendering, Function<void()>&& didLoseLayers);
+     ~RemoteWCLayerTreeHostProxy();
+ 
++    // Before anything is painted: only a page that is connected hears that the GPU process, and what it painted there, is gone.
++    void connect() { ensureConnection(); }
+     void update(WCUpdateInfo&&, CompletionHandler<void(std::optional<WebKit::UpdateInfo>)>&&);
+ 
+     WTF_ABSTRACT_THREAD_SAFE_REF_COUNTED_AND_CAN_MAKE_WEAK_PTR_IMPL;
+@@ -62,6 +64,7 @@ private:
+     WCLayerTreeHostIdentifier m_wcLayerTreeHostIdentifier { WCLayerTreeHostIdentifier::generate() };
+     WeakRef<WebPage> m_page;
+     bool m_usesOffscreenRendering { false };
++    const Function<void()> m_didLoseLayers;
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/WebKit/WebProcess/WebPage/DrawingArea.h b/Source/WebKit/WebProcess/WebPage/DrawingArea.h
+index 692472e914..0ab5b8f485 100644
+--- a/Source/WebKit/WebProcess/WebPage/DrawingArea.h
++++ b/Source/WebKit/WebProcess/WebPage/DrawingArea.h
+@@ -166,6 +166,7 @@ public:
+ #endif
+ #if USE(GRAPHICS_LAYER_WC)
+     virtual void updateGeometryWC(uint64_t, WebCore::IntSize, float deviceScaleFactor, float intrinsicDeviceScaleFactor) { };
++    virtual void hostedFrameDidDraw() { }
+ #endif
+ 
+ #if USE(COORDINATED_GRAPHICS) || USE(TEXTURE_MAPPER)
+diff --git a/Source/WebKit/WebProcess/WebPage/DrawingArea.messages.in b/Source/WebKit/WebProcess/WebPage/DrawingArea.messages.in
+index ce3676ca33..da5cf5496b 100644
+--- a/Source/WebKit/WebProcess/WebPage/DrawingArea.messages.in
++++ b/Source/WebKit/WebProcess/WebPage/DrawingArea.messages.in
+@@ -57,6 +57,7 @@ messages -> DrawingArea {
+ 
+ #if USE(GRAPHICS_LAYER_WC)
+     UpdateGeometryWC(uint64_t backingStoreStateID, WebCore::IntSize viewSize, float deviceScaleFactor, float intrinsicDeviceScaleFactor)
++    HostedFrameDidDraw()
+ #endif
+ 
+ #if PLATFORM(COCOA) || PLATFORM(GTK)
+diff --git a/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.cpp b/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.cpp
+index eb443e7f3c..8931571dec 100644
+--- a/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.cpp
++++ b/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.cpp
+@@ -41,6 +41,7 @@
+ #include "WebPageInlines.h"
+ #include "WebPreferencesKeys.h"
+ #include "WebProcess.h"
++#include <WebCore/DocumentView.h>
+ #include <WebCore/ImageBuffer.h>
+ #include <WebCore/LocalFrame.h>
+ #include <WebCore/LocalFrameView.h>
+@@ -54,7 +55,10 @@ using namespace WebCore;
+ 
+ DrawingAreaWC::DrawingAreaWC(WebPage& webPage, const WebPageCreationParameters& parameters)
+     : DrawingArea(parameters.drawingAreaIdentifier, webPage)
+-    , m_remoteWCLayerTreeHostProxy(makeUniqueWithoutRefCountedCheck<RemoteWCLayerTreeHostProxy>(webPage, parameters.usesOffscreenRendering))
++    , m_remoteWCLayerTreeHostProxy(makeUniqueWithoutRefCountedCheck<RemoteWCLayerTreeHostProxy>(webPage, parameters.usesOffscreenRendering, [weakThis = WeakPtr(*this)] {
++        if (weakThis)
++            weakThis->sendAllLayersAgain();
++    }))
+     , m_layerFactory(*this)
+     , m_updateRenderingTimer(*this, &DrawingAreaWC::updateRendering)
+     , m_commitQueue(WorkQueue::create("DrawingAreaWC CommitQueue"_s))
+@@ -72,6 +76,23 @@ GraphicsLayerFactory* DrawingAreaWC::graphicsLayerFactory()
+     return &m_layerFactory;
+ }
+ 
++// The GPU process is gone and the next one knows none of our layers.
++void DrawingAreaWC::sendAllLayersAgain()
++{
++    // A layer that is being painted forgets at the end that it has to be painted, so this would be lost.
++    if (m_isPaintingLayers) {
++        m_didLoseLayersWhilePainting = true;
++        return;
++    }
++    m_updateInfo = { };
++    m_needsWholePicture = true;
++    for (auto* layer = m_liveGraphicsLayers.head(); layer; layer = layer->next()) {
++        m_updateInfo.addedLayers.append(*layer->primaryLayerID());
++        layer->noteEverythingChanged();
++    }
++    triggerRenderingUpdate();
++}
++
+ void DrawingAreaWC::updateRootLayers()
+ {
+     for (auto& rootLayer : borrow(m_rootLayers).get()) {
+@@ -92,7 +113,8 @@ void DrawingAreaWC::setRootCompositingLayer(WebCore::Frame& frame, GraphicsLayer
+         if (rootLayer.frameID == frame.frameID())
+             rootLayer.contentLayer = rootGraphicsLayer;
+     }
+-    if (rootGraphicsLayer)
++    m_needsWholePicture = true;
++    if (rootGraphicsLayer && frame.isMainFrame())
+         send(Messages::DrawingAreaProxy::EnterAcceleratedCompositingMode(m_backingStoreStateID, { }));
+     updateRootLayers();
+ }
+@@ -110,6 +132,13 @@ void DrawingAreaWC::addRootFrame(WebCore::FrameIdentifier frameID)
+     });
+ }
+ 
++void DrawingAreaWC::removeRootFrame(WebCore::FrameIdentifier frameID)
++{
++    m_rootLayers.removeAllMatching([frameID] (const auto& layer) {
++        return layer.frameID == frameID;
++    });
++}
++
+ void DrawingAreaWC::attachViewOverlayGraphicsLayer(WebCore::FrameIdentifier frameID, GraphicsLayer* layer)
+ {
+     if (auto* layerInfo = rootLayerInfoWithFrameIdentifier(frameID)) {
+@@ -144,6 +173,7 @@ void DrawingAreaWC::setLayerTreeStateIsFrozen(bool isFrozen)
+ void DrawingAreaWC::updateGeometryWC(uint64_t backingStoreStateID, IntSize viewSize, float deviceScaleFactor, float intrinsicDeviceScaleFactor)
+ {
+     m_backingStoreStateID = backingStoreStateID;
++    m_needsWholePicture = true;
+     m_webPage->setDeviceScaleFactor(deviceScaleFactor);
+     m_webPage->setIntrinsicDeviceScaleFactor(intrinsicDeviceScaleFactor);
+     m_webPage->setSize(viewSize);
+@@ -222,7 +252,9 @@ bool DrawingAreaWC::isCompositingMode()
+     auto& mainWebFrame = m_webPage->mainWebFrame();
+     if (!mainWebFrame.isRootFrame())
+         return true;
+-    return rootLayerInfoWithFrameIdentifier(mainWebFrame.frameID())->contentLayer;
++    // The page can lose its main frame to another process while it runs its scripts for this frame.
++    auto* rootLayer = rootLayerInfoWithFrameIdentifier(mainWebFrame.frameID());
++    return rootLayer && rootLayer->contentLayer;
+ }
+ 
+ void DrawingAreaWC::updateRendering()
+@@ -246,6 +278,14 @@ void DrawingAreaWC::updateRendering()
+     m_waitDidUpdate = true;
+ 
+     Ref webPage = m_webPage.get();
++    // What is painted and what shows it have to be connected to the same GPU process, before the first layer is painted
++    // below. If the tiles went to one that is gone, the next one would get them empty, and nothing would tell this page
++    // to paint them again.
++    if (webPage->corePage()->settings().acceleratedCompositingEnabled()) {
++        protect(webPage->ensureRemoteRenderingBackendProxy())->ensureBackendCreated();
++        m_remoteWCLayerTreeHostProxy->connect();
++    }
++    m_isPaintingLayers = true;
+     webPage->updateRendering();
+     webPage->flushPendingEditorStateUpdate();
+ 
+@@ -259,11 +299,23 @@ void DrawingAreaWC::updateRendering()
+         sendUpdateAC();
+     else
+         sendUpdateNonAC();
++
++    m_isPaintingLayers = false;
++    if (std::exchange(m_didLoseLayersWhilePainting, false))
++        sendAllLayersAgain();
+ }
+ 
+ void DrawingAreaWC::sendUpdateAC()
+ {
+     bool didProcessMainFrame = false;
++    m_rootLayers.removeAllMatching([] (const auto& layer) {
++        return !WebProcess::singleton().webFrame(layer.frameID);
++    });
++    if (m_rootLayers.isEmpty()) {
++        // No picture will come back that would end this update.
++        displayDidRefresh();
++        return;
++    }
+     Borrow rootLayers = m_rootLayers;
+     for (size_t i = 0; i < rootLayers->size(); i++) {
+         auto& rootLayer = rootLayers.get()[i];
+@@ -276,14 +328,19 @@ void DrawingAreaWC::sendUpdateAC()
+         bool isMainFrame = frame->isMainFrame();
+         didProcessMainFrame = didProcessMainFrame || isMainFrame;
+         bool willCallDisplayDidRefresh = isMainFrame || (!didProcessMainFrame && isLastFrame);
++        std::optional<WebCore::FrameIdentifier> hostedFrameID;
++        if (m_updateInfo.remoteContextHostedIdentifier)
++            hostedFrameID = rootLayer.frameID;
+         IntSize size;
+         if (isMainFrame)
+             size = m_webPage->size();
+         else
+-            size = frame->size();
++            size = frame->coreLocalFrame() && frame->coreLocalFrame()->view() ? frame->coreLocalFrame()->view()->size() : IntSize { };
+         FloatSize viewport { size };
+         viewport.scale(m_webPage->intrinsicDeviceScaleFactor());
+         m_updateInfo.viewport = WebCore::expandedIntSize(viewport);
++        bool whole = !hostedFrameID && std::exchange(m_needsWholePicture, false);
++        m_updateInfo.needsWholePicture = whole;
+         updateRootLayerDeviceScaleFactor(rootLayer.layer);
+         rootLayer.layer->flushCompositingStateForThisLayerOnly();
+ 
+@@ -294,22 +351,30 @@ void DrawingAreaWC::sendUpdateAC()
+ 
+         auto fence = m_webPage->ensureRemoteRenderingBackendProxy().flushImageBuffers();
+ 
+-        m_commitQueue->dispatch([this, weakThis = WeakPtr(*this), stateID = m_backingStoreStateID, updateInfo = std::exchange(m_updateInfo, { }), fence = WTF::move(fence), willCallDisplayDidRefresh]() mutable {
+-            fence();
+-            RunLoop::mainSingleton().dispatch([this, weakThis = WTF::move(weakThis), stateID, updateInfo = WTF::move(updateInfo), willCallDisplayDidRefresh]() mutable {
++        m_commitQueue->dispatch([this, weakThis = WeakPtr(*this), stateID = m_backingStoreStateID, updateInfo = std::exchange(m_updateInfo, { }), fence = WTF::move(fence), willCallDisplayDidRefresh, hostedFrameID, whole]() mutable {
++            bool painted = fence();
++            RunLoop::mainSingleton().dispatch([this, weakThis = WTF::move(weakThis), stateID, updateInfo = WTF::move(updateInfo), willCallDisplayDidRefresh, hostedFrameID, whole, painted]() mutable {
+                 if (!weakThis)
+                     return;
+-                m_remoteWCLayerTreeHostProxy->update(WTF::move(updateInfo), [this, weakThis = WTF::move(weakThis), stateID, willCallDisplayDidRefresh](std::optional<UpdateInfo> updateInfo) {
++                m_remoteWCLayerTreeHostProxy->update(WTF::move(updateInfo), [this, weakThis = WTF::move(weakThis), stateID, willCallDisplayDidRefresh, hostedFrameID, whole](std::optional<UpdateInfo> updateInfo) {
+                     if (!weakThis)
+                         return;
++                    // The parent shows this picture as part of its own.
++                    if (hostedFrameID)
++                        send(Messages::DrawingAreaProxy::HostedFrameDidDraw(*hostedFrameID));
+                     if (updateInfo && stateID == m_backingStoreStateID) {
+                         ASSERT(willCallDisplayDidRefresh);
+                         send(Messages::DrawingAreaProxy::Update(m_backingStoreStateID, WTF::move(*updateInfo)));
+                         return;
+                     }
++                    // This picture is lost, or the whole one that was asked for could not be made.
++                    if (updateInfo || whole)
++                        m_needsWholePicture = true;
+                     if (willCallDisplayDidRefresh)
+                         displayDidRefresh();
+                 });
++                if (!painted)
++                    sendAllLayersAgain();
+             });
+         });
+     }
+diff --git a/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.h b/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.h
+index c8281d5142..86ae233cc4 100644
+--- a/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.h
++++ b/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.h
+@@ -66,10 +66,12 @@ private:
+     void updateGeometryWC(uint64_t, WebCore::IntSize, float deviceScaleFactor, float intrinsicDeviceScaleFactor) override;
+     void setRootCompositingLayer(WebCore::Frame&, WebCore::GraphicsLayer*) override;
+     void addRootFrame(WebCore::FrameIdentifier) override;
++    void removeRootFrame(WebCore::FrameIdentifier) override;
+     void attachViewOverlayGraphicsLayer(WebCore::FrameIdentifier, WebCore::GraphicsLayer*) override;
+     void updatePreferences(const WebPreferencesStore&) override;
+     bool shouldUseTiledBackingForFrameView(const WebCore::LocalFrameView&) const override;
+     void displayDidRefresh(MonotonicTime = MonotonicTime::now()) override;
++    void hostedFrameDidDraw() override { triggerRenderingUpdate(); }
+     // GraphicsLayerWC::Observer
+     void graphicsLayerAdded(GraphicsLayerWC&) override;
+     void graphicsLayerRemoved(GraphicsLayerWC&) override;
+@@ -81,6 +83,7 @@ private:
+     void sendUpdateAC();
+     void sendUpdateNonAC();
+     void updateRootLayers();
++    void sendAllLayersAgain();
+     void updateRootLayerDeviceScaleFactor(WebCore::GraphicsLayer&);
+ 
+     struct RootLayerInfo {
+@@ -102,6 +105,9 @@ private:
+     bool m_inUpdateRendering { false };
+     bool m_waitDidUpdate { false };
+     bool m_isForceRepaintCompletionHandlerDeferred { false };
++    bool m_needsWholePicture { true };
++    bool m_isPaintingLayers { false };
++    bool m_didLoseLayersWhilePainting { false };
+     WCUpdateInfo m_updateInfo;
+     Vector<RootLayerInfo, 1> m_rootLayers;
+     const Ref<WorkQueue> m_commitQueue;
+diff --git a/Source/WebKit/WebProcess/WebPage/wc/GraphicsLayerWC.cpp b/Source/WebKit/WebProcess/WebPage/wc/GraphicsLayerWC.cpp
+index e14c7b48a8..ddfd558266 100644
+--- a/Source/WebKit/WebProcess/WebPage/wc/GraphicsLayerWC.cpp
++++ b/Source/WebKit/WebProcess/WebPage/wc/GraphicsLayerWC.cpp
+@@ -536,6 +536,19 @@ void GraphicsLayerWC::noteLayerPropertyChanged(OptionSet<WCLayerChange> flags, S
+         client().notifyFlushRequired(this);
+ }
+ 
++void GraphicsLayerWC::noteEverythingChanged()
++{
++    using enum WCLayerChange;
++    m_tiledBacking->setSize(m_size);
++    OptionSet<WCLayerChange> changes { Children, MaskLayer, ReplicaLayer, Position, AnchorPoint, Size, BoundsOrigin, MasksToBounds,
++        ContentsRectClipsDescendants, ShowDebugBorder, ShowRepaintCounter, ContentsVisible, BackfaceVisibility, Preserves3D, SolidColor,
++        DebugBorderColor, Opacity, DebugBorderWidth, RepaintCount, ContentsRect, Background, Transform, ChildrenTransform, Filters,
++        BackdropFilters, BackdropFiltersRect, ContentsClippingRect, PlatformLayer };
++    if (m_hostIdentifier)
++        changes.add(RemoteFrame);
++    noteLayerPropertyChanged(changes);
++}
++
+ void GraphicsLayerWC::flushCompositingState(const FloatRect& passedVisibleRect)
+ {
+     // passedVisibleRect doesn't contain the scrollbar area. Inflate it.
+diff --git a/Source/WebKit/WebProcess/WebPage/wc/GraphicsLayerWC.h b/Source/WebKit/WebProcess/WebPage/wc/GraphicsLayerWC.h
+index bf335bec02..db31c0ec82 100644
+--- a/Source/WebKit/WebProcess/WebPage/wc/GraphicsLayerWC.h
++++ b/Source/WebKit/WebProcess/WebPage/wc/GraphicsLayerWC.h
+@@ -101,6 +101,7 @@ public:
+     void flushCompositingState(const WebCore::FloatRect& clipRect) override;
+     void flushCompositingStateForThisLayerOnly() override;
+     WebCore::TiledBacking* tiledBacking() const override;
++    void noteEverythingChanged();
+     void setShadowPath(const WebCore::Path&) override { }
+ 
+ protected:
+diff --git a/Source/WebKit/WebProcess/WebPage/wc/WCTileGrid.cpp b/Source/WebKit/WebProcess/WebPage/wc/WCTileGrid.cpp
+index f4df3ed41d..85959f72a0 100644
+--- a/Source/WebKit/WebProcess/WebPage/wc/WCTileGrid.cpp
++++ b/Source/WebKit/WebProcess/WebPage/wc/WCTileGrid.cpp
+@@ -88,7 +88,8 @@ WebCore::IntSize WCTileGrid::tileSizeFromPixelSize(const WebCore::IntSize& size)
+ 
+ WebCore::IntSize WCTileGrid::tilePixelSize() const
+ {
+-    return { 512, 512 };
++    // Every tile that a change touches paints the page again, so a window should need one or two.
++    return { 2048, 1024 };
+ }
+ 
+ void WCTileGrid::addDirtyRect(const WebCore::IntRect& dirtyRect)
+diff --git a/Source/WebKit/WebProcess/WebPage/wc/WCUpdateInfo.h b/Source/WebKit/WebProcess/WebPage/wc/WCUpdateInfo.h
+index cf0ba75b7b..2c43db0741 100644
+--- a/Source/WebKit/WebProcess/WebPage/wc/WCUpdateInfo.h
++++ b/Source/WebKit/WebProcess/WebPage/wc/WCUpdateInfo.h
+@@ -128,6 +128,8 @@ struct WCUpdateInfo {
+     Vector<WebCore::PlatformLayerIdentifier> addedLayers;
+     Vector<WebCore::PlatformLayerIdentifier> removedLayers;
+     Vector<WCLayerUpdateInfo> changedLayers;
++    // The window may not have the last picture any more: send all of this one, not just what differs.
++    bool needsWholePicture { false };
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/WebKit/WebProcess/WebPage/wc/WCUpdateInfo.serialization.in b/Source/WebKit/WebProcess/WebPage/wc/WCUpdateInfo.serialization.in
+index 9337647fa7..c140d12d56 100644
+--- a/Source/WebKit/WebProcess/WebPage/wc/WCUpdateInfo.serialization.in
++++ b/Source/WebKit/WebProcess/WebPage/wc/WCUpdateInfo.serialization.in
+@@ -116,6 +116,7 @@ struct WebKit::WCUpdateInfo {
+     Vector<WebCore::PlatformLayerIdentifier> addedLayers;
+     Vector<WebCore::PlatformLayerIdentifier> removedLayers;
+     Vector<WebKit::WCLayerUpdateInfo> changedLayers;
++    bool needsWholePicture;
+ }
+ 
+ #endif

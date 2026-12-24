@@ -54,9 +54,9 @@ http.createServer((req, res) => {
     case '/multipart': { res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=next' }); const part = (n) => { const b = bmp(n); return Buffer.concat([Buffer.from(`--next\r\nContent-Type: image/bmp\r\nContent-Length: ${b.length}\r\n\r\n`), b, Buffer.from('\r\n')]); }; return res.end(Buffer.concat([part(10), part(20), Buffer.from('--next--\r\n')])); }
   }
   res.writeHead(404); res.end();
-}).listen(0, '127.0.0.1', function () {
+}).listen(0, '127.0.0.1', function heard() {
   // Browsers refuse some ports up to 10080, and Windows may hand those out.
-  if (this.address().port > 10080) console.log(this.address().port); else this.close(() => this.listen(0, '127.0.0.1'));
+  if (this.address().port > 10080) console.log(this.address().port); else this.close(() => this.listen(0, '127.0.0.1', heard));
 });
 process.stdin.on('end', () => process.exit(0));
 process.stdin.on('error', () => process.exit(0));

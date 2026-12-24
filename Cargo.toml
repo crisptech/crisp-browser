@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/crisp-guard", "crates/crisp-block", "crates/crisp-shell"]
 
 [workspace.package]
-version = "0.22.0"
+version = "0.23.0"
 edition = "2024"
 authors = ["Crisp Tech"]
 license = "MIT"

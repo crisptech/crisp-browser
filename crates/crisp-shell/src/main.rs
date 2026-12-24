@@ -1,7 +1,7 @@
 //! crisp: the Crisp browser.
 //!
 //! Usage: `crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB]
-//! [--revoked-list FILE] [--dangerous-sites FILE] [--known-sites FILE] [--compositing]`
+//! [--revoked-list FILE] [--dangerous-sites FILE] [--known-sites FILE] [--no-site-isolation]`
 //!
 //! - `URL`: page to open (anything the address bar accepts, including a search).
 //! - `--profile DIR`: where cookies, cache and site data are kept.
@@ -17,8 +17,8 @@
 //!   `crisp-revoked.bin` next to crisp.exe.
 //! - `--dangerous-sites FILE`, `--known-sites FILE`: lists of sites (scripts\site-lists.py). Default:
 //!   `crisp-dangerous.bin` and `crisp-known.bin` next to crisp.exe.
-//! - `--compositing`: turn GPU compositing on (it renders a black page in the current
-//!   WebKit Cairo build, so it is off by default).
+//! - `--no-site-isolation`: keep frames from other sites in the page's own process, and draw without
+//!   the GPU process (as before 0.23.0). Only for finding out whether a problem comes from there.
 //!
 //! WebKit2.dll is found through `CRISP_WEBKIT_BIN`, next to crisp.exe, or in this repo's
 //! `third_party\WebKit\WebKitBuild\Release\bin`.
@@ -65,7 +65,7 @@ use std::path::PathBuf;
 fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, String> {
     let mut url = None;
     let mut profile = None;
-    let mut compositing = false;
+    let mut site_isolation = true;
     let mut filters = Vec::new();
     let mut no_block = false;
     let mut ram_cap_mb = None;
@@ -76,7 +76,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     while let Some(a) = args.next() {
         match a.as_str() {
             "--profile" => profile = Some(PathBuf::from(args.next().ok_or("--profile needs a folder")?)),
-            "--compositing" => compositing = true,
+            "--no-site-isolation" => site_isolation = false,
             "--filters" => filters.push(PathBuf::from(args.next().ok_or("--filters needs a file")?)),
             "--no-block" => no_block = true,
             "--revoked-list" => revoked_list = Some(PathBuf::from(args.next().ok_or("--revoked-list needs a file")?)),
@@ -100,7 +100,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     if let Some(pid) = after_pid {
         update::wait_for(pid);
     }
-    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), compositing, filters, ram_cap_mb, revoked_list, dangerous_sites, known_sites })
+    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), site_isolation, filters, ram_cap_mb, revoked_list, dangerous_sites, known_sites })
 }
 
 fn main() {
@@ -135,18 +135,18 @@ mod tests {
     }
 
     #[test]
-    fn parses_url_profile_and_compositing() {
-        let o = parse(&["example.com", "--profile", r"C:\tmp\p", "--compositing"]).unwrap();
+    fn parses_url_profile_and_site_isolation() {
+        let o = parse(&["example.com", "--profile", r"C:\tmp\p", "--no-site-isolation"]).unwrap();
         assert_eq!(o.url.as_deref(), Some("https://example.com"));
         assert_eq!(o.profile, PathBuf::from(r"C:\tmp\p"));
-        assert!(o.compositing);
+        assert!(!o.site_isolation);
     }
 
     #[test]
     fn defaults() {
         let o = parse(&[]).unwrap();
         assert_eq!(o.url, None);
-        assert!(!o.compositing);
+        assert!(o.site_isolation, "on unless it is turned off");
         assert!(o.profile.ends_with(r"Crisp\Profile"));
         assert_eq!(o.ram_cap_mb, None, "the saved setting or the default applies");
     }

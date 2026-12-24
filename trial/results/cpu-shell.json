@@ -412,5 +412,214 @@
                                                    "crispThreads":  19
                                                }
                              }
-               }
+               },
+    "iso-isooff":  {
+                       "date":  "2026-12-23T17:36:28",
+                       "seconds":  25,
+                       "settle":  12,
+                       "pages":  {
+                                     "blank":  {
+                                                   "title":  "Crisp",
+                                                   "cpuMsPerMinute":  {
+                                                                          "conhost":  0,
+                                                                          "WebKitNetworkProcess":  0,
+                                                                          "WebKitWebProcess":  37,
+                                                                          "WebKitGPUProcess":  0,
+                                                                          "crisp":  75
+                                                                      },
+                                                   "crispBusiestThreadMsPerMinute":  75,
+                                                   "crispThreads":  19
+                                               },
+                                     "static":  {
+                                                    "title":  "Static - Crisp",
+                                                    "cpuMsPerMinute":  {
+                                                                           "WebKitGPUProcess":  0,
+                                                                           "WebKitWebProcess":  37,
+                                                                           "conhost":  0,
+                                                                           "WebKitNetworkProcess":  0,
+                                                                           "crisp":  75
+                                                                       },
+                                                    "crispBusiestThreadMsPerMinute":  37,
+                                                    "crispThreads":  19
+                                                },
+                                     "wikipedia":  {
+                                                       "title":  "Web browser - Wikipedia - Crisp",
+                                                       "cpuMsPerMinute":  {
+                                                                              "conhost":  0,
+                                                                              "WebKitNetworkProcess":  0,
+                                                                              "WebKitWebProcess":  4381,
+                                                                              "WebKitGPUProcess":  1498,
+                                                                              "crisp":  1460
+                                                                          },
+                                                       "crispBusiestThreadMsPerMinute":  749,
+                                                       "crispThreads":  19
+                                                   }
+                                 }
+                   },
+    "iso-isoold":  {
+                       "date":  "2026-12-23T17:38:30",
+                       "seconds":  25,
+                       "settle":  12,
+                       "pages":  {
+                                     "blank":  {
+                                                   "title":  "Crisp",
+                                                   "cpuMsPerMinute":  {
+                                                                          "conhost":  0,
+                                                                          "WebKitWebProcess":  37,
+                                                                          "crisp":  75,
+                                                                          "WebKitNetworkProcess":  0,
+                                                                          "WebKitGPUProcess":  75
+                                                                      },
+                                                   "crispBusiestThreadMsPerMinute":  37,
+                                                   "crispThreads":  19
+                                               },
+                                     "static":  {
+                                                    "title":  "Static - Crisp",
+                                                    "cpuMsPerMinute":  {
+                                                                           "conhost":  0,
+                                                                           "crisp":  112,
+                                                                           "WebKitGPUProcess":  75,
+                                                                           "WebKitWebProcess":  37,
+                                                                           "WebKitNetworkProcess":  0
+                                                                       },
+                                                    "crispBusiestThreadMsPerMinute":  75,
+                                                    "crispThreads":  19
+                                                },
+                                     "wikipedia":  {
+                                                       "title":  "Web browser - Wikipedia - Crisp",
+                                                       "cpuMsPerMinute":  {
+                                                                              "WebKitGPUProcess":  28048,
+                                                                              "WebKitWebProcess":  4375,
+                                                                              "conhost":  0,
+                                                                              "WebKitNetworkProcess":  0,
+                                                                              "crisp":  8227
+                                                                          },
+                                                       "crispBusiestThreadMsPerMinute":  7479,
+                                                       "crispThreads":  19
+                                                   }
+                                 }
+                   },
+    "iso-isoon":  {
+                      "date":  "2026-12-23T17:41:32",
+                      "seconds":  25,
+                      "settle":  12,
+                      "pages":  {
+                                    "blank":  {
+                                                  "title":  "Crisp",
+                                                  "cpuMsPerMinute":  {
+                                                                         "WebKitNetworkProcess":  0,
+                                                                         "conhost":  0,
+                                                                         "WebKitWebProcess":  112,
+                                                                         "crisp":  37,
+                                                                         "WebKitGPUProcess":  0
+                                                                     },
+                                                  "crispBusiestThreadMsPerMinute":  37,
+                                                  "crispThreads":  20
+                                              },
+                                    "static":  {
+                                                   "title":  "Static - Crisp",
+                                                   "cpuMsPerMinute":  {
+                                                                          "conhost":  0,
+                                                                          "crisp":  112,
+                                                                          "WebKitGPUProcess":  112,
+                                                                          "WebKitWebProcess":  37,
+                                                                          "WebKitNetworkProcess":  0
+                                                                      },
+                                                   "crispBusiestThreadMsPerMinute":  112,
+                                                   "crispThreads":  19
+                                               },
+                                    "wikipedia":  {
+                                                      "title":  "Crisp",
+                                                      "cpuMsPerMinute":  {
+                                                                             "crisp":  6253,
+                                                                             "WebKitGPUProcess":  8500
+                                                                         },
+                                                      "crispBusiestThreadMsPerMinute":  4044,
+                                                      "crispThreads":  15
+                                                  }
+                                }
+                  },
+    "isooff":  {
+                   "date":  "2026-12-23T20:10:49",
+                   "seconds":  40,
+                   "settle":  15,
+                   "pages":  {
+                                 "blank":  {
+                                               "title":  "Crisp",
+                                               "cpuMsPerMinute":  {
+                                                                      "conhost":  0,
+                                                                      "WebKitGPUProcess":  0,
+                                                                      "crisp":  117,
+                                                                      "WebKitNetworkProcess":  0,
+                                                                      "WebKitWebProcess":  0
+                                                                  },
+                                               "crispBusiestThreadMsPerMinute":  117,
+                                               "crispThreads":  17
+                                           },
+                                 "static":  {
+                                                "title":  "Static - Crisp",
+                                                "cpuMsPerMinute":  {
+                                                                       "conhost":  0,
+                                                                       "WebKitWebProcess":  0,
+                                                                       "crisp":  140,
+                                                                       "WebKitNetworkProcess":  0,
+                                                                       "WebKitGPUProcess":  0
+                                                                   },
+                                                "crispBusiestThreadMsPerMinute":  140,
+                                                "crispThreads":  19
+                                            },
+                                 "wikipedia":  {
+                                                   "title":  "Crisp",
+                                                   "cpuMsPerMinute":  {
+                                                                          "crisp":  1918,
+                                                                          "conhost":  0,
+                                                                          "WebKitGPUProcess":  1333
+                                                                      },
+                                                   "crispBusiestThreadMsPerMinute":  819,
+                                                   "crispThreads":  16
+                                               }
+                             }
+               },
+    "isoon":  {
+                  "date":  "2026-12-23T20:14:23",
+                  "seconds":  40,
+                  "settle":  15,
+                  "pages":  {
+                                "blank":  {
+                                              "title":  "Crisp",
+                                              "cpuMsPerMinute":  {
+                                                                     "WebKitWebProcess":  211,
+                                                                     "WebKitGPUProcess":  492,
+                                                                     "conhost":  23,
+                                                                     "crisp":  9108
+                                                                 },
+                                              "crispBusiestThreadMsPerMinute":  8499,
+                                              "crispThreads":  14
+                                          },
+                                "static":  {
+                                               "title":  "Static - Crisp",
+                                               "cpuMsPerMinute":  {
+                                                                      "crisp":  70,
+                                                                      "conhost":  0,
+                                                                      "WebKitNetworkProcess":  0,
+                                                                      "WebKitWebProcess":  23,
+                                                                      "WebKitGPUProcess":  70
+                                                                  },
+                                               "crispBusiestThreadMsPerMinute":  70,
+                                               "crispThreads":  18
+                                           },
+                                "wikipedia":  {
+                                                  "title":  "Crisp",
+                                                  "cpuMsPerMinute":  {
+                                                                         "WebKitWebProcess":  6693,
+                                                                         "conhost":  0,
+                                                                         "WebKitGPUProcess":  14369,
+                                                                         "crisp":  7232,
+                                                                         "WebKitNetworkProcess":  562
+                                                                     },
+                                                  "crispBusiestThreadMsPerMinute":  6459,
+                                                  "crispThreads":  19
+                                              }
+                            }
+              }
 }

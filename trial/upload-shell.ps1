@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'shell-lib.ps1')
 $repo = Split-Path $PSScriptRoot -Parent
 if (-not $Exe) { $Exe = Join-Path $repo 'target\release\crisp.exe' }
-$profile = Join-Path $env:TEMP "crisp-upload-$(Get-Date -Format yyyyMMddHHmmss)"
+$profile = Join-Path $env:TEMP "crisp-upload-$(Get-Date -Format yyyyMMddHHmmss)-$PID"
 $dir = Join-Path $profile 'my files'
 New-Item -ItemType Directory -Force $dir, "$dir\sub" | Out-Null
 # 3 MB whose bytes differ everywhere, a small text with a name outside ASCII, and an empty file.
@@ -101,10 +101,12 @@ try {
 
   # Folder uploads are off in WebKit on Windows (DirectoryUploadEnabled), so a folder input is a plain
   # file input. upload.rs refuses a folder window if an update turns them on.
+  # The form's page writes its own address into the box when it is done, over one typed in the same moment.
+  Wait { [U]::Text([U]::GetDlgItem($main, 110)) -like '*/form' } 10 | Out-Null; Start-Sleep -Milliseconds 300
   Go "$base/"; Wait { (Title) -eq 'Uploads - Crisp' } 10 | Out-Null; Start-Sleep -Milliseconds 800
   Reset
   Click 50 170
-  $d = Dialog 4
+  $d = Dialog
   $said = if ($d -ne [IntPtr]::Zero) { [U]::Text($d) } else { '' }
   if ($d -ne [IntPtr]::Zero) { Cancel $d }
   $g = Has 'folder' 5

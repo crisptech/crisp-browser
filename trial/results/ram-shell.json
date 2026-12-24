@@ -1,6 +1,6 @@
 ﻿{
     "engine":  "crisp-shell (WebKit Cairo build)",
-    "when":  "2026-12-15T22:14:26.0471025-05:00",
+    "when":  "2026-12-24T05:42:35.8445832-05:00",
     "ramCapMB":  "default 1000",
     "settleSeconds":  20,
     "urls":  [
@@ -30,43 +30,43 @@
                       "label":  "blank",
                       "tabs":  1,
                       "pageProcesses":  1,
-                      "privateWsMB":  40.71,
+                      "privateWsMB":  69.3,
                       "processes":  7
                   },
                   {
                       "label":  "1 live",
                       "tabs":  1,
                       "pageProcesses":  1,
-                      "privateWsMB":  119.35,
+                      "privateWsMB":  192.73,
                       "processes":  7
                   },
                   {
                       "label":  "5 live",
                       "tabs":  5,
-                      "pageProcesses":  4,
-                      "privateWsMB":  901.32,
-                      "processes":  13
+                      "pageProcesses":  3,
+                      "privateWsMB":  699.43,
+                      "processes":  11
                   },
                   {
                       "label":  "10 live",
                       "tabs":  10,
                       "pageProcesses":  7,
-                      "privateWsMB":  943.36,
+                      "privateWsMB":  934.95,
                       "processes":  19
                   },
                   {
                       "label":  "20 live",
                       "tabs":  20,
-                      "pageProcesses":  4,
-                      "privateWsMB":  686.93,
-                      "processes":  13
+                      "pageProcesses":  5,
+                      "privateWsMB":  864.7,
+                      "processes":  15
                   },
                   {
                       "label":  "20 open, 3 live",
                       "tabs":  3,
-                      "pageProcesses":  1,
-                      "privateWsMB":  440.95,
-                      "processes":  7
+                      "pageProcesses":  2,
+                      "privateWsMB":  605.21,
+                      "processes":  9
                   }
               ]
 }

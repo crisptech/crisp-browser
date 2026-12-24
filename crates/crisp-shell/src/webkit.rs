@@ -50,6 +50,7 @@ webkit_api! {
     WKURLCreateWithUTF8CString: fn(*const u8) -> Ref;
     WKURLCopyString: fn(Ref) -> Ref;
     WKContextConfigurationCreate: fn() -> Ref;
+    WKContextConfigurationSetPrewarmsProcessesAutomatically: fn(Ref, bool);
     WKContextCreateWithConfiguration: fn(Ref) -> Ref;
     WKWebsiteDataStoreConfigurationCreate: fn() -> Ref;
     WKWebsiteDataStoreConfigurationSetGeneralStorageDirectory: fn(Ref, Ref);
@@ -63,6 +64,7 @@ webkit_api! {
     WKPreferencesCreate: fn() -> Ref;
     WKPreferencesSetAcceleratedCompositingEnabled: fn(Ref, bool);
     WKPreferencesSetTabsToLinks: fn(Ref, bool);
+    WKPreferencesSetExperimentalFeatureForKey: fn(Ref, bool, Ref);
     WKPageConfigurationCreate: fn() -> Ref;
     WKPageConfigurationSetContext: fn(Ref, Ref);
     WKPageConfigurationSetPreferences: fn(Ref, Ref);
@@ -92,6 +94,7 @@ webkit_api! {
     WKViewSetIsInWindow: fn(Ref, bool);
     // Patch 0030: what prefers-color-scheme tells the page.
     WKViewSetUseDarkAppearance: fn(Ref, bool);
+    WKViewSetUsesOffscreenRendering: fn(Ref, bool);
     WKPageLoadURL: fn(Ref, Ref);
     WKPageReload: fn(Ref);
     WKPageStopLoading: fn(Ref);

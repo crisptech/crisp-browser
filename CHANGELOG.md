@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.23.0 - 2026-12-24
+
+- Parts of a page that come from another site (ads, embedded players, sign-in boxes) run in a process of their own. Code that
+  breaks out of WebKit in one of them no longer finds the page around it in its memory. All such parts of one tab
+  usually share one process: they are separated from the page, not from each other.
+- Such a part can draw only itself. A test build whose part tries once a second to draw over the whole window, or into other
+  parts, got nothing on the screen in 80 looks each; with the two defences taken out it did in 80 of 80 and at least 51 of 80.
+- If the process that draws the pages ends, the picture comes back whole. In a test that ends it at 24 exact points, twice in a
+  row, all 24 were right again in three rounds (72 of 72). The first version of this drawing managed 1 of 24.
+- The price is memory: 6% more with 20 tabs awake (3,187 MB against 2,998), 218 MB against 144 for the first page. The default limit of
+  1,000 MB still holds (865 MB with 20 tabs open). Speedometer 3.1 is
+  the same within its spread (medians of 6 runs in turns: 18.8 with it, 18.5 without, on a busy PC). A page with an animation
+  uses more of the processor: 7.6 to 9.7 s per minute against 5.7 to 6.6. Moving things run at 61 frames per second (0.22.0: 63), but
+  on a busy PC they stutter for a moment more often: 5 of 36 readings were below 50 frames per second, against 1 of 36.
+- Fixed: videos shared one volume. A video that opened set all others to full volume for a moment, muted ones too, and muting
+  one silenced the rest. Each has its own now: a tone at volume 0.001 beside ten muted videos stays at 0.00013, where 0.22.0's
+  code jumped to 0.13.
+- `--no-site-isolation` turns the separate processes off. The option `--compositing` is gone: it showed a black page.
+- For developers: `trial\quiet.ps1` mutes everything a test starts through Windows' volume mixer.
+- For developers: `trial\frames-shell.ps1` (22 checks), `trial\attack-shell.ps1`, `trial\loss-shell.ps1` and `trial\engine-hooks.py`, a
+  test build of the engine that plays a frame that was taken over, ends the drawing process at an exact point, and draws for
+  screens at 125% and 150%.
+
 ## 0.22.0 - 2026-12-23
 
 - Crisp warns about dangerous sites. It carries a list of 878,946 names known for phishing, malware and scams (HaGeZi's

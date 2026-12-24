@@ -17,11 +17,12 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-23 with WebKit commit 47ee477c0 (0.22.0):
+All of these checks passed again on 2026-12-24 with WebKit commit 47ee477c0 (0.23.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
 | Page processes sandboxed | **Yes, with gaps.** The page process runs in an AppContainer (Windows' app sandbox) with no capabilities, in a job that allows it no other processes. Of 7 things an exploited page might try, it is blocked from all 7 (5 in 0.3.0, 0 in 0.2.0): reading or writing your files, writing your registry, changing the browser's memory, taking its handles, starting programs and connecting to the network (`trial\probe-shell.ps1`). A page from the web cannot get local files through WebKit's network process either: that process serves `file:` addresses only to a page process the browser opened a local file in, and only from that file's drive or network share (a test build that makes a web page skip its own checks read a local file before this fix and is refused after). **Gaps:** a local HTML file you open yourself can still read other files on its drive, as in other browsers. If the AppContainer cannot be used, the page process falls back to 0.3.0's Low integrity sandbox (5 of 7). | 4 of 6 (renderers at Untrusted integrity with a restricted token, which also blocks most file reads) |
+| Other sites inside a page | **In a process of their own, with a gap.** Parts of a page that come from another site (ads, embedded players, sign-in boxes) no longer run in the page's process, so code that breaks out of WebKit there does not find the page's contents, or what you type into it, in its own memory. Such a frame can draw only itself. In a test build whose frame process sends pictures for the whole window, or draws itself into other frames by guessing their numbers, 0 of 80 looks at the window showed anything wrong; with the two defences taken out, 80 and at least 51 of 80 did (`trial\attack-shell.ps1`, `trial\frames-shell.ps1`). **Gap:** on real sites all frames of a tab that are not from the page's own site share one extra process. They are separated from the page, not from each other. | Every site in a process of its own |
 | Network process sandboxed | **Yes, with gaps.** WebKit's network process, which fetches every page and keeps the cookie database, runs at Low integrity with a restricted token, in a job that allows it no other processes. Of the same 7 checks it is blocked from 6 (5 in 0.11.0 to 0.13.1, 0 before): reading or writing your files, writing your registry, changing the browser's memory, taking its handles and starting programs (`trial\probe-shell.ps1 -Process network`). The seventh, opening network connections, is its job. When you open a local file, the browser process opens it for the network process, after checking that the tab may read it. A file you pick for an upload is handed over the same way: a handle that can only read that one file, usable only for the page process it was picked for. A test build whose network process asked for files it should not get was given 2 of 32: the two requests for a file the open local page may read. **Gaps:** it can read folders that every account on the PC may read, which by default includes second drives such as D:. While a tab shows a local file, it can ask for other files on that file's drive. Other programs of yours that run at Low integrity can open the network process. If the restricted token cannot be used, it falls back to Low integrity (5 of 7). | Sandboxed |
 | GPU process sandboxed | **Yes.** WebKit's GPU process, which draws every page from the drawing commands page processes send it, runs in its own AppContainer with no capabilities, in a job that allows it no other processes. It is blocked from all 7 checks (0 before; `trial\probe-shell.ps1 -Process gpu`). Its AppContainer is not the page process's, so a page process cannot open it either (its access list names only your account, administrators, the system and its own AppContainer). WebGL and the 2D canvas still draw and read back (`trial\gpu-shell.ps1`, 4 of 4). If the AppContainer cannot be used, it falls back to Low integrity. | Sandboxed |
 | Exploit protections | 13 of 16 (8 in 0.1.0): DEP, ASLR and Control Flow Guard on in all 4 processes, Arbitrary Code Guard on in the network process. The WebKit processes also block legacy DLL injection points and DLLs from network shares or low-integrity files, and inherit only their IPC handle (`trial\security-shell.ps1`, `trial\mitigations-shell.ps1`). Arbitrary Code Guard cannot go on in the page process while it runs a JavaScript JIT. WebKit's third-party libraries (curl, LibreSSL, SQLite and others from vcpkg) are not built with Control Flow Guard yet. | 22 of 28 |
@@ -52,9 +53,6 @@ The warning at the top goes when all of these are true:
 | Pages, the network process and the GPU process are sandboxed | Yes, with the gaps in the table |
 | Someone outside Crisp Tech has looked for holes in the sandbox and the passwords | No |
 
-One known gap is not on that list because it takes longer: parts of a page that come from another site
-(ads, embedded players) run in the same process as the page itself. In Brave they get their own.
-
 Crisp's 96 beats Brave's 66 on idle traffic (0 servers against 10) and on the sandbox (30 of 30
 against 20). The sandbox points count sandboxed processes, not what they can still do: Crisp's
 page and GPU processes pass all 7 probe checks and its network process 6.
@@ -74,7 +72,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.22.0: 119 files, 105.7 MB zipped, 224.2 MB unpacked): `crisp.exe`,
+- Contents (0.23.0: 119 files, 105.7 MB zipped, 224.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -83,7 +81,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,571 places in 0.22.0), so the zip does not carry the builder's
+  path of the same length (3,571 places in 0.23.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -350,7 +348,7 @@ Invoke-WebRequest https://easylist.to/easylist/easyprivacy.txt -OutFile target\r
 
 Without them the status bar says "Ad blocking off" and pages load unfiltered.
 
-`crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--revoked-list FILE] [--dangerous-sites FILE] [--known-sites FILE] [--compositing]`
+`crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--revoked-list FILE] [--dangerous-sites FILE] [--known-sites FILE] [--no-site-isolation]`
 
 - `URL`: a web address or search words, the same as the address bar.
 - `--profile DIR`: where settings, bookmarks, history, cookies, cache and site data are kept. Default
@@ -367,8 +365,8 @@ Without them the status bar says "Ad blocking off" and pages load unfiltered.
 - `--dangerous-sites FILE`, `--known-sites FILE`: the lists of dangerous and of well-known sites to use.
   Default: `crisp-dangerous.bin` and `crisp-known.bin` next to `crisp.exe`. A build from source has none
   until you run `scripts\site-lists.py` and copy them there.
-- `--compositing`: turn GPU compositing on. It is off by default because it shows a black page
-  in the current WebKit build.
+- `--no-site-isolation`: run frames from other sites in the process of the page around them, as up to 0.22.0. Saves
+  memory, and gives up the protection described under "Security status".
 - WebKit2.dll is found through the `CRISP_WEBKIT_BIN` folder, next to `crisp.exe`, or in this
   repo's `third_party\WebKit\WebKitBuild\Release\bin`.
 
@@ -626,6 +624,11 @@ noise: 687 against 3,019 MB at 20 tabs. Control Flow Guard costs about 2.5 MB at
 measurable with tabs: in a same-day run with it forced off, 20 tabs took 3,507 MB against
 3,429 MB with it on.
 
+Since 0.23.0 frames from other sites have a process of their own, which takes memory: on 2026-12-24 the same 20 pages took 3,187 MB with every
+tab awake, against 2,998 with `--no-site-isolation`, and one page 218 MB against 144. With the default cap 20 tabs took 677 and 865 MB in
+two runs, under the 1,000 MB limit; which tabs sleep at that moment decides.
+Speed, processor time and frame rate are in `docs/perf/0.23.0-site-isolation.md`.
+
 Ad and tracker blocking with EasyList plus EasyPrivacy (one run each, 20 seconds per page,
 11 "reading" sites from `trial\sites.json`, `node trial\run-block.js <crisp|crisp-noblock|brave>`).
 Counts are what reached the network through a logging proxy. Brave's own background traffic
@@ -657,8 +660,9 @@ Security checks (the results feed the "Security status" table above):
 
 - Run any of the shell tests with `powershell -File trial\quiet.ps1 -Script trial\<name>.ps1` to keep them
   off your screen: they run on a separate desktop that is never shown, at low priority, with a
-  CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors). `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (35 runs in four lanes side by side, about 6
+  CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors). They are muted through
+  Windows' volume mixer, which remembers that for the copy tested. `clipboard-shell.ps1` still uses your clipboard.
+- `trial\check-all.ps1` runs all of these that way (38 runs in four lanes side by side, about 6
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -667,6 +671,14 @@ Security checks (the results feed the "Security status" table above):
   names, a connection cut off, a refused certificate, downloads a page starts by itself, the Save As
   dialog (also with 40 MB on the way while it is open), stopping, closing the tab or the browser, and the network process dying. Files only go to a
   temporary folder.
+- `trial\frames-shell.ps1 -Part draw|change`: pages with frames from other sites (13 and 9 checks, about a minute each):
+  one process per site, every frame in its place at its size, clicks, typing and the wheel inside frames, nothing stale
+  while pages and window sizes change, 150 frames that come and go, and drawing again after the GPU process was ended twice.
+- `trial\attack-shell.ps1` and `trial\frames-shell.ps1 -Dpi 120|144` need an engine built with test hooks
+  (`python trial\engine-hooks.py on`, build, test, `off`, build again). The first plays a frame that was taken over and tries to draw over the page
+  and over other frames; the second draws for a screen at 125% or 150%. `trial\loss-shell.ps1 -Folder <folder>` needs it too: the GPU process
+  ends itself at an exact tile, painting or picture, twice in a row, and the page has to come back whole (24 points used, about 4 seconds each).
+  Never ship an engine with the hooks in it.
 - `trial\drop-shell.ps1`: what Crisp says when a connection fails (10 checks, about 10 seconds): a local server hangs up
   in four ways and refuses or offers outdated encryption in four others.
 - `trial\net-shell.ps1`: everything a local server sends reaches the page, whole and in order (12 checks,
@@ -738,7 +750,8 @@ Security checks (the results feed the "Security status" table above):
   audible) and reads Windows' per-application audio meter: the sound must reach the browser
   process at the volume the page set, and the page process must have no audio session (about
   20 seconds). `-Clip colors.webm` plays the same tone in Opus; `-Clip mse` plays it through
-  Media Source, from `trial\media\colors-v.mp4` and `colors-a.mp4` appended by the page.
+  Media Source, from `trial\media\colors-v.mp4` and `colors-a.mp4` appended by the page; `-Clip many`
+  opens and closes ten muted videos next to the tone, which must stay as quiet as it is.
 - `trial\timer-shell.ps1`: whether timers and messages in a page arrive on time, and whether a page that keeps
   changing stays at about 60 frames per second (10 checks, about 10 seconds; 0.19.0 passes 3).
 - `trial\speedometer.ps1`: Speedometer 3.1 from browserbench.org in Crisp or Brave, with the time spent in scripts
@@ -984,6 +997,20 @@ defined, because many sites hide the others.
 
 0041 tells a site that hung up from one with outdated encryption. curl has one error code for both.
 
+0042 lets frames from other sites run in processes of their own (WebKit's "site isolation", which on Windows showed a black
+page). The GPU process puts the picture of a tab together from the parts that each process draws, reads it back and hands it to
+crisp.exe, which draws it like any other page. Only the area that changed is drawn and read. It works at every screen scaling, during a change of size and
+after the GPU process has ended: a page brings its connections up to date before it paints, and paints everything again when
+the process ended while it was painting. A frame's process may only send its own part, and the numbers that name the parts are random, so
+that a frame cannot draw into another one. All tabs are drawn in one graphics context: WebKit gave each its own but shared the
+temporary surfaces between them, which mixed up blurred elements and the page as soon as two tabs had some.
+
+0043 repairs what such frames lost on Windows: the mouse wheel, typing and clicks. A form sent from one is
+still known as a form, so the question about plain HTTP comes, and pages saved as .mhtml keep their frames.
+
+0044 gives each video its own volume. All shared the program's volume in Windows before: a new video set the others to
+full for a moment, muted ones too, and a muted one silenced the rest.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 25 GB of disk.
@@ -1027,8 +1054,8 @@ The security titles are a guess by keywords, because WebKit does not label them.
 its 25 patches 19 fit as they were, 2 were merged and 4 needed a hand, and the result equals the source
 0.13.0 shipped with. It also runs every step on a small made-up repository.
 
-Known issues in the Cairo build: GPU compositing shows a black page, so run with it off
-(`-NoCompositing`). Text, fonts, SVG, CSS and PNG, JPEG and WebP images all draw.
+Known issue in the Cairo build: WebKit's own test browser (MiniBrowser) shows a black page with GPU compositing on, so run it
+with `-NoCompositing`. crisp.exe is not affected: it reads the finished picture back from the GPU process (0042).
 
 ## Engine trial
 
@@ -1091,7 +1118,8 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    playback inside that sandbox (done), YouTube playback (done: Media Source Extensions with
    H.264; VP9 and AV1 next), a sandbox for the network process (done: a restricted
    token, 6 of 7 probe checks blocked; the seventh is network access), a sandbox for the
-   GPU process (done: an AppContainer, 7 of 7), video calls (WebRTC), speed
+   GPU process (done: an AppContainer, 7 of 7), processes of their own for frames from other sites (done,
+   with one gap: those of one tab share one), video calls (WebRTC), speed
    (62% of Brave on Speedometer in 0.20.0, 40% before).
 6. **De-Google over time:** zero Google contact from day one. Google-written libraries still
    inside (ANGLE for GPU graphics; libwebp, brotli, woff2, highway and libjxl for image, font

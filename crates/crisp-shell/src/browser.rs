@@ -123,7 +123,8 @@ const THEMES: [(theme::Choice, &str); 3] = [(theme::Choice::System, "Match Windo
 pub struct Options {
     pub url: Option<String>,
     pub profile: PathBuf,
-    pub compositing: bool,
+    /// Frames from other sites run in a process of their own.
+    pub site_isolation: bool,
     /// Filter list files for ad and tracker blocking; empty turns blocking off.
     pub filters: Vec<PathBuf>,
     /// List of revoked certificates; None uses the one next to crisp.exe.
@@ -652,6 +653,9 @@ fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
     // SAFETY: WebKit C API calls on objects created here; strings are released after use.
     unsafe {
         let ctx_conf = (wk.WKContextConfigurationCreate)();
+        // With site isolation WebKit would keep two empty processes ready. They only make the first page with
+        // frames faster (0.1 s), and take memory all the time.
+        (wk.WKContextConfigurationSetPrewarmsProcessesAutomatically)(ctx_conf, false);
         let context = (wk.WKContextCreateWithConfiguration)(ctx_conf);
         wk.release(ctx_conf);
 
@@ -676,8 +680,11 @@ fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
         crate::automation::use_test_net(wk, store);
 
         let preferences = (wk.WKPreferencesCreate)();
-        // GPU compositing renders a black page in the Cairo build, so it is off by default.
-        (wk.WKPreferencesSetAcceleratedCompositingEnabled)(preferences, opts.compositing);
+        // Frames from other sites can only be drawn by putting the page together in the GPU process.
+        (wk.WKPreferencesSetAcceleratedCompositingEnabled)(preferences, opts.site_isolation);
+        let feature = wk.string("SiteIsolationEnabled");
+        (wk.WKPreferencesSetExperimentalFeatureForKey)(preferences, opts.site_isolation, feature);
+        wk.release(feature);
         // Without it the Tab key passes over links.
         (wk.WKPreferencesSetTabsToLinks)(preferences, true);
         (context, preferences, store)
@@ -787,11 +794,16 @@ fn create_view(config: Option<Ref>, id: usize) -> Option<(Ref, Ref, HWND)> {
             c
         });
         let view = (wk.WKViewCreate)(RECT::default(), conf, parent);
+        // The GPU process hands its picture back and this process draws it: a window that belongs to
+        // this process cannot be drawn into by one that is sandboxed. Without compositing it is not used.
+        (wk.WKViewSetUsesOffscreenRendering)(view, true);
         (wk.WKViewSetUseDarkAppearance)(view, theme::palette().dark);
         if own_config {
             wk.release(conf);
         }
         let page = (wk.WKViewGetPage)(view);
+        #[cfg(feature = "automation")]
+        crate::automation::mute(page);
         let hwnd = (wk.WKViewGetWindow)(view);
         install_clients(page, id);
         ShowWindow(hwnd, SW_HIDE);

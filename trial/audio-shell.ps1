@@ -2,18 +2,19 @@
 # process decodes, the browser process (crisp.exe) plays through the default audio device.
 # A local page plays media/colors.mp4 (a 440 Hz tone) at volume 0.001 (about -78 dB, inaudible)
 # and Windows' per-application audio meter and volume are read while it plays. Passes when
-# crisp.exe has an audio session with a peak above zero and the volume the page set, no page
+# crisp.exe plays the tone at the volume the page set, no page
 # process has one, and the clip plays to its end. -Clip colors.webm plays the same tone in Opus
-# (WebM, VP9 video) instead of AAC; -Clip mse plays the AAC tone through Media Source
+# (WebM, VP9 video) instead of AAC; -Clip many plays the tone while ten muted videos open and close next to it: the tone
+# must stay as quiet as it is and go on, because each video has its own volume; -Clip mse plays the AAC tone through Media Source
 # (media/colors-v.mp4 and colors-a.mp4 appended by the page, as YouTube does).
-# Throwaway profile. About 20 s.
-param([int]$PlaySeconds = 6, [ValidateSet('colors.mp4', 'colors.webm', 'mse')][string]$Clip = 'colors.mp4')
+# Throwaway profile. About 20 s. Start it through quiet.ps1, which mutes it for the case that it fails.
+param([int]$PlaySeconds = 6, [ValidateSet('colors.mp4', 'colors.webm', 'mse', 'many')][string]$Clip = 'colors.mp4', [string]$Exe)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
-$exe = Join-Path $repo 'target\release\crisp.exe'
-$profile = Join-Path $root "profiles\audio-$(Get-Date -Format yyyyMMddHHmmss)"
+$exe = if ($Exe) { $Exe } else { Join-Path $repo 'target\release\crisp.exe' }
+$profile = Join-Path $root "profiles\audio-$PID-$(Get-Date -Format yyyyMMddHHmmss)"
 $site = Join-Path $profile 'site'
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp", $site | Out-Null
 if ($Clip -eq 'mse') {
@@ -32,6 +33,19 @@ source.addEventListener('sourceopen', async () => {
   await Promise.all([feed('video/mp4; codecs="avc1.4D400D"', 'colors-v.mp4'), feed('audio/mp4; codecs="mp4a.40.2"', 'colors-a.mp4')]);
   source.endOfStream();
   c.play().catch(e => document.title = 'play refused ' + e.name);
+}, { once: true });
+'@
+} elseif ($Clip -eq 'many') {
+  Copy-Item (Join-Path $root 'media\colors.mp4') $site
+  $video = '<video id="c" src="colors.mp4" width="320"></video>'
+  $start = @'
+c.play().catch(e => document.title = 'play refused ' + e.name);
+c.addEventListener('playing', async () => {
+  for (let i = 0; i < 10; i++) {
+    const v = document.createElement('video'); v.src = 'colors.mp4?' + i; v.muted = true; v.width = 160; document.body.append(v);
+    await v.play().catch(e => document.title = 'play refused ' + e.name);
+    await new Promise(resolve => setTimeout(resolve, 200)); v.remove(); v.removeAttribute('src'); v.load();
+  }
 }, { once: true });
 '@
 } else {
@@ -137,16 +151,16 @@ $psi.EnvironmentVariables['LOCALAPPDATA'] = "$profile\AppData\Local"
 $psi.EnvironmentVariables['APPDATA'] = "$profile\AppData\Roaming"
 $psi.EnvironmentVariables['TEMP'] = "$profile\Temp"; $psi.EnvironmentVariables['TMP'] = "$profile\Temp"
 $p = [Diagnostics.Process]::Start($psi)
-$browserPeak = 0.0; $pagePeak = 0.0; $browserSession = $false; $pageSession = $false; $browserVolume = -1.0
+$loudest = 0.0; $levels = @(); $round = 0; $pages = @(); $pagePeak = 0.0; $browserSession = $false; $pageSession = $false
 try {
   $title = ''
   $t0 = Get-Date
   while (((Get-Date) - $t0).TotalSeconds -lt ($PlaySeconds + 15)) {
-    Start-Sleep -Milliseconds 100; $p.Refresh(); $title = $p.MainWindowTitle
-    $pages = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id) AND Name='WebKitWebProcess.exe'" | ForEach-Object { [uint32]$_.ProcessId })
+    Start-Sleep -Milliseconds 10; if ($round++ % 20 -eq 0) { $p.Refresh(); $title = $p.MainWindowTitle
+    $pages = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id) AND Name='WebKitWebProcess.exe'" | ForEach-Object { [uint32]$_.ProcessId }) }
     $peaks = [AudioMeter]::Peaks()
     foreach ($id in $peaks.Keys) {
-      if ($id -eq $p.Id) { $browserSession = $true; $browserPeak = [Math]::Max($browserPeak, $peaks[$id]); $browserVolume = [AudioMeter]::Volumes[$id] }
+      if ($id -eq $p.Id) { $browserSession = $true; $levels += $peaks[$id] * [AudioMeter]::Volumes[$id] }
       if ($pages -contains $id) { $pageSession = $true; $pagePeak = [Math]::Max($pagePeak, $peaks[$id]) }
     }
     if ($title -clike 'ended *' -or $title -clike 'error*' -or $title -clike 'play refused*') { break }
@@ -156,7 +170,13 @@ try {
   $server.StandardInput.Close(); if (-not $server.WaitForExit(3000)) { $server.Kill() }
 }
 "title: $title"
-"browser process (crisp.exe): audio session $browserSession, peak $([Math]::Round($browserPeak, 6)) (before volume), session volume $([Math]::Round($browserVolume, 6)) (page asked for 0.001)"
+# What would come out of the speakers: the meter times the program's volume. The tone's own peak is 0.13 to 0.16.
+$loudest = ($levels | Measure-Object -Maximum).Maximum
+$from = 0; while ($from -lt $levels.Count -and $levels[$from] -le 0) { $from++ }
+$to = $levels.Count - 1; while ($to -gt $from -and $levels[$to] -le 0) { $to-- }
+$played = @(if ($from -lt $to) { $levels[$from..$to] }); $silent = @($played | Where-Object { $_ -le 0 }).Count
+$loud = @($played | Where-Object { $_ -gt 0.0002 }).Count
+"browser process (crisp.exe): audio session $browserSession, loudest $([Math]::Round($loudest, 6)) (0.00013 to 0.00016 expected), $($played.Count) readings, $silent silent, $loud too loud"
 "page process: audio session $pageSession, peak $([Math]::Round($pagePeak, 6))"
-$ok = $browserSession -and $browserPeak -gt 0 -and [Math]::Abs($browserVolume - 0.001) -lt 0.0001 -and -not $pageSession -and $title -clike 'ended *'
+$ok = $browserSession -and $loudest -gt 0.0001 -and -not $loud -and $played.Count -gt 20 -and $silent -le $played.Count / 10 -and -not $pageSession -and $title -clike 'ended *'
 if ($ok) { 'PASS: sound played through the browser process' } else { 'FAIL' }
