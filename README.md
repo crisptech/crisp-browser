@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-24 with WebKit commit 47ee477c0 (0.23.0):
+All of these checks passed again on 2026-12-24 with WebKit commit 47ee477c0 (0.23.1):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -72,7 +72,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.23.0: 119 files, 105.7 MB zipped, 224.2 MB unpacked): `crisp.exe`,
+- Contents (0.23.1: 119 files, 105.7 MB zipped, 224.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -81,7 +81,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,571 places in 0.23.0), so the zip does not carry the builder's
+  path of the same length (3,571 places in 0.23.1), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -247,7 +247,7 @@ How well this works, measured on 2026-12-23 by comparing names only (no listed s
 | `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) updates on request (`src/update.rs`), downloads (`src/downloads.rs`), the right-click menu (`src/menu.rs`) the list of revoked certificates (`src/revoked.rs`) and the lists of dangerous and well-known sites (`src/sites.rs`). v0 works; see below. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. Network blocking works in crisp-shell; element hiding and scriptlets are not wired in yet. |
-| `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`), `site-lists.py` (builds the lists of dangerous and well-known sites; needs the WebKit build). |
+| `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`), `site-lists.py` (builds the lists of dangerous and well-known sites; needs the WebKit build), `trim-link-cache.py` (deletes what the linker's cache no longer needs; every WebKit build runs it). |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
 
 ## crisp-guard
@@ -660,7 +660,8 @@ Security checks (the results feed the "Security status" table above):
 
 - Run any of the shell tests with `powershell -File trial\quiet.ps1 -Script trial\<name>.ps1` to keep them
   off your screen: they run on a separate desktop that is never shown, at low priority, with a
-  CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors). They are muted through
+  CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors, and
+  `-NormalPriority` helps when other programs are busy: at low priority the checks then fail for want of processor time). They are muted through
   Windows' volume mixer, which remembers that for the copy tested. `clipboard-shell.ps1` still uses your clipboard.
 - `trial\check-all.ps1` runs all of these that way (38 runs in four lanes side by side, about 6
   minutes), then the speed test, and lists what failed.
@@ -1011,6 +1012,9 @@ still known as a form, so the question about plain HTTP comes, and pages saved a
 0044 gives each video its own volume. All shared the program's volume in Windows before: a new video set the others to
 full for a moment, muted ones too, and a muted one silenced the rest.
 
+0045 lets a page start its next frame while the one before is still on its way to the window. A picture passes through three
+processes, and on a busy PC any of them may have to wait for its turn; before, the page waited for all of them.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 25 GB of disk.
@@ -1026,7 +1030,7 @@ powershell -File trial\smoke-minibrowser.ps1 -NoCompositing   # opens a page, sc
 The build script turns vcpkg's usage reporting off and keeps every download and cache inside
 `third_party/`. The patches fit WebKit commit 47ee477c0 (2026-12-20) only, so fetch that commit
 rather than the newest one. About 45 minutes of build time on a 16-thread machine, 13 GB build
-folder, 5.2 GB for link-time optimization, 3.1 GB library cache.
+folder, 5 to 10 GB for link-time optimization, 3.1 GB library cache.
 
 ### Keeping WebKit up to date
 

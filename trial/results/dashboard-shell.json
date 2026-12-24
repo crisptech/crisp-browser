@@ -12,20 +12,20 @@
     "facts":  {
                   "score":  "95 / 100",
                   "guardScore":  95,
-                  "memoryLine":  "Using 191 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "memoryLine":  "Using 224 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
                   "rows":  {
                                "parts":  5,
                                "processes":  4,
                                "connections":  3
                            },
                   "guardProcesses":  4,
-                  "afterApply":  "Using 191 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "afterApply":  "Using 224 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
                   "settingsFile":  "# Crisp settings. Changed from the Menu, the privacy dashboard and the Downloads and History windows. ram-cap-mb=500",
                   "blankPageCpuMsPerMinute":  {
-                                                  "dashboardNeverOpened":  156,
-                                                  "dashboardOpen":  843
+                                                  "dashboardNeverOpened":  281,
+                                                  "dashboardOpen":  437
                                               },
                   "afterRestart":  "Using 73 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
-                  "withOverride":  "Using 160 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
+                  "withOverride":  "Using 198 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
               }
 }

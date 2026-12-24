@@ -1,0 +1,104 @@
+diff --git a/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.cpp b/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.cpp
+index 8931571dec..ae69408a77 100644
+--- a/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.cpp
++++ b/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.cpp
+@@ -230,7 +230,7 @@ void DrawingAreaWC::scroll(const IntRect& scrollRect, const IntSize& scrollDelta
+ void DrawingAreaWC::updateRenderingWithForcedRepaintAsync(WebPage&, CompletionHandler<void()>&& completionHandler)
+ {
+     m_forceRepaintCompletionHandler = WTF::move(completionHandler);
+-    m_isForceRepaintCompletionHandlerDeferred = m_waitDidUpdate;
++    m_framesBeforeForcedRepaint = m_framesOnTheWay;
+     setNeedsDisplay();
+ }
+ 
+@@ -276,6 +276,7 @@ void DrawingAreaWC::updateRendering()
+ 
+     ASSERT(!m_waitDidUpdate);
+     m_waitDidUpdate = true;
++    ++m_framesOnTheWay;
+ 
+     Ref webPage = m_webPage.get();
+     // What is painted and what shows it have to be connected to the same GPU process, before the first layer is painted
+@@ -295,7 +296,12 @@ void DrawingAreaWC::updateRendering()
+ 
+     willStartRenderingUpdateDisplay();
+ 
+-    if (isCompositingMode())
++    // A composition passes through three processes on its way to the window. On a busy PC each may have to wait for its
++    // turn, so the next frame does not wait for all of them: another may start while one is on its way. Pictures that
++    // go straight to the window go one by one, or one could overtake a composition.
++    bool isComposition = isCompositingMode();
++    m_framesOnTheWayLimit = isComposition ? 2 : 1;
++    if (isComposition)
+         sendUpdateAC();
+     else
+         sendUpdateNonAC();
+@@ -303,6 +309,7 @@ void DrawingAreaWC::updateRendering()
+     m_isPaintingLayers = false;
+     if (std::exchange(m_didLoseLayersWhilePainting, false))
+         sendAllLayersAgain();
++    letNextFrameStart();
+ }
+ 
+ void DrawingAreaWC::sendUpdateAC()
+@@ -362,7 +369,8 @@ void DrawingAreaWC::sendUpdateAC()
+                     // The parent shows this picture as part of its own.
+                     if (hostedFrameID)
+                         send(Messages::DrawingAreaProxy::HostedFrameDidDraw(*hostedFrameID));
+-                    if (updateInfo && stateID == m_backingStoreStateID) {
++                    // A page that is no longer composed may have sent the window a newer picture already.
++                    if (updateInfo && stateID == m_backingStoreStateID && isCompositingMode()) {
+                         ASSERT(willCallDisplayDidRefresh);
+                         send(Messages::DrawingAreaProxy::Update(m_backingStoreStateID, WTF::move(*updateInfo)));
+                         return;
+@@ -490,15 +498,24 @@ RefPtr<ImageBuffer> DrawingAreaWC::createImageBuffer(FloatSize size, float devic
+ 
+ void DrawingAreaWC::displayDidRefresh(MonotonicTime)
+ {
+-    m_waitDidUpdate = false;
++    if (m_framesOnTheWay)
++        --m_framesOnTheWay;
+     didCompleteRenderingUpdateDisplay();
+     didCompleteRenderingFrame();
+     if (m_forceRepaintCompletionHandler) {
+-        if (m_isForceRepaintCompletionHandlerDeferred)
+-            m_isForceRepaintCompletionHandlerDeferred = false;
++        if (m_framesBeforeForcedRepaint)
++            --m_framesBeforeForcedRepaint;
+         else
+             m_forceRepaintCompletionHandler();
+     }
++    letNextFrameStart();
++}
++
++void DrawingAreaWC::letNextFrameStart()
++{
++    if (!m_waitDidUpdate || m_framesOnTheWay >= m_framesOnTheWayLimit)
++        return;
++    m_waitDidUpdate = false;
+     if (m_hasDeferredRenderingUpdate) {
+         m_hasDeferredRenderingUpdate = false;
+         triggerRenderingUpdate();
+diff --git a/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.h b/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.h
+index 86ae233cc4..da00ccb09f 100644
+--- a/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.h
++++ b/Source/WebKit/WebProcess/WebPage/wc/DrawingAreaWC.h
+@@ -84,6 +84,7 @@ private:
+     void sendUpdateNonAC();
+     void updateRootLayers();
+     void sendAllLayersAgain();
++    void letNextFrameStart();
+     void updateRootLayerDeviceScaleFactor(WebCore::GraphicsLayer&);
+ 
+     struct RootLayerInfo {
+@@ -104,7 +105,9 @@ private:
+     bool m_hasDeferredRenderingUpdate { false };
+     bool m_inUpdateRendering { false };
+     bool m_waitDidUpdate { false };
+-    bool m_isForceRepaintCompletionHandlerDeferred { false };
++    unsigned m_framesOnTheWay { 0 };
++    unsigned m_framesOnTheWayLimit { 1 };
++    unsigned m_framesBeforeForcedRepaint { 0 };
+     bool m_needsWholePicture { true };
+     bool m_isPaintingLayers { false };
+     bool m_didLoseLayersWhilePainting { false };

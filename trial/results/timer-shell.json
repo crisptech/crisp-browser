@@ -12,10 +12,10 @@
                    "frames per second during an animation":  true
                },
     "ms":  {
-               "frame":  0,
+               "frame":  1,
                "word":  1,
-               "message":  0.01,
-               "short":  6.36,
+               "message":  0.07,
+               "short":  6.4,
                "ten":  12,
                "fifty":  52,
                "early":  0,

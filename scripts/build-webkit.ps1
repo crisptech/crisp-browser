@@ -89,4 +89,6 @@ $p.WaitForExit()
 $mins = ((Get-Date) - $t0).TotalMinutes
 "exit code $($p.ExitCode) after {0:N1} minutes" -f $mins
 Get-Content $log -Tail 15
+# The linker keeps what it made for a week, 5 GB for each full build: keep only what the last builds used.
+if ($p.ExitCode -eq 0) { try { & python (Join-Path $PSScriptRoot 'trim-link-cache.py') } catch { "linker cache not trimmed: $_" } }
 exit $p.ExitCode

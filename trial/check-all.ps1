@@ -3,11 +3,12 @@
 # 15% of the processor. Prints one line per check, writes results\check-all.json, and ends with
 # exit code 1 if anything failed. The full output of each check is in tmp\check-all\.
 # The print check, the two mixed and the two sites checks need the test build as well (see mixed-shell.ps1).
-# Usage: powershell -File trial\check-all.ps1 [-Only theme,tls] [-Package] [-NoSpeed] [-Cpus 4-11]
+# Usage: powershell -File trial\check-all.ps1 [-Only theme,tls] [-Package] [-NoSpeed] [-Cpus 4-11] [-NormalPriority]
 #   -Only     just the checks whose name contains one of these words
 #   -Package  also the packaged zip in dist\ (scripts\package.ps1 first)
 #   -Cpus     the logical processors to use (see quiet.ps1): the fast ones, when other programs keep the slow ones busy
-param([string[]]$Only = @(), [switch]$Package, [switch]$NoSpeed, [string]$Cpus = '')
+#   -NormalPriority  as a user's browser runs: on a busy PC the low priority starves the checks, and they fail for it
+param([string[]]$Only = @(), [switch]$Package, [switch]$NoSpeed, [string]$Cpus = '', [switch]$NormalPriority)
 
 $root = $PSScriptRoot
 $out = Join-Path $root 'tmp\check-all'
@@ -31,22 +32,26 @@ $lanes = @(
 if ($Package) { $lanes[3] += , @('package', 'package-shell', '', $counted) }
 
 $one = {
-    param($root, $out, $checks, $cpus)
+    param($root, $out, $checks, $cpus, $normal)
     Set-Location (Split-Path $root -Parent)  # jobs start in Documents
     foreach ($c in $checks) {
         $t = Get-Date
         $file = Join-Path $out "$($c[0]).txt"
-        $more = @(if ($c[2]) { '-Arguments', $c[2] }; if ($cpus) { '-Cpus', $cpus })  # PowerShell drops an empty argument
+        $more = @(if ($c[2]) { '-Arguments', $c[2] }; if ($cpus) { '-Cpus', $cpus }; if ($normal) { '-NormalPriority' })  # PowerShell drops an empty argument
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'quiet.ps1') -Script (Join-Path $root "$($c[1]).ps1") -TimeoutSeconds 420 @more *> $file
         $text = [IO.File]::ReadAllText($file) -replace "`r", ''
         $failed = @($text -split "`n" | Where-Object { $_ -match '^FAIL\b|\bFAIL$' } | ForEach-Object { $_.Trim() })
         [pscustomobject]@{ name = $c[0]; pass = ($text -match $c[3]) -and $failed.Count -eq 0; seconds = [int]((Get-Date) - $t).TotalSeconds; failed = $failed }
     }
 }
+# The checks leave their test profiles behind, so a failure can be looked at. Those of the days before are not needed.
+$old = @(Get-ChildItem -LiteralPath (Join-Path $root 'profiles') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) })
+foreach ($o in $old) { cmd /c rd /s /q "\\?\$($o.FullName)" }
+if ($old.Count) { "deleted $($old.Count) test profiles of the days before" }
 $t0 = Get-Date
 $jobs = foreach ($lane in $lanes) {
     $mine = @($lane | Where-Object { $n = $_[0]; -not $Only -or @($Only -split ',' | Where-Object { $n -like "*$_*" }).Count })
-    if ($mine.Count) { Start-Job -ScriptBlock $one -ArgumentList $root, $out, $mine, $Cpus }
+    if ($mine.Count) { Start-Job -ScriptBlock $one -ArgumentList $root, $out, $mine, $Cpus, ([bool]$NormalPriority) }
 }
 $results = @($jobs | Wait-Job | Receive-Job)
 $jobs | Remove-Job
@@ -55,7 +60,7 @@ foreach ($r in $results | Sort-Object name) {
 }
 $speed = $null
 if (-not $NoSpeed -and -not $Only) {
-    $more = @(if ($Cpus) { '-Cpus', $Cpus })
+    $more = @(if ($Cpus) { '-Cpus', $Cpus }; if ($NormalPriority) { '-NormalPriority' })
     $speed = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'quiet.ps1') -Script (Join-Path $root 'speed-shell.ps1') -Arguments '-Runs 5 -Out check-all-speed.json' -TimeoutSeconds 300 @more | Where-Object { $_ -match '^median' }) -replace '^median: ', ''
     "speed: $speed"
 }

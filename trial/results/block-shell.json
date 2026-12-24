@@ -2,19 +2,19 @@
     {
         "run":  "first start",
         "title":  "tracker:blocked app:loaded",
-        "pageMs":  4713,
-        "blocking":  "288 ms: Blocking 2 rules"
+        "pageMs":  771,
+        "blocking":  "147 ms: Blocking 2 rules"
     },
     {
         "run":  "second start",
         "title":  "tracker:blocked app:loaded",
-        "pageMs":  1835,
-        "blocking":  "281 ms: Blocking 2 rules"
+        "pageMs":  654,
+        "blocking":  "117 ms: Blocking 2 rules"
     },
     {
         "run":  "no-block control",
         "title":  "tracker:loaded app:loaded",
-        "pageMs":  1563,
+        "pageMs":  704,
         "blocking":  "0 ms: Ad blocking off"
     }
 ]

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.23.1 - 2026-12-24
+
+- Fixed: moving things stuttered for a moment more often than before 0.23.0 when the PC was busy. With the same extra load on the
+  processor, 3.0 of 1,000 frames of a changing text came more than 25 ms after the one before; 0.23.0 had 8.5 and 0.22.0 had 2.9. For an
+  animation it is 0.3 against 2.1 and 0.7. It takes no more of the processor (10.3 s per minute against 10.0, within the spread).
+- For developers: `trial\quiet.ps1` and `trial\check-all.ps1` take `-NormalPriority`: at the usual low priority the checks fail for want of
+  processor time when other programs are busy.
+- For developers: test profiles older than a day and what the linker's cache no longer needs are deleted. Together they had grown to
+  104 GB. `scripts\trim-link-cache.py` does the second after every WebKit build.
+
 ## 0.23.0 - 2026-12-24
 
 - Parts of a page that come from another site (ads, embedded players, sign-in boxes) run in a process of their own. Code that

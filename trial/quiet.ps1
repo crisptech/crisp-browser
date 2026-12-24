@@ -8,8 +8,9 @@
 #   powershell -File trial\quiet.ps1 -Script trial\tabs-shell.ps1 [-Arguments '-Name x'] [-Cpu 15]
 # -Cpus 4-11 keeps everything on those logical processors. Without it Windows puts hidden work on the slow
 # efficiency cores of a hybrid processor, which made a WebKit build three times slower.
+# -NormalPriority leaves the priority as a user's browser has it, for measuring frame rates. The CPU limit stays.
 # The clipboard is shared between desktops: do not run clipboard-shell.ps1 while the PC is in use.
-param([Parameter(Mandatory)][string]$Script, [string]$Arguments = '', [int]$Cpu = 15, [int]$TimeoutSeconds = 1800, [string]$Cpus = '')
+param([Parameter(Mandatory)][string]$Script, [string]$Arguments = '', [int]$Cpu = 15, [int]$TimeoutSeconds = 1800, [string]$Cpus = '', [switch]$NormalPriority)
 
 $ErrorActionPreference = 'Stop'
 $Script = (Resolve-Path $Script).Path
@@ -92,7 +93,7 @@ public static class Quiet {
     }
   }
 
-  public static string Run(string command, string outFile, int cpu, int timeoutSeconds, ulong cpus) {
+  public static string Run(string command, string outFile, int cpu, int timeoutSeconds, ulong cpus, bool normal) {
     string name = "CrispTest-" + System.Diagnostics.Process.GetCurrentProcess().Id;
     IntPtr desktop = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
     Check(desktop != IntPtr.Zero, "CreateDesktop");
@@ -106,7 +107,7 @@ public static class Quiet {
       Check(SetUserObjectSecurity(desktop, ref info, sd), "set desktop access");
 
       job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); Check(job != IntPtr.Zero, "CreateJobObject");
-      var limits = new LIMITS(); limits.flags = 0x2000 | 0x20; limits.priority = 0x4000;  // end with this script, below normal
+      var limits = new LIMITS(); limits.flags = 0x2000 | 0x20; limits.priority = normal ? 0x20u : 0x4000u;  // end with this script, below normal
       if (cpus != 0) { limits.flags |= 0x10; limits.affinity = (UIntPtr)cpus; }
       Check(SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits)), "job limits");
       var rate = new RATE(); rate.flags = 1 | 4; rate.rate = (uint)cpu * 100;
@@ -154,7 +155,7 @@ public static class Quiet {
 
 $outFile = [IO.Path]::GetTempFileName()
 try {
-  $summary = [Quiet]::Run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Script`" $Arguments", $outFile, $Cpu, $TimeoutSeconds, $mask)
+  $summary = [Quiet]::Run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Script`" $Arguments", $outFile, $Cpu, $TimeoutSeconds, $mask, [bool]$NormalPriority)
   Get-Content $outFile
   $summary
 } finally { Remove-Item $outFile -Force -ErrorAction SilentlyContinue }
