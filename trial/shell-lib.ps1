@@ -67,6 +67,26 @@ function Shot($h, $name, [switch]$private) {
 function Window($cls, $title = $null, $seconds = 10) { $h = Wait { $w = [U]::Top($script:main, $cls, $title); if ($w -ne [IntPtr]::Zero) { $w } } $seconds; if ($h) { $h } else { [IntPtr]::Zero } }
 function View { [U]::Under($script:main, 'WebKit2WebViewWindowClass') }
 function Title { [U]::Text($script:main) }
+# The second part of the status bar, which only its own process can hand out: its text goes into memory there.
+Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class Status {
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr at, IntPtr size, uint type, uint protect);
+  [DllImport("kernel32.dll")] static extern bool VirtualFreeEx(IntPtr p, IntPtr at, IntPtr size, uint type);
+  [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr p, IntPtr at, byte[] buf, IntPtr size, out IntPtr n);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  public static string Note(uint pid, IntPtr bar) {
+    IntPtr p = OpenProcess(0x0018, false, pid), n; if (p == IntPtr.Zero) return "no access";
+    IntPtr at = VirtualAllocEx(p, IntPtr.Zero, (IntPtr)8192, 0x3000, 4);
+    long len = (long)SendMessageW(bar, 0x040D, (IntPtr)1, at) & 0xFFFF; var buf = new byte[Math.Min(len, 4000) * 2];
+    ReadProcessMemory(p, at, buf, (IntPtr)buf.Length, out n); VirtualFreeEx(p, at, IntPtr.Zero, 0x8000); CloseHandle(p);
+    return Encoding.Unicode.GetString(buf);
+  }
+}
+'@
+function Note { [Status]::Note([uint32]$script:p.Id, [U]::Under($script:main, 'msctls_statusbar32')) }
 function TabCount { [int][U]::Send([U]::Under($script:main, 'SysTabControl32'), 0x1304, 0, 0) }
 function Command($id) { [U]::PostMessage($script:main, 0x0111, [IntPtr]$id, [IntPtr]::Zero) | Out-Null }
 function Post($h, $msg, $w, $x, $y) { [U]::PostMessage($h, $msg, [IntPtr]$w, [IntPtr](($y -shl 16) -bor $x)) | Out-Null; Start-Sleep -Milliseconds 60 }

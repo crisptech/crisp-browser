@@ -1,0 +1,499 @@
+diff --git a/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.cpp b/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.cpp
+index 5c773ed3de..29b9a1f8f3 100644
+--- a/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.cpp
+@@ -48,6 +48,9 @@ bool NetworkBroadcastChannelRegistry::isOriginAllowedForConnection(IPC::Connecti
+     if (!webProcessConnection)
+         return false;
+ 
++    if (!webProcessConnection->hostsDomain(WebCore::RegistrableDomain { origin.clientOrigin }))
++        return false;
++
+     WebCore::RegistrableDomain registrableDomain { origin.topOrigin };
+     return NetworkProcess::singleton().allowsFirstPartyForCookies(webProcessConnection->webProcessIdentifier(), registrableDomain);
+ }
+diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+index 6bbab8f398..8ec504cc26 100644
+--- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+@@ -589,10 +589,14 @@ void NetworkConnectionToWebProcess::queryLocalNetworkAccessPermission(std::optio
+     protect(NetworkProcess::singleton().parentProcessConnection())->sendWithAsyncReply(Messages::NetworkProcessProxy::QueryLocalNetworkAccessPermission(sessionID(), webPageProxyID, origin, addressSpace), WTF::move(completion));
+ }
+ 
+-void NetworkConnectionToWebProcess::createSocketChannel(const ResourceRequest& request, const String& protocol, WebSocketIdentifier identifier, WebPageProxyIdentifier webPageProxyID, std::optional<FrameIdentifier> frameID, std::optional<PageIdentifier> pageID, IPC::Untrusted<WebCore::ClientOrigin>&& untrustedClientOrigin, bool hadMainFrameMainResourcePrivateRelayed, bool allowPrivacyProxy, OptionSet<AdvancedPrivacyProtections> advancedPrivacyProtections, WebCore::StoredCredentialsPolicy storedCredentialsPolicy, WebCore::IsInitiatedByWorker isInitiatedByWorker)
++void NetworkConnectionToWebProcess::createSocketChannel(const ResourceRequest& requestFromPage, const String& protocol, WebSocketIdentifier identifier, WebPageProxyIdentifier webPageProxyID, std::optional<FrameIdentifier> frameID, std::optional<PageIdentifier> pageID, IPC::Untrusted<WebCore::ClientOrigin>&& untrustedClientOrigin, bool hadMainFrameMainResourcePrivateRelayed, bool allowPrivacyProxy, OptionSet<AdvancedPrivacyProtections> advancedPrivacyProtections, WebCore::StoredCredentialsPolicy storedCredentialsPolicy, WebCore::IsInitiatedByWorker isInitiatedByWorker)
+ {
+     auto clientOrigin = WTF::move(untrustedClientOrigin).unsafeExtractWithoutValidation(IPC::UnvalidatedReason::NeedsReview);
+ 
++    ResourceRequest request { requestFromPage };
++    if (claimsSiteItDoesNotHost(request.firstPartyForCookies(), request.url()))
++        request.setAllowCookies(false);
++
+     MESSAGE_CHECK(request.url().isValid());
+     MESSAGE_CHECK(request.url().protocolIs("ws"_s) || request.url().protocolIs("wss"_s));
+     MESSAGE_CHECK(NetworkProcess::singleton().allowsFirstPartyForCookies(m_webProcessIdentifier, request.firstPartyForCookies()));
+@@ -1271,6 +1275,12 @@ bool NetworkConnectionToWebProcess::hostsDomain(const RegistrableDomain& domain)
+     return !m_hostedDomains || domain.isEmpty() || m_hostedDomains->contains(domain);
+ }
+ 
++bool NetworkConnectionToWebProcess::claimsSiteItDoesNotHost(const URL& firstParty, const URL& url) const
++{
++    RegistrableDomain domain { url };
++    return !hostsDomain(domain) && domain == RegistrableDomain { firstParty };
++}
++
+ // An empty first party domain (such as about:blank) is acceptable at the IPC layer but does not permit cookie use,
+ // unless it is a file URL accessing cookies for another URL without a registrable domain.
+ static bool allowsCookieAccess(const URL& firstParty, const URL& url)
+diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
+index 80fbbe78ab..84d0fd391f 100644
+--- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
++++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
+@@ -207,6 +207,9 @@ public:
+     void keepProfiledScriptForTesting(String&& json);
+ #endif
+     bool mayHostAnyDomain() const { return !m_hostedDomains; }
++    std::optional<HashSet<WebCore::RegistrableDomain>> hostedDomains() const { return m_hostedDomains; }
++    // Under site isolation the process of a frame may name the page's site as first party, but is not that site.
++    bool claimsSiteItDoesNotHost(const URL& firstParty, const URL&) const;
+ 
+     PAL::SessionID sessionID() const { return m_sessionID; }
+     NetworkSession* networkSession();
+diff --git a/Source/WebKit/NetworkProcess/NetworkLoadParameters.h b/Source/WebKit/NetworkProcess/NetworkLoadParameters.h
+index f16f06af38..0b91d38b05 100644
+--- a/Source/WebKit/NetworkProcess/NetworkLoadParameters.h
++++ b/Source/WebKit/NetworkProcess/NetworkLoadParameters.h
+@@ -96,6 +96,9 @@ struct NetworkLoadParameters {
+ 
+     // The web process the load is for. The UI process opens local files only for a web process that may read them.
+     Markable<WebCore::ProcessIdentifier> webProcessIdentifier { };
++
++    // A navigation takes the cookies along of a site its web process does not host. The answer goes to a process that hosts it.
++    bool answerWaitsForHostingProcess { false };
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+index 6a054a19cf..eb8603aee8 100644
+--- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+@@ -641,6 +641,8 @@ void NetworkProcess::createNetworkConnectionToWebProcess(ProcessIdentifier ident
+                     allowedSites = iter->value.domains;
+             }
+         }
++        auto hostedSites = connection->hostedDomains();
++        session->storageManager().updateHostedSitesForConnection(connection->connection().uniqueID(), WTF::move(hostedSites));
+         session->storageManager().startReceivingMessageFromConnection(connection->connection(), WTF::move(allowedSites), connection->sharedPreferencesForWebProcessValue());
+     }
+ }
+@@ -753,8 +755,14 @@ bool NetworkProcess::hostsDomain(WebCore::ProcessIdentifier processIdentifier, c
+ // Dropped when the connection does not exist yet: NetworkProcessConnectionParameters carries the current value.
+ void NetworkProcess::setHostedDomains(WebCore::ProcessIdentifier processIdentifier, std::optional<HashSet<WebCore::RegistrableDomain>>&& domains)
+ {
+-    if (RefPtr connection = webProcessConnection(processIdentifier))
+-        connection->setHostedDomains(WTF::move(domains));
++    RefPtr connection = webProcessConnection(processIdentifier);
++    if (!connection)
++        return;
++    forEachNetworkSession([identifier = connection->connection().uniqueID(), &domains](auto& session) {
++        auto hostedSites = domains;
++        session.storageManager().updateHostedSitesForConnection(identifier, WTF::move(hostedSites));
++    });
++    connection->setHostedDomains(WTF::move(domains));
+ }
+ 
+ std::optional<size_t> NetworkProcess::allowedFirstPartyDomainCountForLogging(WebCore::ProcessIdentifier processIdentifier) const
+diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+index 19ae48fa9b..660f61935f 100644
+--- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+@@ -241,6 +241,10 @@ bool NetworkResourceLoader::canUseCache(const ResourceRequest& request) const
+     if (originalRequest().cachePolicy() == WebCore::ResourceRequestCachePolicy::DoNotUseAnyCache)
+         return false;
+ 
++    // The copy in the cache may have been made with the site's cookies.
++    if (m_connection->claimsSiteItDoesNotHost(request.firstPartyForCookies(), request.url()))
++        return false;
++
+     return true;
+ }
+ 
+@@ -476,6 +480,7 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
+     NetworkLoadParameters parameters = m_parameters.networkLoadParameters();
+     parameters.networkActivityTracker = m_networkActivityTracker;
+     parameters.webProcessIdentifier = m_connection->webProcessIdentifier();
++    parameters.answerWaitsForHostingProcess = isMainResource() && !isSynchronous() && !isCrossOriginPrefetch();
+     // NetworkLoadChecker::check() normally turns cookies off, but it doesn't run when
+     // serviceWorkerDidNotHandle() restarts a load because its service worker didn't respond.
+     // FIXME: Restart those loads through NetworkLoadChecker::check() instead, so that their
+@@ -2453,6 +2458,15 @@ void NetworkResourceLoader::continueDidReceiveResponse()
+         return;
+     }
+ 
++    // The page was fetched with the site's cookies, so only a process that hosts the site may have it.
++    if (isMainResource() && m_connection->claimsSiteItDoesNotHost(originalRequest().firstPartyForCookies(), m_response.url())) {
++        LOADER_RELEASE_LOG_ERROR("continueDidReceiveResponse: the web process does not host the site of the response");
++        if (!m_responseCompletionHandlers.isEmpty())
++            m_responseCompletionHandlers.takeFirst()(PolicyAction::Ignore);
++        didFailLoading(ResourceError { errorDomainWebKitInternal, 0, m_response.url(), "The page belongs to another process"_s, ResourceError::Type::AccessControl });
++        return;
++    }
++
+     if (!m_responseCompletionHandlers.isEmpty())
+         m_responseCompletionHandlers.takeFirst()(PolicyAction::Use);
+ 
+diff --git a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp
+index f63245b914..e4240d4cc3 100644
+--- a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp
++++ b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.cpp
+@@ -30,6 +30,7 @@
+ #include "AuthenticationChallengeDisposition.h"
+ #include "AuthenticationManager.h"
+ #include "Download.h"
++#include "NetworkConnectionToWebProcess.h"
+ #include "NetworkProcess.h"
+ #include "NetworkSessionCurl.h"
+ #include "NetworkStorageSession.h"
+@@ -56,6 +57,8 @@ using namespace WebCore;
+ NetworkDataTaskCurl::NetworkDataTaskCurl(NetworkSession& session, NetworkDataTaskClient& client, const NetworkLoadParameters& parameters)
+     : NetworkDataTask(session, client, parameters.request, parameters.storedCredentialsPolicy, parameters.shouldClearReferrerOnHTTPSToHTTPRedirect, parameters.isMainFrameNavigation, parameters.isInitiatedByWorker)
+     , m_frameID(parameters.webFrameID)
++    , m_webProcessIdentifier(parameters.webProcessIdentifier)
++    , m_answerWaitsForHostingProcess(parameters.answerWaitsForHostingProcess)
+     , m_webPageProxyID(parameters.webPageProxyID)
+     , m_sourceOrigin(parameters.sourceOrigin)
+ {
+@@ -555,6 +558,9 @@ void NetworkDataTaskCurl::handleCookieHeaders(const WebCore::ResourceRequest& re
+ {
+     static constexpr auto setCookieHeader = "set-cookie: "_s;
+ 
++    if (m_blockingCookies)
++        return;
++
+     if (auto* storageSession = m_session->networkStorageSession()) {
+         for (auto header : response.headers) {
+             if (header.startsWithIgnoringASCIICase(setCookieHeader)) {
+@@ -582,6 +588,13 @@ bool NetworkDataTaskCurl::shouldBlockCookies(const WebCore::ResourceRequest& req
+     if (!shouldBlockCookies && m_session->networkStorageSession())
+         shouldBlockCookies = protect(m_session->networkStorageSession())->shouldBlockCookies(request, m_frameID, m_webPageProxyID, protect(NetworkProcess::singleton())->shouldRelaxThirdPartyCookieBlockingForPage(m_webPageProxyID), WebCore::IsKnownCrossSiteTracker::No);
+ 
++    // The answer goes to the page process, so it gets a site's cookies only when it is that site. NetworkResourceLoader holds
++    // back the answer to a navigation, which may still move to the site's own process.
++    if (!shouldBlockCookies && m_webProcessIdentifier && !m_answerWaitsForHostingProcess) {
++        RefPtr connection = NetworkProcess::singleton().webProcessConnection(*m_webProcessIdentifier);
++        shouldBlockCookies = connection && connection->claimsSiteItDoesNotHost(request.firstPartyForCookies(), request.url());
++    }
++
+     if (shouldBlockCookies)
+         return true;
+     return false;
+diff --git a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.h b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.h
+index 455a54ca62..115c4ee819 100644
+--- a/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.h
++++ b/Source/WebKit/NetworkProcess/curl/NetworkDataTaskCurl.h
+@@ -101,6 +101,8 @@ private:
+     void deleteDownloadFile();
+ 
+     Markable<WebCore::FrameIdentifier> m_frameID;
++    Markable<WebCore::ProcessIdentifier> m_webProcessIdentifier;
++    bool m_answerWaitsForHostingProcess { false };
+     Markable<WebPageProxyIdentifier> m_webPageProxyID;
+     const RefPtr<WebCore::SecurityOrigin> m_sourceOrigin;
+ 
+diff --git a/Source/WebKit/NetworkProcess/curl/NetworkSessionCurl.cpp b/Source/WebKit/NetworkProcess/curl/NetworkSessionCurl.cpp
+index 3cea44425b..9ac94af419 100644
+--- a/Source/WebKit/NetworkProcess/curl/NetworkSessionCurl.cpp
++++ b/Source/WebKit/NetworkProcess/curl/NetworkSessionCurl.cpp
+@@ -45,6 +45,8 @@ NetworkSessionCurl::NetworkSessionCurl(const NetworkSessionCreationParameters& p
+     if (auto* storageSession = networkStorageSession()) {
+         if (!parameters.cookiePersistentStorageFile.isEmpty())
+             storageSession->setCookieDatabase(makeUniqueRef<CookieJarDB>(parameters.cookiePersistentStorageFile));
++        // The store's own default is to take and send the cookies of every site.
++        storageSession->setCookieAcceptPolicy(CookieAcceptPolicy::ExclusivelyFromMainDocumentDomain);
+         storageSession->setProxySettings(parameters.proxySettings);
+     }
+ 
+diff --git a/Source/WebKit/NetworkProcess/curl/WebSocketTaskCurl.cpp b/Source/WebKit/NetworkProcess/curl/WebSocketTaskCurl.cpp
+index 7e5950fd8a..00aae7966e 100644
+--- a/Source/WebKit/NetworkProcess/curl/WebSocketTaskCurl.cpp
++++ b/Source/WebKit/NetworkProcess/curl/WebSocketTaskCurl.cpp
+@@ -326,7 +326,7 @@ std::expected<bool, String> WebSocketTask::validateOpeningHandshake()
+     }
+ 
+     auto serverSetCookie = m_handshake->serverSetCookie();
+-    if (!serverSetCookie.isEmpty()) {
++    if (!serverSetCookie.isEmpty() && m_request.allowCookies()) {
+         if (CheckedPtr storageSession = networkSession() ? networkSession()->networkStorageSession() : nullptr)
+             storageSession->setCookiesFromHTTPResponse(m_request.firstPartyForCookies(), m_request.url(), serverSetCookie);
+     }
+diff --git a/Source/WebKit/NetworkProcess/storage/NetworkStorageManager.cpp b/Source/WebKit/NetworkProcess/storage/NetworkStorageManager.cpp
+index 5dc9faaf1e..8d0ea78cb5 100644
+--- a/Source/WebKit/NetworkProcess/storage/NetworkStorageManager.cpp
++++ b/Source/WebKit/NetworkProcess/storage/NetworkStorageManager.cpp
+@@ -374,6 +374,7 @@ void NetworkStorageManager::stopReceivingMessageFromConnection(IPC::Connection&
+         m_temporaryBlobPathsByConnection.remove(connection);
+         if (m_allowedSitesForConnections)
+             m_allowedSitesForConnections->remove(connection);
++        m_hostedSitesForConnections.remove(connection);
+ 
+         ASSERT(m_preferencesForConnections.contains(connection));
+         m_preferencesForConnections.remove(connection);
+@@ -1927,16 +1928,57 @@ bool NetworkStorageManager::isSiteAllowedForConnection(IPC::Connection::UniqueID
+     });
+ }
+ 
++void NetworkStorageManager::updateHostedSitesForConnection(IPC::Connection::UniqueID connection, std::optional<HashSet<WebCore::RegistrableDomain>>&& hostedSites)
++{
++    ASSERT(RunLoop::isMain());
++    ASSERT(!m_closed);
++
++    workQueue().dispatch([weakThis = ThreadSafeWeakPtr { *this }, connection, hostedSites = WTF::move(hostedSites)] mutable {
++        RefPtr protectedThis = weakThis.get();
++        if (!protectedThis)
++            return;
++        assertIsCurrent(protectedThis->workQueue());
++        protectedThis->m_hostedSitesForConnections.set(connection, WTF::move(hostedSites));
++    });
++}
++
++// The first party alone is not enough: the process of a frame may name the page's site as first party.
++bool NetworkStorageManager::isOriginAllowedForConnection(IPC::Connection::UniqueID connection, const WebCore::ClientOrigin& origin) const
++{
++    return isSiteAllowedForConnection(connection, WebCore::RegistrableDomain { origin.topOrigin }) && isHostedByConnection(connection, origin.clientOrigin);
++}
++
++bool NetworkStorageManager::isHostedByConnection(IPC::Connection::UniqueID connection, const WebCore::SecurityOriginData& origin) const
++{
++    assertIsCurrent(workQueue());
++
++    if (!m_allowedSitesForConnections)
++        return true;
++
++    WebCore::RegistrableDomain site { origin };
++    if (site.isEmpty())
++        return true;
++
++    Borrow hostedSitesForConnections { m_hostedSitesForConnections };
++    auto iter = hostedSitesForConnections->find(connection);
++    if (iter == hostedSitesForConnections->end())
++        return false;
++    return !iter->value || iter->value->contains(site);
++}
++
+ bool NetworkStorageManager::canConnectionAccessFileSystemHandle(IPC::Connection::UniqueID connection, const FileSystemStorageHandle& handle) const
+ {
+     auto origin = handle.origin();
+-    return origin && isSiteAllowedForConnection(connection, WebCore::RegistrableDomain { origin->topOrigin });
++    return origin && isOriginAllowedForConnection(connection, *origin);
+ }
+ 
+-bool NetworkStorageManager::canConnectionAccessSiteForWebStorage(IPC::Connection& connection, const WebCore::RegistrableDomain& site) const
++bool NetworkStorageManager::canConnectionAccessOriginForWebStorage(IPC::Connection& connection, const WebCore::ClientOrigin& origin) const
+ {
+     assertIsCurrent(workQueue());
+ 
++    if (!isHostedByConnection(connection.uniqueID(), origin.clientOrigin))
++        return false;
++
+     // When storage blocking policy is AllowAll, third-party context will use non-partitioned storage,
+     // but currently m_allowedSitesForConnections only tracks first-party sites, so we skip the check.
+     auto isStorageBlockingPolicyAllowAll = [&]() {
+@@ -1948,7 +1990,7 @@ bool NetworkStorageManager::canConnectionAccessSiteForWebStorage(IPC::Connection
+     if (isStorageBlockingPolicyAllowAll())
+         return true;
+ 
+-    return isSiteAllowedForConnection(connection.uniqueID(), site);
++    return isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin.topOrigin });
+ }
+ 
+ void NetworkStorageManager::connectToStorageArea(IPC::Connection& connection, WebCore::StorageType type, StorageAreaMapIdentifier sourceIdentifier, std::optional<StorageNamespaceIdentifier> namespaceIdentifier, IPC::Untrusted<WebCore::ClientOrigin>&& untrustedOrigin, CompletionHandler<void(std::optional<StorageAreaIdentifier>, HashMap<String, String>, uint64_t)>&& completionHandler)
+@@ -2029,7 +2071,7 @@ void NetworkStorageManager::disconnectFromStorageArea(IPC::Connection& connectio
+     if (!storageArea)
+         return;
+ 
+-    STORAGE_MESSAGE_CHECK(canConnectionAccessSiteForWebStorage(connection, WebCore::RegistrableDomain { storageArea->origin().topOrigin }), connection);
++    STORAGE_MESSAGE_CHECK(canConnectionAccessOriginForWebStorage(connection, storageArea->origin()), connection);
+ 
+     CheckedRef originStorageManager = this->originStorageManager(storageArea->origin());
+     if (storageArea->storageType() == StorageAreaBase::StorageType::Local)
+@@ -2050,7 +2092,7 @@ void NetworkStorageManager::setItem(IPC::Connection& connection, StorageAreaIden
+     if (!storageArea)
+         return completionHandler(hasError, WTF::move(allItems));
+ 
+-    STORAGE_MESSAGE_CHECK_COMPLETION(canConnectionAccessSiteForWebStorage(connection, WebCore::RegistrableDomain { storageArea->origin().topOrigin }), connection, completionHandler(hasError, WTF::move(allItems)));
++    STORAGE_MESSAGE_CHECK_COMPLETION(canConnectionAccessOriginForWebStorage(connection, storageArea->origin()), connection, completionHandler(hasError, WTF::move(allItems)));
+ 
+     MESSAGE_CHECK_COMPLETION(isStorageAreaTypeEnabled(connection, storageArea->storageType()), connection, completionHandler(true, HashMap<String, String> { }));
+ 
+@@ -2075,7 +2117,7 @@ void NetworkStorageManager::removeItem(IPC::Connection& connection, StorageAreaI
+     if (!storageArea)
+         return completionHandler(hasError, WTF::move(allItems));
+ 
+-    STORAGE_MESSAGE_CHECK_COMPLETION(canConnectionAccessSiteForWebStorage(connection, WebCore::RegistrableDomain { storageArea->origin().topOrigin }), connection, completionHandler(hasError, WTF::move(allItems)));
++    STORAGE_MESSAGE_CHECK_COMPLETION(canConnectionAccessOriginForWebStorage(connection, storageArea->origin()), connection, completionHandler(hasError, WTF::move(allItems)));
+ 
+     MESSAGE_CHECK_COMPLETION(isStorageAreaTypeEnabled(connection, storageArea->storageType()), connection, completionHandler(true, HashMap<String, String> { }));
+ 
+@@ -2096,7 +2138,7 @@ void NetworkStorageManager::clear(IPC::Connection& connection, StorageAreaIdenti
+     if (!storageArea)
+         return completionHandler();
+ 
+-    STORAGE_MESSAGE_CHECK_COMPLETION(canConnectionAccessSiteForWebStorage(connection, WebCore::RegistrableDomain { storageArea->origin().topOrigin }), connection, completionHandler());
++    STORAGE_MESSAGE_CHECK_COMPLETION(canConnectionAccessOriginForWebStorage(connection, storageArea->origin()), connection, completionHandler());
+ 
+     MESSAGE_CHECK_COMPLETION(isStorageAreaTypeEnabled(connection, storageArea->storageType()), connection, completionHandler());
+ 
+@@ -2124,7 +2166,7 @@ void NetworkStorageManager::registerFileSystemHandleRecordsForOrigin(const WebCo
+ void NetworkStorageManager::openDatabase(IPC::Connection& connection, const WebCore::IDBOpenRequestData& requestData)
+ {
+     auto origin = requestData.databaseIdentifier().origin();
+-    MESSAGE_CHECK(isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin.topOrigin }), connection);
++    MESSAGE_CHECK(isOriginAllowedForConnection(connection.uniqueID(), origin), connection);
+     MESSAGE_CHECK(requestData.requestIdentifier().connectionIdentifier(), connection);
+ 
+     RefPtr connectionToClient = m_idbStorageRegistry->ensureConnectionToClient(connection, requestData.requestIdentifier(), *this);
+@@ -2137,7 +2179,7 @@ void NetworkStorageManager::openDatabase(IPC::Connection& connection, const WebC
+ void NetworkStorageManager::openDBRequestCancelled(IPC::Connection& connection, const WebCore::IDBOpenRequestData& requestData)
+ {
+     auto origin = requestData.databaseIdentifier().origin();
+-    STORAGE_MESSAGE_CHECK(isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin.topOrigin }), connection);
++    STORAGE_MESSAGE_CHECK(isOriginAllowedForConnection(connection.uniqueID(), origin), connection);
+ 
+     protect(idbStorageManagerForOrigin(origin))->openDBRequestCancelled(requestData);
+ }
+@@ -2145,7 +2187,7 @@ void NetworkStorageManager::openDBRequestCancelled(IPC::Connection& connection,
+ void NetworkStorageManager::deleteDatabase(IPC::Connection& connection, const WebCore::IDBOpenRequestData& requestData)
+ {
+     auto origin = requestData.databaseIdentifier().origin();
+-    STORAGE_MESSAGE_CHECK(isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin.topOrigin }), connection);
++    STORAGE_MESSAGE_CHECK(isOriginAllowedForConnection(connection.uniqueID(), origin), connection);
+     MESSAGE_CHECK(requestData.requestIdentifier().connectionIdentifier(), connection);
+ 
+     RefPtr connectionToClient = m_idbStorageRegistry->ensureConnectionToClient(connection, requestData.requestIdentifier(), *this);
+@@ -2184,7 +2226,7 @@ void NetworkStorageManager::databaseConnectionClosed(IPC::Connection& ipcConnect
+     WebCore::IDBDatabaseIdentifier databaseIdentifier;
+     if (CheckedPtr database = connection->database()) {
+         databaseIdentifier = database->identifier();
+-        STORAGE_MESSAGE_CHECK(isSiteAllowedForConnection(ipcConnection.uniqueID(), WebCore::RegistrableDomain { databaseIdentifier.origin().topOrigin }), ipcConnection);
++        STORAGE_MESSAGE_CHECK(isOriginAllowedForConnection(ipcConnection.uniqueID(), databaseIdentifier.origin()), ipcConnection);
+         connection->connectionClosedFromClient();
+     }
+ 
+@@ -2442,7 +2484,7 @@ void NetworkStorageManager::cacheStorageRemoveCache(IPC::Connection& connection,
+         return callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal));
+ 
+     auto origin = cache->origin();
+-    STORAGE_MESSAGE_CHECK_COMPLETION(origin && isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin->topOrigin }), connection, callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal)));
++    STORAGE_MESSAGE_CHECK_COMPLETION(origin && isOriginAllowedForConnection(connection.uniqueID(), *origin), connection, callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal)));
+ 
+     RefPtr cacheStorageManager = cache->manager();
+     if (!cacheStorageManager)
+@@ -2465,7 +2507,7 @@ void NetworkStorageManager::cacheStorageReference(IPC::Connection& connection, W
+         return;
+ 
+     auto origin = cache->origin();
+-    STORAGE_MESSAGE_CHECK(origin && isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin->topOrigin }), connection);
++    STORAGE_MESSAGE_CHECK(origin && isOriginAllowedForConnection(connection.uniqueID(), *origin), connection);
+ 
+     RefPtr cacheStorageManager = cache->manager();
+     if (!cacheStorageManager)
+@@ -2481,7 +2523,7 @@ void NetworkStorageManager::cacheStorageDereference(IPC::Connection& connection,
+         return;
+ 
+     auto origin = cache->origin();
+-    STORAGE_MESSAGE_CHECK(origin && isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin->topOrigin }), connection);
++    STORAGE_MESSAGE_CHECK(origin && isOriginAllowedForConnection(connection.uniqueID(), *origin), connection);
+ 
+     RefPtr cacheStorageManager = cache->manager();
+     if (!cacheStorageManager)
+@@ -2512,7 +2554,7 @@ void NetworkStorageManager::cacheStorageRetrieveRecords(IPC::Connection& connect
+         return callback({ makeUnexpected(WebCore::DOMCacheEngine::Error::Internal), { } });
+ 
+     auto origin = cache->origin();
+-    STORAGE_MESSAGE_CHECK_COMPLETION(origin && isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin->topOrigin }), connection, callback({ makeUnexpected(WebCore::DOMCacheEngine::Error::Internal), { } }));
++    STORAGE_MESSAGE_CHECK_COMPLETION(origin && isOriginAllowedForConnection(connection.uniqueID(), *origin), connection, callback({ makeUnexpected(WebCore::DOMCacheEngine::Error::Internal), { } }));
+ 
+     auto& url = options.request.url();
+     MESSAGE_CHECK_COMPLETION(url.isNull() || url.isValid(), connection, callback({ makeUnexpected(WebCore::DOMCacheEngine::Error::Internal), { } }));
+@@ -2527,7 +2569,7 @@ void NetworkStorageManager::cacheStorageRemoveRecords(IPC::Connection& connectio
+         return callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal));
+ 
+     auto origin = cache->origin();
+-    STORAGE_MESSAGE_CHECK_COMPLETION(origin && isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin->topOrigin }), connection, callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal)));
++    STORAGE_MESSAGE_CHECK_COMPLETION(origin && isOriginAllowedForConnection(connection.uniqueID(), *origin), connection, callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal)));
+ 
+     MESSAGE_CHECK_COMPLETION(request.url().isValid(), connection, callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal)));
+ 
+@@ -2541,7 +2583,7 @@ void NetworkStorageManager::cacheStoragePutRecords(IPC::Connection& connection,
+         return callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal));
+ 
+     auto origin = cache->origin();
+-    STORAGE_MESSAGE_CHECK_COMPLETION(origin && isSiteAllowedForConnection(connection.uniqueID(), WebCore::RegistrableDomain { origin->topOrigin }), connection, callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal)));
++    STORAGE_MESSAGE_CHECK_COMPLETION(origin && isOriginAllowedForConnection(connection.uniqueID(), *origin), connection, callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal)));
+ 
+     for (auto& record : borrow(records)) {
+         MESSAGE_CHECK_COMPLETION(record.request.url().isValid(), connection, callback(makeUnexpected(WebCore::DOMCacheEngine::Error::Internal)));
+diff --git a/Source/WebKit/NetworkProcess/storage/NetworkStorageManager.h b/Source/WebKit/NetworkProcess/storage/NetworkStorageManager.h
+index 600aac3ce7..58e0898ae8 100644
+--- a/Source/WebKit/NetworkProcess/storage/NetworkStorageManager.h
++++ b/Source/WebKit/NetworkProcess/storage/NetworkStorageManager.h
+@@ -156,6 +156,7 @@ public:
+ #endif
+     void setStorageSiteValidationEnabled(bool);
+     void updateAllowedSitesForConnection(IPC::Connection::UniqueID, std::optional<HashSet<WebCore::RegistrableDomain>>&&);
++    void updateHostedSitesForConnection(IPC::Connection::UniqueID, std::optional<HashSet<WebCore::RegistrableDomain>>&&);
+ 
+     void dispatchTaskToBackgroundFetchManager(const WebCore::ClientOrigin&, Function<void(BackgroundFetchStoreManager*)>&&);
+     void notifyBackgroundFetchChange(const String&, BackgroundFetchChange);
+@@ -318,7 +319,9 @@ private:
+     void updateAllowedSitesForConnectionInternal(IPC::Connection::UniqueID, std::optional<HashSet<WebCore::RegistrableDomain>>&&);
+     bool isSiteAllowedForConnection(IPC::Connection::UniqueID, const WebCore::RegistrableDomain&) const;
+     bool canConnectionAccessFileSystemHandle(IPC::Connection::UniqueID, const FileSystemStorageHandle&) const;
+-    bool canConnectionAccessSiteForWebStorage(IPC::Connection&, const WebCore::RegistrableDomain&) const;
++    bool isOriginAllowedForConnection(IPC::Connection::UniqueID, const WebCore::ClientOrigin&) const;
++    bool isHostedByConnection(IPC::Connection::UniqueID, const WebCore::SecurityOriginData&) const;
++    bool canConnectionAccessOriginForWebStorage(IPC::Connection&, const WebCore::ClientOrigin&) const;
+     friend class ProcessMayAccessStorageForSite;
+ 
+     WeakPtr<NetworkProcess> m_process;
+@@ -364,6 +367,7 @@ private:
+     using AllowedSites = Variant<AllSites, HashSet<WebCore::RegistrableDomain>>;
+     using ConnectionSitesMap = HashMap<IPC::Connection::UniqueID, AllowedSites>;
+     std::optional<ConnectionSitesMap> m_allowedSitesForConnections WTF_GUARDED_BY_CAPABILITY(workQueue());
++    HashMap<IPC::Connection::UniqueID, std::optional<HashSet<WebCore::RegistrableDomain>>> m_hostedSitesForConnections WTF_GUARDED_BY_CAPABILITY(workQueue());
+     HashMap<IPC::Connection::UniqueID, SharedPreferencesForWebProcess> m_preferencesForConnections WTF_GUARDED_BY_CAPABILITY(workQueue());
+     bool m_useSQLiteMemoryBackingStore WTF_GUARDED_BY_CAPABILITY(workQueue()) { false };
+ };
+diff --git a/Source/WebKit/NetworkProcess/storage/StorageValidationProcedures.h b/Source/WebKit/NetworkProcess/storage/StorageValidationProcedures.h
+index e76e7dff62..8428285622 100644
+--- a/Source/WebKit/NetworkProcess/storage/StorageValidationProcedures.h
++++ b/Source/WebKit/NetworkProcess/storage/StorageValidationProcedures.h
+@@ -44,13 +44,8 @@ enum class StoragePolicyScope : bool {
+ // The designated validation procedure for a WebCore::ClientOrigin naming a storage
+ // bucket, run on the storage work queue.
+ //
+-// KNOWN INCOMPLETE, in the same way as ProcessMayClaimServiceWorkerTopOrigin: it validates
+-// origin.topOrigin against the sites the UI process authorized for this connection, and
+-// cannot validate origin.clientOrigin because the network process is never told which
+-// client origins a web process hosts - see the comment on
+-// NetworkStorageManager::canConnectionAccessSiteForWebStorage(). clientOrigin is the
+-// storage partition key and part of the on-disk path, so this remains the largest
+-// residual gap in the audit.
++// origin.topOrigin is checked against the sites the UI process authorized for this connection,
++// origin.clientOrigin against the sites it hosts. Processes of remote workers host any site.
+ //
+ // Handlers that use STORAGE_MESSAGE_CHECK today must extract with STORAGE_EXTRACT_WITH_MESSAGE_CHECK,
+ // or a disallowed site would terminate the sender instead of being dropped.
+@@ -65,10 +60,9 @@ public:
+ 
+     std::optional<IPC::ValidationFailure> checkUntrusted(const WebCore::ClientOrigin& origin) const
+     {
+-        auto domain = WebCore::RegistrableDomain { origin.topOrigin };
+         bool allowed = m_scope == StoragePolicyScope::WebStorage
+-            ? m_manager->canConnectionAccessSiteForWebStorage(m_connection, domain)
+-            : m_manager->isSiteAllowedForConnection(m_connection->uniqueID(), domain);
++            ? m_manager->canConnectionAccessOriginForWebStorage(m_connection, origin)
++            : m_manager->isOriginAllowedForConnection(m_connection->uniqueID(), origin);
+         if (!allowed)
+             return IPC::ValidationFailure::Terminate;
+         return std::nullopt;

@@ -64,6 +64,7 @@ webkit_api! {
     WKPreferencesCreate: fn() -> Ref;
     WKPreferencesSetAcceleratedCompositingEnabled: fn(Ref, bool);
     WKPreferencesSetTabsToLinks: fn(Ref, bool);
+    WKPreferencesSetStorageBlockingPolicy: fn(Ref, i32);
     WKPreferencesSetExperimentalFeatureForKey: fn(Ref, bool, Ref);
     WKPageConfigurationCreate: fn() -> Ref;
     WKPageConfigurationSetContext: fn(Ref, Ref);

@@ -1,0 +1,29 @@
+diff --git a/Source/WebKit/UIProcess/WebProcessProxy.cpp b/Source/WebKit/UIProcess/WebProcessProxy.cpp
+index d5ba6f2efa..f17d272c6e 100644
+--- a/Source/WebKit/UIProcess/WebProcessProxy.cpp
++++ b/Source/WebKit/UIProcess/WebProcessProxy.cpp
+@@ -1522,8 +1522,23 @@ void WebProcessProxy::assumeReadAccessToBaseURLs(WebPageProxy& page, const Vecto
+ #if PLATFORM(WIN)
+ bool WebProcessProxy::mayReadLocalFile(const String& path) const
+ {
++    // What was allowed once counts only while a local file from there is open or being opened.
++    auto shows = [](const URL& url, const String& allowed) {
++        return url.protocolIsFile() && isLocalPathInside(url.fileSystemPath(), allowed);
++    };
+     return std::ranges::any_of(m_localPathsWithAssumedReadAccess, [&](auto& allowed) {
+-        return isLocalPathInside(path, allowed);
++        if (!isLocalPathInside(path, allowed))
++            return false;
++        for (Ref page : pages()) {
++            auto& state = page->pageLoadState();
++            if (shows(state.url(), allowed) || shows(state.provisionalURL(), allowed) || shows(state.pendingAPIRequestURL(), allowed))
++                return true;
++        }
++        for (auto& page : m_provisionalPages) {
++            if (shows(page.provisionalURL(), allowed))
++                return true;
++        }
++        return false;
+     });
+ }
+ #endif

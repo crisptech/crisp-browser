@@ -9,6 +9,12 @@
 #                               0 = the network and the drawing process (apart-shell.ps1). The file must be readable for S-1-15-2-1.
 #   CRISP_TEST_DAMAGE=<file>    compares every partly drawn picture with a whole one and counts the wrong ones. The drawing
 #                               process is sandboxed: the folder needs modify rights for S-1-15-2-1 and a Low label.
+#   CRISP_TEST_ASK=<folder>     a page process reads "<number> <pid> <kind> <first> <target>" from ask.txt there and asks the network process for
+#                               things of the site <target>, with <first> as the page's address; answer-<number>.txt says what it got
+#                               (cross-shell.ps1). The network process reads "<number> <path>" from files.txt and asks the browser process
+#                               for that file, once for every page process (file-shell.ps1 -Part ask). The folder needs modify rights for
+#                               S-1-15-2-1 and S-1-5-12 and a Low label.
+#   CRISP_TEST_NOCONTAINER=1    page and drawing processes start without their AppContainer, as if Windows had refused it
 #   CRISP_TEST_LOSS=t5;<file>   the drawing process ends itself at its 5th tile (t), finished painting (f) or picture (u), the next one
 #                               too, and the third one stays (loss-shell.ps1). The file counts them; same rights as above.
 import os, sys
@@ -69,3 +75,74 @@ lines('WebKit/GPUProcess/graphics/RemoteRenderingBackend.cpp',[
 lines('WebKit/GPUProcess/graphics/wc/RemoteWCLayerTreeHost.cpp',[
  ('namespace WebKit {\n',loss),
  ('update = WTF::move(update), completionHandler = WTF::move(completionHandler)]() mutable {\n',["testLoss('u');"])])
+ask='''static const char* folder = getenv("CRISP_TEST_ASK"); if (folder) { static auto& tick = *new Function<void()>; tick = [this] {
+static int last = 0; int number = 0; unsigned pid = 0; char kind[32] = "", first[256] = "", target[256] = ""; int read = 0;
+if (FILE* file = fopen(makeUTF8CString(makeString(String::fromLatin1(folder), "\\\\ask.txt"_s)).legacyCStringPointer(), "r")) { read = fscanf(file, "%d %u %31s %255s %255s", &number, &pid, kind, first, target); fclose(file); }
+if (read == 5 && pid == ::GetCurrentProcessId() && number != last) { last = number; RefPtr<WebPage> page; RefPtr<LocalFrame> frame;
+auto answer = [number](const String& text) { if (FILE* out = fopen(makeUTF8CString(makeString(String::fromLatin1(folder), "\\\\answer-"_s, number, ".txt"_s)).legacyCStringPointer(), "w")) { fprintf(out, "%s", makeUTF8CString(text).legacyCStringPointer()); fclose(out); } };
+for (auto& each : m_pageMap.values()) { if (RefPtr core = each->corePage()) { for (auto& root : core->rootFrames()) { frame = root.ptr(); page = each.ptr(); } } }
+if (!frame || !page) answer("no page"_s); else { answer("asking"_s);
+URL top { String::fromLatin1(first).impl() }, wanted { String::fromLatin1(target).impl() }; SameSiteInfo same { true, true, true }; ClientOrigin origin { SecurityOriginData::fromURL(top), SecurityOriginData::fromURL(wanted) };
+Ref network = ensureNetworkProcessConnection(); Ref connection = network->connection(); auto is = [&](const char* name) { return !strcmp(kind, name); }; auto id = page->webPageProxyIdentifier(); auto frameID = frame->frameID();
+if (is("cookies")) { auto sent = connection->sendSync(Messages::NetworkConnectionToWebProcess::CookiesForDOM(top, same, wanted, frameID, IncludeSecureCookies::Yes, id), 0); answer(sent.succeeded() ? makeString("got ["_s, std::get<0>(sent.takeReply()), ']') : "stopped"_s); }
+if (is("raw")) { auto sent = connection->sendSync(Messages::NetworkConnectionToWebProcess::GetRawCookies(top, same, wanted, frameID, id), 0); if (!sent.succeeded()) answer("stopped"_s); else { auto [cookies] = sent.takeReply(); StringBuilder all; for (auto& cookie : cookies) all.append(cookie.name, '=', cookie.value, ' '); answer(makeString("got ["_s, all.toString(), ']')); } }
+if (is("host")) { auto sent = connection->sendSync(Messages::NetworkConnectionToWebProcess::DomCookiesForHost(wanted), 0); if (!sent.succeeded()) answer("stopped"_s); else { auto [cookies] = sent.takeReply(); StringBuilder all; if (cookies) for (auto& cookie : *cookies) all.append(cookie.name, '=', cookie.value, ' '); answer(makeString("got ["_s, all.toString(), ']')); } }
+if (is("plant")) { connection->send(Messages::NetworkConnectionToWebProcess::SetCookiesFromDOM(top, same, wanted, frameID, "planted=1; max-age=999"_s, RequiresScriptTrackingPrivacy::No, id), 0); answer("sent"_s); }
+if (is("local")) { auto sent = connection->sendSync(Messages::NetworkStorageManager::ConnectToStorageAreaSync(StorageType::Local, StorageAreaMapIdentifier::generate(), std::nullopt, origin), 0); if (!sent.succeeded()) answer("stopped"_s); else { auto [area, items, message] = sent.takeReply(); answer(makeString("got ["_s, items.get("secret"_s), ']')); } }
+if (is("caches")) connection->sendWithAsyncReply(Messages::NetworkStorageManager::CacheStorageAllCaches(origin, 0), [answer](auto&& result) { StringBuilder all; if (result) for (auto& cache : result->infos) all.append(cache.name, ' '); answer(makeString("got ["_s, all.toString(), ']')); });
+if (is("idb")) { Ref database = network->idbConnectionToServer(); IDBResourceIdentifier question; question.*member_of(Connects { }) = database->coreConnectionToServer().identifier(); question.*member_of(Numbers { }) = IDBResourceObjectIdentifier::generate(); connection->send(Messages::NetworkStorageManager::GetAllDatabaseNamesAndVersions(question, origin), 0); }
+if (is("load") || is("nocors") || is("nav")) { ResourceRequest request { URL { wanted } }; if (is("nav")) request.setRequester(ResourceRequestRequester::Main); request.setFirstPartyForCookies(top); request.setIsSameSite(true); request.setIsTopSite(true); NetworkResourceLoadParameters parameters { id, page->identifier(), frameID, WTF::move(request) };
+parameters.identifier = ResourceLoaderIdentifier::generate(); parameters.storedCredentialsPolicy = StoredCredentialsPolicy::Use; parameters.options.credentials = FetchOptions::Credentials::Include; parameters.options.mode = FetchOptions::Mode::NoCors; parameters.topOrigin = SecurityOrigin::create(top);
+bool lie = is("load"); parameters.sourceOrigin = lie ? SecurityOrigin::create(wanted) : Ref<SecurityOrigin> { frame->document()->securityOrigin() }; if (lie) { parameters.crossOriginAccessControlCheckEnabled = false; parameters.options.mode = FetchOptions::Mode::SameOrigin; }
+if (is("nav")) { parameters.options.mode = FetchOptions::Mode::Navigate; parameters.options.destination = FetchOptions::Destination::Iframe; parameters.contentSniffingPolicy = ContentSniffingPolicy::DoNotSniffContent; connection->send(Messages::NetworkConnectionToWebProcess::ScheduleResourceLoad(WTF::move(parameters), std::nullopt), 0); } else {
+auto sent = connection->sendSync(Messages::NetworkConnectionToWebProcess::PerformSynchronousLoad(WTF::move(parameters)), 0); if (!sent.succeeded()) answer("stopped"_s); else { auto [error, response, data] = sent.takeReply(); answer(makeString("got ["_s, String::fromLatin1(std::string(reinterpret_cast<const char*>(data.span().data()), data.size()).c_str()), "] error "_s, error.errorCode())); } } }
+} } RunLoop::mainSingleton().dispatchAfter(50_ms, [] { tick(); }); }; tick(); }'''.split('\n')
+includes='''#include "NetworkConnectionToWebProcessMessages.h"
+#include "NetworkProcessConnection.h"
+#include "NetworkResourceLoadParameters.h"
+#include "NetworkStorageManagerMessages.h"
+#include "StorageAreaMapIdentifier.h"
+#include "WebIDBConnectionToServer.h"
+#include "WebPage.h"
+#include "WebPageInlines.h"
+#include <WebCore/CookieJar.h>
+#include <WebCore/Document.h>
+#include <WebCore/DocumentPage.h>
+#include <WebCore/DocumentSecurityOrigin.h>
+#include <WebCore/LocalFrame.h>
+#include <WebCore/LocalFrameInlines.h>
+#include <WebCore/Page.h>
+#include <WebCore/SameSiteInfo.h>
+#include <WebCore/TrackingPreventionTypes.h>
+#include <wtf/text/StringBuilder.h>
+template<typename Key, typename Key::Type member> struct OpenUp { friend typename Key::Type member_of(Key) { return member; } };
+struct Connects { using Type = Markable<WebCore::IDBConnectionIdentifier> WebCore::IDBResourceIdentifier::*; friend Type member_of(Connects); };
+struct Numbers { using Type = Markable<WebCore::IDBResourceObjectIdentifier> WebCore::IDBResourceIdentifier::*; friend Type member_of(Numbers); };
+template struct OpenUp<Connects, &WebCore::IDBResourceIdentifier::m_idbConnectionIdentifier>; template struct OpenUp<Numbers, &WebCore::IDBResourceIdentifier::m_resourceNumber>;'''.split('\n')
+lines('WebKit/WebProcess/win/WebProcessWin.cpp',[
+ ('#include <WebCore/SharedBuffer.h>\n',includes),
+ ('void WebProcess::platformInitializeWebProcess(WebProcessCreationParameters&)\n{\n',['using namespace WebCore;']+ask)])
+# The answers to a navigation that this process only pretended to make: it says "go on" and writes down what comes.
+lines('WebKit/WebProcess/Network/NetworkProcessConnection.cpp',[
+ ('#include "NetworkConnectionToWebProcessMessages.h"\n',['#include "NetworkResourceLoaderMessages.h"','#include "SharedBufferReference.h"']),
+ ('    if (decoder.messageReceiverName() == Messages::WebResourceLoader::messageReceiverName()) {\n',['if (const char* folder = getenv("CRISP_TEST_ASK"); folder && !WebProcess::singleton().webLoaderStrategy().webResourceLoaderForIdentifier(AtomicObjectIdentifier<WebCore::ResourceLoaderIdentifierType>(decoder.destinationID()))) {',
+  'auto write = [folder](const String& text) { int number = 0; char kind[32] = ""; unsigned pid; if (FILE* file = fopen(makeUTF8CString(makeString(String::fromLatin1(folder), "\\\\ask.txt"_s)).legacyCStringPointer(), "r")) { fscanf(file, "%d %u %31s", &number, &pid, kind); fclose(file); }',
+  'if (!strcmp(kind, "nav")) if (FILE* out = fopen(makeUTF8CString(makeString(String::fromLatin1(folder), "\\\\answer-"_s, number, ".txt"_s)).legacyCStringPointer(), "w")) { fprintf(out, "%s", makeUTF8CString(text).legacyCStringPointer()); fclose(out); } };',
+  'if (decoder.messageName() == Messages::WebResourceLoader::DidReceiveResponse::name()) connection.send(Messages::NetworkResourceLoader::ContinueDidReceiveResponse(), decoder.destinationID());',
+  'if (decoder.messageName() == Messages::WebResourceLoader::DidFailResourceLoad::name()) write("refused"_s);',
+  'if (decoder.messageName() == Messages::WebResourceLoader::DidReceiveData::name()) { auto data = decoder.decode<IPC::SharedBufferReference>(); auto bytes = data ? data->span() : std::span<const uint8_t> { }; write(makeString("got ["_s, String::fromLatin1(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()).c_str()), "]"_s)); } }'])])
+lines('WebKit/WebProcess/Databases/IndexedDB/WebIDBConnectionToServer.cpp',[
+ ('Vector<IDBDatabaseNameAndVersion>&& databases)\n{\n',['if (const char* folder = getenv("CRISP_TEST_ASK")) { int number = 0; char kind[32] = ""; unsigned pid; if (FILE* file = fopen(makeUTF8CString(makeString(String::fromLatin1(folder), "\\\\ask.txt"_s)).legacyCStringPointer(), "r")) { fscanf(file, "%d %u %31s", &number, &pid, kind); fclose(file); }',
+  'if (!strcmp(kind, "idb")) if (FILE* out = fopen(makeUTF8CString(makeString(String::fromLatin1(folder), "\\\\answer-"_s, number, ".txt"_s)).legacyCStringPointer(), "w")) { fprintf(out, "got ["); for (auto& database : databases) fprintf(out, "%s ", makeUTF8CString(database.name).legacyCStringPointer()); fprintf(out, "]"); fclose(out); return; } }'])])
+files="""static const char* folder = getenv("CRISP_TEST_ASK"); if (folder) { static auto& tick = *new Function<void(WeakPtr<NetworkConnectionToWebProcess>, int)>; tick = [](WeakPtr<NetworkConnectionToWebProcess> weak, int last) {
+RefPtr self = weak.get(); if (!self) return; int number = 0; char path[1024] = ""; int read = 0; if (FILE* file = fopen(makeUTF8CString(makeString(String::fromLatin1(folder), "\\\\files.txt"_s)).legacyCStringPointer(), "r")) { read = fscanf(file, "%d %1023[^\\n]", &number, path); fclose(file); }
+if (read == 2 && number != last) { last = number; auto id = self->webProcessIdentifier(); bool known = self->isFilePathAllowed(String::fromLatin1(path));
+protect(NetworkProcess::singleton().parentProcessConnection())->sendWithAsyncReply(Messages::NetworkProcessProxy::OpenLocalFile(id, String::fromLatin1(path)), [number, id, known](std::optional<Win32Handle>&& file) {
+if (FILE* out = fopen(makeUTF8CString(makeString(String::fromLatin1(folder), "\\\\files-"_s, number, ".txt"_s)).legacyCStringPointer(), "ab")) { fprintf(out, "%llu %s %s\\n", id.toUInt64(), file ? "HANDLE" : "refused", known ? "listed" : "unlisted"); fclose(out); } }); }
+RunLoop::mainSingleton().dispatchAfter(50_ms, [weak, last] { tick(weak, last); }); }; tick(WeakPtr { *this }, 0); }""".split('\n')
+lines('WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp',[
+ ('    protectedConnection->open(*this);\n',files),
+ # Every time a process is told that it is not the site it names: an honest page must never get here for a page of its own.
+ ('    RegistrableDomain domain { url };\n',['if (getenv("CRISP_TEST_NOCHECK")) return false;','if (const char* folder = getenv("CRISP_TEST_ASK"); folder && !hostsDomain(domain) && domain == RegistrableDomain { firstParty }) if (FILE* out = fopen(makeUTF8CString(makeString(String::fromLatin1(folder), "\\\\claims.txt"_s)).legacyCStringPointer(), "ab")) { fprintf(out, "%s %s\\n", makeUTF8CString(firstParty.string()).legacyCStringPointer(), makeUTF8CString(url.string()).legacyCStringPointer()); fclose(out); }'])])
+lines('WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp',[
+ ('static UniqueSid processAppContainer(bool isGPUProcess, const WCHAR* programDirectory)\n{\n',['if (getenv("CRISP_TEST_NOCONTAINER")) return nullptr;'])])

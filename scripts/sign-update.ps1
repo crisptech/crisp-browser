@@ -1,5 +1,5 @@
 # Signs a release zip for Crisp's updater: writes crisp-update.txt (version, address, size,
-# SHA-256 and folder of the zip) and crisp-update.sig (ECDSA P-256 signature of that file, hex)
+# SHA-256 and folder of the zip, and the time of signing) and crisp-update.sig (ECDSA P-256 signature of that file, hex)
 # next to the zip. Upload all three to the GitHub release. Crisp asks for
 # releases/latest/download/crisp-update.txt, so the release must be the latest full release
 # (GitHub's "latest" skips drafts and pre-releases).
@@ -69,7 +69,7 @@ if ($ListFile) {
 
     $hash = (Get-FileHash $Zip -Algorithm SHA256).Hash.ToLower()
     $size = (Get-Item $Zip).Length
-    $text = "crisp-update 1`nversion $version`nurl $BaseUrl/$zipName`nsize $size`nsha256 $hash`nfolder $folder`n"
+    $text = "crisp-update 1`nversion $version`nurl $BaseUrl/$zipName`nsize $size`nsha256 $hash`nfolder $folder`nsigned $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())`n"
     $what = "$zipName ($version)"
     $where = "Upload crisp-update.txt, crisp-update.sig and the zip to the v$version release (as the latest release)."
 }

@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.23.4 - 2026-12-25
+
+- Other sites' cookies are blocked. A picture, script, frame or request that a page loads from another site takes no cookies along
+  and can set none, so trackers cannot follow you with them. Before, all were sent except those marked SameSite
+  (`trial\cross-shell.ps1 -Part cookies`: 12 of 12 checks, before 1 of 11). A few embedded sign-ins, comment boxes and players will not know you
+  any more. Pages you go to yourself keep their cookies.
+- Fixed: a page's process that was taken over could get another site's data by asking the network process for it. A frame got the local
+  storage, the names of the databases and the private pages of the site around it; any page got the private pages and local
+  storage of any site. Now neither gets anything (`trial\cross-shell.ps1`: 37 of 37). An attacker would first have had to break into WebKit.
+- Fixed: a tab in which you had opened a local file could still get other files of that drive after you went on to a web page. Now that ends
+  when the file is closed (`trial\file-shell.ps1 -Part ask`: 8 of 8, before 7).
+- Someone who can answer for github.com could keep Crisp from hearing about updates by sending an old signed file again. Crisp now
+  remembers the newest one it has seen and refuses older ones, for updates and for both lists. It says so when it cannot confirm that a
+  version is the newest. A copy that was signed in the last 30 days and is not older than the last one seen is still not noticed.
+- Fixed: Crisp opened a port for WebKit's remote inspector when the environment variable `WEBKIT_INSPECTOR_SERVER` asked for it. That part is
+  gone (`trial\guards-shell.ps1`: 0 ports, before 1).
+- The status bar says when pages or the drawing process run with less protection than usual, because Windows refused their sandbox.
+- Speed is the same: Speedometer 3.1 gives 14.0 against 13.8 for 0.23.3 (medians of 6 runs, both at the same moment, beside a game, so
+  the numbers are lower than usual), and a Wikipedia article takes 9.1 s of processor time per minute against 9.0. All 30 sites of our list open.
 
 ## 0.23.3 - 2026-12-25
 

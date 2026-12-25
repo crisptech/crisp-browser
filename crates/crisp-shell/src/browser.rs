@@ -71,6 +71,8 @@ const WM_TAKE_FOCUS: u32 = WM_APP + 13;
 const WM_PASSWORDS: u32 = WM_APP + 14;
 /// A dangerous site was not opened: its warning goes in the tab whose id is in wParam.
 const WM_DANGER: u32 = WM_APP + 15;
+/// What dashboard::weak says has changed.
+const WM_WEAK: u32 = WM_APP + 16;
 const BLANK: &str = "about:blank";
 const TIME_TO_READ: Duration = Duration::from_secs(3);
 /// Finds sign-in forms and fills them. The page's own scripts cannot reach its world.
@@ -453,6 +455,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
         crate::automation::start(hwnd);
         prepare_profile(&opts.profile);
         let saved = settings::load(&opts.profile);
+        crate::update::remember(saved.seen);
         theme::start(saved.theme, colours_changed);
         let scale = theme::scale(GetDpiForWindow(hwnd));
         let c = create_controls(hwnd, instance);
@@ -687,6 +690,8 @@ fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
         wk.release(feature);
         // Without it the Tab key passes over links.
         (wk.WKPreferencesSetTabsToLinks)(preferences, true);
+        // Frames of other sites store things per page they are on, and only while Crisp runs (kWKBlockThirdPartyStorage).
+        (wk.WKPreferencesSetStorageBlockingPolicy)(preferences, 1);
         (context, preferences, store)
     }
 }
@@ -911,6 +916,18 @@ fn colours_changed() {
     for v in views {
         // SAFETY: the views of awake tabs are live.
         unsafe { (wk().WKViewSetUseDarkAppearance)(v, theme::palette().dark) };
+    }
+}
+
+/// Keeps the newest dates the updater has seen, so that an older file is known after a restart too.
+fn keep_seen() {
+    let profile = profile();
+    let mut s = settings::load(&profile);
+    if s.seen != crate::update::seen() {
+        s.seen = crate::update::seen();
+        if let Err(e) = settings::save(&profile, &s) {
+            notice(dashboard::hwnd().unwrap_or(main_hwnd()), &format!("The date of the newest update file could not be saved: {e}"));
+        }
     }
 }
 
@@ -2500,6 +2517,7 @@ fn update_chrome() {
             if t.zoom != 100 {
                 status.push(format!("Zoom {}%", t.zoom));
             }
+            status.extend(dashboard::weak());
             status.extend(downloads::status_note());
             status.extend(t.blocked_part.as_ref().map(|n| format!("Left out a part of this page: {n} is a dangerous site")));
             if a.block.ready && !a.block.note.is_empty() {
@@ -2530,6 +2548,9 @@ fn refresh_tab(id: usize, toggled_loading: bool) {
     // A message from a tab that has gone to sleep since.
     if page.is_null() {
         return;
+    }
+    if toggled_loading {
+        dashboard::look_for_weak(main_hwnd() as usize, WM_WEAK);
     }
     // SAFETY: page belongs to a live tab; copied strings are released by take_*.
     let (title, url, shown, progress, back, forward) = unsafe {
@@ -3089,7 +3110,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             show_report(&report);
         }
         dashboard::WM_SET_RAM_CAP => set_ram_cap(wp as u64),
-        crate::update::WM_UPDATE => dashboard::show_update(),
+        crate::update::WM_UPDATE => {
+            keep_seen();
+            dashboard::show_update();
+        }
+        WM_WEAK => update_chrome(),
         crate::update::WM_RESTART if !downloads::may_close() => {}
         crate::update::WM_RESTART => {
             let page = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.url.clone())).flatten();

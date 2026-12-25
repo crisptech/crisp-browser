@@ -9,13 +9,15 @@
 #   web page         a page from a web server cannot load a script from a local file
 # Prints each check and writes results\file-shell.json.
 #   powershell -File trial\quiet.ps1 -Script trial\file-shell.ps1 [-Arguments '-Exe <crisp.exe> -Out x.json']
-param([string]$Exe = '', [string]$Out = 'file-shell.json', [int]$TimeoutSeconds = 12)
+# -Part ask (needs an engine built with engine-hooks.py on, ~15 s): the network process asks the browser process for a private
+# file in the name of every page process, as a taken over one could. Allowed only while a local page is open.
+param([string]$Exe = '', [string]$Out = 'file-shell.json', [int]$TimeoutSeconds = 12, [ValidateSet('open', 'ask')][string]$Part = 'open')
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
 if (-not $Exe) { $Exe = Join-Path $repo 'target\release\crisp.exe' }
-$work = Join-Path ([IO.Path]::GetTempPath()) "crisp-file-$(Get-Date -Format yyyyMMddHHmmss)"
+$work = Join-Path ([IO.Path]::GetTempPath()) "crisp-file-$(Get-Date -Format yyyyMMddHHmmss)-$PID"
 $site = Join-Path $work 'private'
 $web = Join-Path $work 'web'
 New-Item -ItemType Directory -Force $site, $web, "$work\user\AppData\Local", "$work\user\AppData\Roaming", "$work\user\Temp" | Out-Null
@@ -50,6 +52,44 @@ $spsi = New-Object System.Diagnostics.ProcessStartInfo 'node', "`"$(Join-Path $r
 $spsi.UseShellExecute = $false; $spsi.RedirectStandardInput = $true; $spsi.RedirectStandardOutput = $true
 $server = [Diagnostics.Process]::Start($spsi)
 $webUrl = "http://127.0.0.1:$($server.StandardOutput.ReadLine())/index.html"
+
+if ($Part -eq 'ask') {
+    . "$root\shell-lib.ps1"
+    $asks = "$work\asks"; New-Item -ItemType Directory -Force $asks | Out-Null
+    icacls $asks /grant '*S-1-15-2-1:(OI)(CI)(M)' '*S-1-5-12:(OI)(CI)(M)' /setintegritylevel '(OI)(CI)L' | Out-Null
+    [IO.File]::WriteAllText("$site\secret.txt", 'private', $utf8); [IO.File]::WriteAllText("$site\plain.html", '<!doctype html><title>result plain</title><img src="pic.svg">', $utf8)
+    [IO.File]::WriteAllText("$web\plain.html", '<!doctype html><title>web plain</title>', $utf8)
+    $webPlain = $webUrl -replace 'index.html', 'plain.html'
+    $script:number = 0
+    # How many page processes got a handle for the file, of how many.
+    function Handles {
+        $script:number++; $file = "$asks\files-$($script:number).txt"
+        [IO.File]::WriteAllText("$asks\next.txt", "$($script:number) $site\secret.txt"); Move-Item -Force "$asks\next.txt" "$asks\files.txt"
+        Wait { Test-Path $file } 3 | Out-Null; Start-Sleep -Milliseconds 400
+        $lines = @(if (Test-Path $file) { Get-Content $file }); $script:seen = "$(@($lines -match 'HANDLE').Count) of $($lines.Count) processes got the file; $(@($lines -match ' listed').Count) may name it in a request"
+        if ($lines.Count) { @($lines -match 'HANDLE').Count } else { -1 }
+    }
+    function Arrive($title) { $ok = Wait { (Title) -like $title } 8; Start-Sleep -Milliseconds 500; $ok }
+    $env:CRISP_TEST_ASK = $asks
+    try {
+        Start-Crisp $Exe $webPlain "$work\Crisp" '--no-block'
+        Arrive 'web plain*' | Out-Null; Check 'a web page alone cannot get a local file' ((Handles) -eq 0) $script:seen
+        Go (& $fileUrl 'plain.html'); $ok = Arrive 'result plain*'; Check 'an open local page can' ($ok -and (Handles) -ge 1) $script:seen
+        Go $webPlain; $ok = Arrive 'web plain*'; Check 'after leaving it nobody can' ($ok -and (Handles) -eq 0) $script:seen
+        Command 101; $ok = Arrive 'result plain*'; Check 'Back shows the local page again' $ok (Title); Check 'and it may read again' ((Handles) -ge 1) $script:seen
+        Go (& $fileUrl 'index.html'); $ok = Arrive 'result small:true big:true picture:37 style:123px*'; Check 'the next local page has all its parts' $ok (Title)
+        $tabs = TabCount; Command 105; Wait { (TabCount) -gt $tabs } 5 | Out-Null; Start-Sleep -Milliseconds 700
+        Go $webPlain; $ok = Arrive 'web plain*'; Check 'a local page in another tab keeps its access' ($ok -and (Handles) -ge 1) $script:seen
+        $count = Handles; Check 'and the web page beside it has none' ($count -eq 1) $script:seen
+    } finally {
+        Stop-All $server; $env:CRISP_TEST_ASK = $null; Start-Sleep -Milliseconds 500; Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+    }
+    $ok = @($results.Values | Where-Object { $_ }).Count
+    "$ok of $($results.Count) checks passed"
+    [ordered]@{ date = (Get-Date -Format s); checks = $results; passed = $ok; total = $results.Count } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $root 'results\file-shell-ask.json')
+    if ($ok -ne $results.Count) { exit 1 }
+    exit 0
+}
 
 $cases = @(
     @{ name = 'local page'; url = (& $fileUrl 'index.html'); want = 'result small:true big:true picture:37 style:123px' }

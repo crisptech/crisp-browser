@@ -10,9 +10,9 @@ Found something? Report it privately: [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| Version | [0.23.3](https://github.com/crisptech/crisp-browser/releases/tag/v0.23.3), tag `v0.23.3` |
-| Zip | `crisp-0.23.3-win64.zip`, SHA-256 `d231e2464e9b8445b8427004f43dc76bb9db8e20787e58c6969a7bf2ba9b01f5` |
-| Engine | WebKit commit `68717c460405b4499a2c9317aa4be7b2ded8bb80` (2026-12-24) with the 48 patches in `patches/webkit/` |
+| Version | [0.23.4](https://github.com/crisptech/crisp-browser/releases/tag/v0.23.4), tag `v0.23.4` |
+| Zip | `crisp-0.23.4-win64.zip`, SHA-256 `6d2e1354f37db567a453399dfb1704c17d2d6d452500a75974be02fbe7214f0b` |
+| Engine | WebKit commit `68717c460405b4499a2c9317aa4be7b2ded8bb80` (2026-12-24) with the 51 patches in `patches/webkit/` |
 | Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
 | System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
 
@@ -54,7 +54,8 @@ Before the tests:
 
 - Node.js 20 or newer for nearly all of them, openssl (Git for Windows has it) for `downloads`, `revoked`, `sites` and `mixed`, and
   Python with `cryptography` and `numpy` for `revoked` and `sites`.
-- `sites-shell.ps1` and `mixed-shell.ps1` use the test build above.
+- `sites-shell.ps1` and `mixed-shell.ps1` use the test build above. `cross-shell.ps1` (all parts but `cookies`), `file-shell.ps1 -Part ask` and
+  `guards-shell.ps1 -Fallback` need the test hooks (see below).
 - A build from source has no lists. Copy the three `crisp-*.bin` files from the release zip next to `crisp.exe`, and `crisp-revoked.bin`
   to `third_party\revoked\` as well. Without them the tests with a revoked certificate fail.
 - `update-shell.ps1` and `package-shell.ps1` test the release zip: put it in `dist\`.
@@ -89,6 +90,7 @@ page, a local HTML file).
 - A page process cannot make the browser, network or GPU process treat a handle the receiver already has as one the page sent, or take
   handles out of a process that is not sandboxed.
 - A frame from another site draws only itself, and the page's contents are not in its process's memory.
+- A page process does not get another site's cookies, stored data or private pages from the network process.
 
 **Where**
 
@@ -97,18 +99,21 @@ page, a local HTML file).
 | Starting each process: token, AppContainer, job, exploit protections | 0010, 0013, 0014, 0024, 0025, 0026, 0035, 0046, 0048 | `UIProcess/Launcher/win/ProcessLauncherWin.cpp` |
 | Passing handles, and which peer to believe | 0013, 0014, 0024, 0025, 0047 | `Platform/IPC/win/ConnectionWin.cpp`, `Platform/IPC/win/BrokeredPeerProcesses.h` |
 | What a frame's process may send to the window | 0042 | `UIProcess/RemotePageDrawingAreaProxy.cpp`, `UIProcess/WebFrameProxy.cpp` |
+| Which site's data a page process gets | 0049 | `NetworkProcess/NetworkConnectionToWebProcess.cpp`, `NetworkProcess/NetworkResourceLoader.cpp`, `NetworkProcess/curl/NetworkDataTaskCurl.cpp`, `NetworkProcess/storage/NetworkStorageManager.cpp` |
 | Memory for the JIT, Control Flow Guard | 0012, 0011 | `wtf/win/OSAllocatorWin.cpp` in `Source/WTF`, `OptionsMSVC.cmake` in `Source/cmake` |
 | Access to the profile folder | none | `crates/crisp-shell/src/lowlabel.rs` |
 
 **Tests**
 
-| Test | Result with 0.23.3 |
+| Test | Result with 0.23.4 |
 |---|---|
 | `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process network` | 6 of 7 blocked |
 | `trial\apart-shell.ps1` (one page's process against another's) | 5 of 5 |
 | `trial\apart-shell.ps1 -Part hello` and `-Part handles` (needs the test hooks, see below) | a process that lies about which one it is puts nothing into another page's process and takes nothing out |
+| `trial\cross-shell.ps1 -Part cookies` | 12 of 12 (0.23.3: 1 of 11) |
+| `trial\cross-shell.ps1`, parts `page`, `frame` and `saved` (needs the test hooks, see below) | 17, 10 and 10, all passed. With the check for hosted sites taken out, `frame` lets three private pages through |
 | `trial\mitigations-shell.ps1` | lists the protections Windows reports for each process |
 | `trial\frames-shell.ps1` | 22 of 22 |
 | `trial\attack-shell.ps1` (needs the test hooks, see below) | 0 of 80 looks wrong; with the defences taken out, 80 and at least 51 of 80 |
@@ -121,6 +126,15 @@ page, a local HTML file).
   that one or took them out of it. Now the browser process, which started them all, tells each receiver who is at the other end
   (`peerProcessID`), and any other answer ends the connection.
 
+**Fixed in 0.23.4, and new** (we wrote the test in `trial\cross-shell.ps1` first; 0.23.3 failed it)
+
+- The curl port sent and took the cookies of every site. Now only those of the site in the address bar.
+- WebKit lets a frame's process name the site of the page around it as first party. With that it got the page's local storage, the
+  names of its databases and caches, and its pages fetched with the user's cookies. Now the network process also asks whether the
+  process hosts that site (`claimsSiteItDoesNotHost`, `isOriginAllowedForConnection`).
+- A navigation still takes the cookies along, because a frame may be sent back to the page's site to sign in there. The page is
+  held back until the process that receives it hosts the site (`continueDidReceiveResponse`).
+
 **A gap we found by reading the code** (not tried)
 
 - A page process takes handle values from every peer, so a network or GPU process that was taken over can make it use, and close, handles of its own.
@@ -129,8 +143,12 @@ page, a local HTML file).
 
 - If an AppContainer or the restricted token cannot be used, that process falls back to plain Low integrity,
   which blocks 5 of the 7. A page process can then read your files and connect out, and processes in this state can probably open each other.
-  The privacy dashboard then says "Low integrity" for the process; nothing warns you.
+  The status bar then says that pages run with less protection than usual, and the privacy dashboard "Low integrity" for the process.
 - All frames of a tab that are not from the page's own site usually share one process.
+- When a navigation is redirected, the process that started it sees the new address, also when that is another site's.
+- A page process can fetch any address without cookies and read the answer, also where the site's rules (CORS) say no.
+- A process for shared or service workers may run workers of any site under the page's site, so the check for hosted sites lets it through.
+- Messages about service workers are checked against the page's site only, not against the frame's.
 - Any program of yours that runs at Low integrity can open the network process, and can write to the
   profile folder outside `Private`.
 - The network process can read folders that every account on the PC may read. By default that includes
@@ -143,8 +161,8 @@ page, a local HTML file).
 **What we would try first**
 
 - The two fixes above: is there a connection that is not tied to its process, or another way from one page process to another?
-- Can a page process get another site's cookies, storage or responses from the network process? We rely on WebKit's own checks there and have
-  not tested them.
+- Another way for a page process to get a site's cookies, storage or responses: messages that `trial\cross-shell.ps1` does not send, such as those for
+  downloads, service workers or web sockets.
 - WebKit's own messages from page to browser process: which ones does the Windows port check less than others?
 - Can a page process reach another page's data through the GPU process, now that all tabs share one graphics context?
 
@@ -153,7 +171,7 @@ page, a local HTML file).
 **Claims**
 
 - A page from the web gets no local file, not even through the network process.
-- A local HTML file can read other files on its own drive or network share, but not on others.
+- A local HTML file can read other files on its own drive or network share, but not on others, and only while it is open.
 - A download goes only into the file the browser process made for it. An upload has only the files
   the user picked, for the page process they were picked for.
 - A saved page (`.mhtml`) runs no scripts and contacts nobody.
@@ -164,26 +182,26 @@ page, a local HTML file).
 |---|---|---|
 | Which local files a page process may ask for | 0016, 0026 | `NetworkProcess/NetworkConnectionToWebProcess.cpp`, `Shared/win/LocalFilePath.h` |
 | Opening them for the network process | 0026 | `openLocalFile` in `UIProcess/Network/NetworkProcessProxy.cpp` |
+| Only while a local file is open | 0050 | `mayReadLocalFile` in `UIProcess/WebProcessProxy.cpp` |
 | Downloads | 0028 | `UIProcess/Downloads/DownloadProxy.cpp`, `crates/crisp-shell/src/downloads.rs`, `filename.rs` |
 | Uploads | 0029 | `sharePickedFiles` in `NetworkProcessProxy.cpp`, `platform/win/PickedFiles.cpp` in `Source/WebCore`, `crates/crisp-shell/src/upload.rs` |
 | Saved pages | 0040 | `loader/DocumentLoader.cpp` and `loader/archive/mhtml/MHTMLParser.cpp` in `Source/WebCore` |
 
 **Tests**
 
-| Test | Result with 0.23.3 |
+| Test | Result with 0.23.4 |
 |---|---|
 | `trial\file-shell.ps1` | 6 of 6 |
+| `trial\file-shell.ps1 -Part ask` (needs the test hooks, see below) | 8 of 8 (0.23.3: 7) |
 | `trial\downloads-shell.ps1` | 29 of 29 |
 | `trial\upload-shell.ps1` | 26 of 26 |
 | `trial\save-shell.ps1` | 21 of 21 |
 
-A test build whose network process asked the browser for 32 files it should not get was given 2: both
-were files the open local page may read. That was measured once, for 0.14.0, and has no script in the repository.
+The second one asks the browser process for a private file in the name of every page process, before, while and after a tab shows a local file.
 
 **Known gaps**
 
-- Once a local file was opened, the network process can ask for any other file on that drive until the page process that showed it ends.
-  The permission is not taken back when the tab moves on.
+- While a local file is open, the network process can ask for any other file on that drive.
 - The check compares the names of paths. A link or junction on that drive that leads elsewhere is followed.
 - Downloaded files are not checked against a list of known malware.
 
@@ -214,7 +232,7 @@ were files the open local page may read. That was measured once, for 0.14.0, and
 
 **Tests**
 
-| Test | Result with 0.23.3 |
+| Test | Result with 0.23.4 |
 |---|---|
 | `trial\passwords-shell.ps1` | 31 of 31 |
 | `trial\library-shell.ps1` (the network process against `Private`) | 21 of 21 |
@@ -249,24 +267,25 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 - Nothing is installed that was not signed with Crisp Tech's key. The public key is in `crisp.exe`
   (`crates/crisp-shell/update-key.pub`).
+- A signed file older than one Crisp has already seen is refused, for updates and for both lists.
 - A file changed after signing, a zip that does not match its signed size and SHA-256, and a zip with
   a path that leads out of its folder are refused, with nothing changed.
 
-**Where:** `crates/crisp-shell/src/update.rs` (`fetch_signed`, `stage`, `zip_names`, `safe_entry`, `swap`,
+**Where:** `crates/crisp-shell/src/update.rs` (`fetch_signed`, `freshness`, `stage`, `zip_names`, `safe_entry`, `swap`,
 `install_list`), and patch 0035 for the permissions of files that were moved in.
 
 **Tests**
 
-| Test | Result with 0.23.3 |
+| Test | Result with 0.23.4 |
 |---|---|
-| `trial\update-shell.ps1` | 12 of 12 |
+| `trial\update-shell.ps1` | 16 of 16 |
 | `trial\package-shell.ps1` | 9 of 9 |
 
 **Known gaps**
 
-- **Read in the code, not tried:** the signed file has no expiry date. Whoever can answer for github.com could keep sending an
-  old one with a good signature, and Crisp would say it is the newest version. It never installs an older
-  version, and after 30 days the status bar says that this Crisp is old. The same goes for the lists in part 5.
+- A signed file has a date, not an expiry. Whoever can answer for github.com can keep sending one that is not older than the last one Crisp
+  saw. After 30 days Crisp says that it cannot confirm that this is the newest version. A new copy of Crisp has seen none yet, so
+  there only the date and the build date of Crisp itself help. The same goes for the lists in part 5.
 - The names in the zip are read by our code, but Windows' `tar.exe` unpacks it. The two could read a zip
   differently. The zip's hash is signed, so this needs the key.
 - A power cut in the middle of the swap can leave a mix of old and new files.
@@ -286,7 +305,7 @@ the same button fetches; `crisp-known.bin` changes only with Crisp.
 
 **Tests**
 
-| Test | Result with 0.23.3 |
+| Test | Result with 0.23.4 |
 |---|---|
 | `trial\revoked-shell.ps1` | 8 of 8 |
 | `trial\sites-shell.ps1` | 41 of 41 |
@@ -310,7 +329,7 @@ no script in the repository.
 | Tool | What it does |
 |---|---|
 | `crisp-guard probe --pid <ID>` | Tries the seven things with that process's token. `--dir <folder>` tries the two file checks in a folder you name |
-| `trial\engine-hooks.py` | Puts test hooks into the engine source: a frame's process that sends pictures for the whole window or draws into other frames, a page process that lies about which one it is. `on`, build, test, `off`, build again |
+| `trial\engine-hooks.py` | Puts test hooks into the engine source: a frame's process that sends pictures for the whole window or draws into other frames, a page process that lies about which one it is or asks for another site's data, a network process that asks for local files. `on`, build, test, `off`, build again |
 | `trial\attack-shell.ps1` | Runs those attacks and looks at the window. With `-Open` it takes the defences out first; the attack must then succeed, or the test shows nothing |
 
 For anything else, change the engine: add your code where the page process sends its messages, build with
@@ -326,8 +345,7 @@ Crisp's own:
   `CRISP_TEST_UPDATE_KEY` (another update server and key, only for addresses that start with `http://127.0.0.1:`),
   `CRISP_TEST_TEXT_SCALE`. `crisp.exe` sets `CRISP_REVOKED_LIST` for the network process itself.
 
-WebKit reads more from the environment, among them `WEBKIT_INSPECTOR_SERVER` (starts its remote inspector on an address you name; it is compiled in, and we
-have not checked what it reaches), `JSC_*` (JavaScript engine options), `CURL_COOKIE_JAR_PATH` and `WEBKIT_CURL_*`.
+WebKit reads more from the environment, among them `JSC_*` (JavaScript engine options), `CURL_COOKIE_JAR_PATH` and `WEBKIT_CURL_*`.
 
 Whoever can set these already runs programs as the user. Crisp's own remote control for tests, `crates/crisp-shell/src/automation.rs`, is in the test
 build only.

@@ -29,26 +29,6 @@ $web = New-Object Net.WebClient; $web.Proxy = $null
 function Reached { $l = @(($web.DownloadString("http://127.0.0.1:$port/log") | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { $_.host -match '(evil|worse)\.test$' } | ForEach-Object { "$($_.method) $($_.host)$($_.path)" }); $web.DownloadString("http://127.0.0.1:$port/clear") | Out-Null; $l -join ', ' }
 function Item($id) { [U]::GetDlgItem($script:main, $id) }
 function Bar { $l = Item 141; if ($l -ne [IntPtr]::Zero -and [U]::IsWindowVisible($l)) { [U]::Text($l) } else { '' } }
-# The second part of the status bar, which only its own process can hand out: its text goes into memory there.
-Add-Type @'
-using System; using System.Text; using System.Runtime.InteropServices;
-public static class Status {
-  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  [DllImport("kernel32.dll")] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr at, IntPtr size, uint type, uint protect);
-  [DllImport("kernel32.dll")] static extern bool VirtualFreeEx(IntPtr p, IntPtr at, IntPtr size, uint type);
-  [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr p, IntPtr at, byte[] buf, IntPtr size, out IntPtr n);
-  [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
-  public static string Note(uint pid, IntPtr bar) {
-    IntPtr p = OpenProcess(0x0018, false, pid), n; if (p == IntPtr.Zero) return "no access";
-    IntPtr at = VirtualAllocEx(p, IntPtr.Zero, (IntPtr)8192, 0x3000, 4);
-    long len = (long)SendMessageW(bar, 0x040D, (IntPtr)1, at) & 0xFFFF; var buf = new byte[Math.Min(len, 4000) * 2];
-    ReadProcessMemory(p, at, buf, (IntPtr)buf.Length, out n); VirtualFreeEx(p, at, IntPtr.Zero, 0x8000); CloseHandle(p);
-    return Encoding.Unicode.GetString(buf);
-  }
-}
-'@
-function Note { [Status]::Note([uint32]$script:p.Id, [U]::Under($script:main, 'msctls_statusbar32')) }
 # The bar takes no click in its first half second.
 function Press($id, [switch]$atOnce) { if (-not $atOnce) { Start-Sleep -Milliseconds 550 }; [U]::PostMessage((Item $id), 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; Start-Sleep -Milliseconds 150 }
 function Visit($url, $title) { foreach ($try in 1, 2) { Go $url; if (Wait { (Title) -eq "$title - Crisp" } 6) { break } }; Start-Sleep -Milliseconds 400 }

@@ -94,6 +94,8 @@ pub struct Manifest {
     pub sha256: [u8; 32],
     /// The single top folder inside the zip, such as `crisp-0.9.0-win64`.
     pub folder: String,
+    /// When the file was signed (from 0.23.4 on).
+    pub signed: Option<u64>,
 }
 
 #[cfg(test)]
@@ -119,7 +121,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if lines.next().map(str::trim) != Some("crisp-update 1") {
         return Err("not a Crisp update file (format 1)".into());
     }
-    let (mut version, mut url, mut size, mut sha, mut folder) = (None, None, None, None, None);
+    let (mut version, mut url, mut size, mut sha, mut folder, mut signed) = (None, None, None, None, None, None);
     for line in lines {
         let Some((k, v)) = line.trim().split_once(' ') else { continue };
         let v = v.trim();
@@ -129,6 +131,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
             "size" => size = v.parse::<u64>().ok(),
             "sha256" => sha = from_hex::<32>(v),
             "folder" => folder = Some(v.to_string()),
+            "signed" => signed = Some(v.parse::<u64>().map_err(|_| "the update file has a bad date")?),
             _ => {}
         }
     }
@@ -138,6 +141,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
         size: size.ok_or("the update file has no size")?,
         sha256: sha.ok_or("the update file has no SHA-256")?,
         folder: folder.ok_or("the update file names no folder")?,
+        signed,
     };
     if parse_version(&m.version).is_none() {
         return Err(format!("bad version {}", m.version));
@@ -365,18 +369,71 @@ fn fetch_signed(manifest: &str, signature: &str, key: &[u8; 64], what: &str) -> 
     Ok(String::from_utf8_lossy(&text).into_owned())
 }
 
-/// Fetches and verifies a list's signed file: the newest list if it was made later than `installed`.
-pub fn check_list(src: &Source, list: List, installed: Option<u64>) -> Result<Option<ListManifest>, String> {
-    let file = src.list_file(list);
-    let m = parse_list_manifest(list, &fetch_signed(&file, &file.replace(".txt", ".sig"), &src.key, "list")?)?;
-    Ok((m.made > installed.unwrap_or(0)).then_some(m))
+/// The newest dates this copy has seen on signed files: the update file's, then each list's. Kept in the settings,
+/// because a signature alone does not say that a file is the newest one: somebody could show an old one again.
+pub type Seen = [u64; 3];
+static SEEN: std::sync::Mutex<Seen> = std::sync::Mutex::new([0; 3]);
+
+/// Gives the updater the dates from the settings, once at the start.
+pub fn remember(seen: Seen) {
+    if let Ok(mut s) = SEEN.lock() {
+        *s = seen;
+    }
 }
 
-/// Fetches and verifies the update file. Runs on a worker thread.
-pub fn check(src: &Source) -> Result<Checked, String> {
+pub fn seen() -> Seen {
+    SEEN.lock().map(|s| *s).unwrap_or_default()
+}
+
+/// What the date on a signed file says: an error if it is older than one seen before, otherwise the newest date to
+/// remember and, if the file may be an old one, why. `built` is when this Crisp was built (0 for a list).
+fn freshness(what: &str, dated: Option<u64>, seen: u64, built: u64, now: u64) -> Result<(u64, Option<String>), String> {
+    let Some(dated) = dated else {
+        if seen > 0 {
+            return Err(format!("the {what} file has no date, and one from {} had: this is an old one, refused", date(seen)));
+        }
+        return Ok((0, Some(format!("the {what} file on offer has no date, so it may be an old one"))));
+    };
+    if dated < seen {
+        return Err(format!("the {what} file is from {}, and Crisp has already seen one from {}: this is an old one, refused", date(dated), date(seen)));
+    }
+    // A clock that is a little slow is no reason to worry. A date in the future is never remembered: it would lock out all later files.
+    if dated > now + 86_400 {
+        return Ok((seen, Some(format!("the {what} file on offer is dated {}, in the future: is this computer's clock right?", date(dated)))));
+    }
+    let days = age_days(dated, now);
+    let note = if days >= REMIND_AFTER_DAYS {
+        Some(format!("the {what} file on offer is {days} days old, so there may be a newer one"))
+    } else if dated < built {
+        Some(format!("the {what} file on offer is older than this Crisp, so there may be a newer one"))
+    } else {
+        None
+    };
+    Ok((dated, note))
+}
+
+fn check_date(what: &str, slot: usize, dated: Option<u64>, built: u64) -> Result<Option<String>, String> {
+    let mut all = SEEN.lock().map_err(|_| "the dates seen before cannot be read")?;
+    let (newest, note) = freshness(what, dated, all[slot], built, now_unix())?;
+    all[slot] = newest;
+    Ok(note)
+}
+
+/// Fetches and verifies a list's signed file: the newest list if it was made later than `installed`, and a doubt
+/// about its date.
+pub fn check_list(src: &Source, list: List, installed: Option<u64>) -> Result<(Option<ListManifest>, Option<String>), String> {
+    let file = src.list_file(list);
+    let m = parse_list_manifest(list, &fetch_signed(&file, &file.replace(".txt", ".sig"), &src.key, "list")?)?;
+    let doubt = check_date("list", 1 + list as usize, Some(m.made), 0)?;
+    Ok(((m.made > installed.unwrap_or(0)).then_some(m), doubt))
+}
+
+/// Fetches and verifies the update file; the text is a doubt about its date. Runs on a worker thread.
+pub fn check(src: &Source) -> Result<(Checked, Option<String>), String> {
     let m = parse_manifest(&fetch_signed(&src.manifest, &src.signature, &src.key, "update")?)?;
+    let doubt = check_date("update", 0, m.signed, built_unix())?;
     let newer = parse_version(&m.version) > parse_version(current_version());
-    Ok(if newer { Checked::Available(m) } else { Checked::UpToDate })
+    Ok((if newer { Checked::Available(m) } else { Checked::UpToDate }, doubt))
 }
 
 /// The folder an update installs into: crisp.exe's own, if it holds the unpacked zip
@@ -1007,11 +1064,12 @@ pub mod crypto {
 pub enum State {
     Idle,
     Checking,
-    /// The newest Crisp; the text says how its lists stand.
-    UpToDate(String),
-    Available(Manifest),
+    /// The newest Crisp; the text says how its lists stand. The second text here and below is a doubt about the
+    /// update file's date.
+    UpToDate(String, Option<String>),
+    Available(Manifest, Option<String>),
     /// The newest Crisp, with newer lists to fetch.
-    ListsAvailable(Vec<ListManifest>),
+    ListsAvailable(Vec<ListManifest>, Option<String>),
     Downloading { got: u64, total: u64, what: String },
     Installed(String),
     /// The lists that were just put in place, and when they were made.
@@ -1045,19 +1103,24 @@ pub fn describe(s: &State, has_key: bool, installable: bool, lists: &[(List, Opt
     if !has_key {
         return (format!("{me} This build has no update key, so it cannot check for updates."), None);
     }
+    let newest = |doubt: &Option<String>| match doubt {
+        None => format!("Crisp {} is the newest version.", current_version()),
+        Some(d) => format!("Nothing newer than Crisp {} found, but {d}{}", current_version(), if d.ends_with('?') { "" } else { "." }),
+    };
     match s {
         State::Idle => (format!("{me} Crisp checks only when you press the button (it asks github.com)."), Some("Check for updates")),
         State::Checking => (format!("{me} Asking github.com for the newest version..."), None),
-        State::UpToDate(lists) => (format!("Crisp {} is the newest version. {lists}", current_version()), Some("Check again")),
-        State::ListsAvailable(m) => {
+        State::UpToDate(lists, doubt) => (format!("{} {lists}", newest(doubt)), Some("Check again")),
+        State::ListsAvailable(m, doubt) => {
             let which = names(m.iter().map(|m| (m.list, format!("{}, {}", date(m.made), megabytes(m.size)))));
-            let text = format!("Crisp {} is the newest version. Newer: {which}, signature checked.", current_version());
+            let text = format!("{} Newer: {which}, signature checked.", newest(doubt));
             if installable { (text, Some("Download and install")) } else { (format!("{text} This copy runs from a build folder: use the scripts there instead."), Some("Check again")) }
         }
-        State::Available(m) if installable => {
-            (format!("Crisp {} is available ({}, signature checked). You have {}.", m.version, megabytes(m.size), current_version()), Some("Download and install"))
+        State::Available(m, doubt) if installable => {
+            let doubt = doubt.as_ref().map_or(String::new(), |d| format!(" But {d}{}", if d.ends_with('?') { "" } else { "." }));
+            (format!("Crisp {} is available ({}, signature checked). You have {}.{doubt}", m.version, megabytes(m.size), current_version()), Some("Download and install"))
         }
-        State::Available(m) => (format!("Crisp {} is available. This copy runs from a build folder: unpack the new zip instead.", m.version), Some("Check again")),
+        State::Available(m, _) => (format!("Crisp {} is available. This copy runs from a build folder: unpack the new zip instead.", m.version), Some("Check again")),
         State::Downloading { got, total, what } => (
             format!("Downloading {what}: {} of {}...", megabytes(*got), megabytes(*total)),
             None,
@@ -1080,7 +1143,7 @@ fn capital(s: &str) -> String {
 /// What the dashboard's button does in the current state.
 pub fn press(notify: usize) {
     match state() {
-        State::Available(m) => match app_dir() {
+        State::Available(m, _) => match app_dir() {
             Some(app) => {
                 let (total, version) = (m.size, m.version.clone());
                 let what = format!("Crisp {version}");
@@ -1098,7 +1161,7 @@ pub fn press(notify: usize) {
             }
             None => start_check(notify),
         },
-        State::ListsAvailable(lists) => match app_dir() {
+        State::ListsAvailable(lists, _) => match app_dir() {
             Some(app) => {
                 let downloading = |m: &ListManifest, got| State::Downloading { got, total: m.size, what: format!("the list of {}", m.list.what()) };
                 set(lists.first().map_or(State::Idle, |m| downloading(m, 0)), notify);
@@ -1122,7 +1185,7 @@ pub fn press(notify: usize) {
             unsafe { crate::win32::PostMessageW(notify as crate::win32::HWND, WM_RESTART, 0, 0) };
         }
         State::Checking | State::Downloading { .. } => {}
-        State::Idle | State::UpToDate(_) | State::Failed(_) => start_check(notify),
+        State::Idle | State::UpToDate(..) | State::Failed(_) => start_check(notify),
     }
 }
 
@@ -1131,24 +1194,27 @@ fn start_check(notify: usize) {
     set(State::Checking, notify);
     std::thread::spawn(move || {
         let s = match check(&src) {
-            Ok(Checked::UpToDate) => {
+            Ok((Checked::UpToDate, doubt)) => {
                 let (mut newer, mut same, mut said) = (Vec::new(), Vec::new(), String::new());
                 for list in List::ALL {
                     let installed = list.installed();
                     match check_list(&src, list, installed) {
-                        Ok(Some(m)) => newer.push(m),
-                        Ok(None) => same.push((list, date(installed.unwrap_or(0)))),
+                        Ok((Some(m), _)) => newer.push(m),
+                        Ok((None, doubt)) => {
+                            same.push((list, date(installed.unwrap_or(0))));
+                            said += &doubt.map_or(String::new(), |d| format!(" About the list of {}: {d}.", list.what()));
+                        }
                         Err(e) => said += &format!(" The list of {} could not be checked: {e}.", list.what()),
                     }
                 }
                 if newer.is_empty() {
                     let up = if same.is_empty() { String::new() } else { format!("Nothing newer than {}.", names(same.into_iter())) };
-                    State::UpToDate(format!("{up}{said}").trim_start().to_string())
+                    State::UpToDate(format!("{up}{said}").trim_start().to_string(), doubt)
                 } else {
-                    State::ListsAvailable(newer)
+                    State::ListsAvailable(newer, doubt)
                 }
             }
-            Ok(Checked::Available(m)) => State::Available(m),
+            Ok((Checked::Available(m), doubt)) => State::Available(m, doubt),
             Err(e) => State::Failed(e),
         };
         set(s, notify);
@@ -1249,20 +1315,25 @@ mod tests {
         assert!(describe(&State::Idle, false, true, &[]).0.ends_with("cannot check for updates."));
         assert_eq!(describe(&State::Idle, false, true, &[]).1, None);
         assert_eq!(describe(&State::Idle, true, true, &[]).1, Some("Check for updates"));
-        assert_eq!(describe(&State::Available(m.clone()), true, true, &[]).1, Some("Download and install"));
-        assert!(describe(&State::Available(m), true, false, &[]).0.contains("unpack the new zip"));
+        assert_eq!(describe(&State::Available(m.clone(), None), true, true, &[]).1, Some("Download and install"));
+        assert!(describe(&State::Available(m.clone(), None), true, false, &[]).0.contains("unpack the new zip"));
         let d = describe(&State::Downloading { got: 3_000_000, total: 25_508_596, what: "Crisp 99.0.0".into() }, true, true, &[]);
         assert_eq!((d.0.as_str(), d.1), ("Downloading Crisp 99.0.0: 3.0 MB of 25.5 MB...", None));
         assert_eq!(describe(&State::Installed("99.0.0".into()), true, true, &[]).1, Some("Restart now"));
         assert_eq!(describe(&State::Failed("x".into()), true, true, &[]).0, "Update failed: x");
+        let me = current_version();
+        assert_eq!(describe(&State::UpToDate("Lists.".into(), None), true, true, &[]).0, format!("Crisp {me} is the newest version. Lists."));
+        let doubt = Some("the update file on offer has no date, so it may be an old one".to_string());
+        assert_eq!(describe(&State::UpToDate("Lists.".into(), doubt.clone()), true, true, &[]).0, format!("Nothing newer than Crisp {me} found, but the update file on offer has no date, so it may be an old one. Lists."));
+        assert!(describe(&State::Available(m, doubt), true, true, &[]).0.ends_with(" But the update file on offer has no date, so it may be an old one."));
         assert!(describe(&State::Idle, true, true, &[(List::Revoked, None), (List::Dangerous, None)]).0.contains("No list of revoked certificates, no list of dangerous sites."));
         let lists = [(List::Revoked, Some(1_797_379_200)), (List::Dangerous, Some(1_797_465_600))];
         assert!(describe(&State::Idle, true, true, &lists).0.contains("Revoked certificates as of 2026-12-16, dangerous sites as of 2026-12-17."));
         let l: Vec<_> = List::ALL.iter().map(|&l| parse_list_manifest(l, &list_text(l, 1_797_379_200)).unwrap()).collect();
-        let d = describe(&State::ListsAvailable(l.clone()), true, true, &[]);
+        let d = describe(&State::ListsAvailable(l.clone(), None), true, true, &[]);
         assert!(d.0.ends_with("Newer: the list of revoked certificates (2026-12-16, 1.2 KB) and the list of dangerous sites (2026-12-16, 1.2 KB), signature checked."), "{}", d.0);
         assert_eq!(d.1, Some("Download and install"));
-        assert_eq!(describe(&State::ListsAvailable(l), true, false, &[]).1, Some("Check again"));
+        assert_eq!(describe(&State::ListsAvailable(l, None), true, false, &[]).1, Some("Check again"));
         let d = describe(&State::ListsInstalled(vec![(List::Dangerous, 1_797_379_200)]), true, true, &[]);
         assert_eq!((d.0.as_str(), d.1), ("In place: the list of dangerous sites (2026-12-16). Crisp uses it after a restart.", Some("Restart now")));
     }
@@ -1335,10 +1406,33 @@ mod tests {
     }
 
     #[test]
+    fn old_signed_files_are_noticed() {
+        let day = 86_400;
+        let (seen, now) = (1_000 * day, 1_010 * day);
+        let f = |dated, seen, built, now| freshness("update", dated, seen, built, now);
+        assert_eq!(f(Some(1_005 * day), seen, 900 * day, now), Ok((1_005 * day, None)), "newer than the last one");
+        assert_eq!(f(Some(seen), seen, 0, now), Ok((seen, None)), "the same one again");
+        assert!(f(Some(seen - 1), seen, 0, now).unwrap_err().contains("already seen one from"), "one second older is refused");
+        assert!(f(None, seen, 0, now).unwrap_err().contains("has no date"), "no date, after one that had one");
+        let (keep, note) = f(None, 0, 0, now).unwrap();
+        assert!(keep == 0 && note.unwrap().contains("has no date"));
+        assert_eq!(f(Some(981 * day), 0, 0, now).unwrap().1, None, "29 days");
+        assert!(f(Some(980 * day), 0, 0, now).unwrap().1.unwrap().contains("30 days old"));
+        assert!(f(Some(1_001 * day), 0, 1_002 * day, now).unwrap().1.unwrap().contains("older than this Crisp"));
+        let (keep, note) = f(Some(1_012 * day), seen, 0, now).unwrap();
+        assert!(keep == seen && note.unwrap().contains("in the future"), "never remembered, or no later file would be taken");
+        assert_eq!(f(Some(now + day), seen, 0, now), Ok((now + day, None)), "a clock may be a little off");
+    }
+
+    #[test]
     fn manifest_reads_and_refuses() {
         let m = parse_manifest(&manifest_text("0.9.0", "https://github.com/crisptech/crisp-browser/releases/download/v0.9.0/crisp-0.9.0-win64.zip")).unwrap();
         assert_eq!((m.version.as_str(), m.size, m.folder.as_str()), ("0.9.0", 1234, "crisp-0.9.0-win64"));
         assert_eq!(m.sha256, [0xab; 32]);
+        assert_eq!(m.signed, None, "the files before 0.23.4 have no date");
+        let dated = manifest_text("0.9.0", "https://x.test/a.zip") + "signed 1797379200\n";
+        assert_eq!(parse_manifest(&dated).unwrap().signed, Some(1_797_379_200));
+        assert!(parse_manifest(&dated.replace("signed 17", "signed x")).is_err());
         assert!(parse_manifest("hello\nversion 1.0.0").is_err());
         assert!(parse_manifest(&manifest_text("0.9.0", "http://example.com/x.zip")).is_err(), "plain http to the internet");
         assert!(parse_manifest(&manifest_text("nine", "https://x.test/a.zip")).is_err());
@@ -1389,7 +1483,7 @@ mod tests {
         let key = EMBEDDED_KEY.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).and_then(from_hex::<64>);
         if let Some(key) = key {
             let src = Source { manifest: MANIFEST_URL.into(), signature: SIGNATURE_URL.into(), key };
-            match check(&src).unwrap() {
+            match check(&src).unwrap().0 {
                 Checked::UpToDate => {}
                 Checked::Available(m) => assert!(parse_version(&m.version) > parse_version(current_version()), "{}", m.version),
             }

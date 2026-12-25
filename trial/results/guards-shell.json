@@ -1,0 +1,9 @@
+﻿{
+    "date":  "2026-12-25T17:39:18",
+    "checks":  {
+                   "no port is open, even when asked for a remote inspector":  true,
+                   "no warning when every sandbox is there":  true
+               },
+    "passed":  2,
+    "total":  2
+}

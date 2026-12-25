@@ -1,0 +1,15 @@
+﻿{
+    "date":  "2026-12-25T16:21:33",
+    "checks":  {
+                   "a web page alone cannot get a local file":  true,
+                   "an open local page can":  true,
+                   "after leaving it nobody can":  true,
+                   "Back shows the local page again":  true,
+                   "and it may read again":  true,
+                   "the next local page has all its parts":  true,
+                   "a local page in another tab keeps its access":  true,
+                   "and the web page beside it has none":  true
+               },
+    "passed":  8,
+    "total":  8
+}

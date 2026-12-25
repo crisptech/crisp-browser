@@ -80,6 +80,58 @@ pub fn sandbox_label(t: Option<TokenFacts>) -> String {
     }
 }
 
+/// What the status bar says when Windows refused a page or drawing process its AppContainer, so that it runs with less
+/// protection than Crisp gives it normally. A process that could not be read (it may just have ended) says nothing.
+pub fn weak_note<'a>(processes: impl Iterator<Item = (&'a str, Option<TokenFacts>)>) -> Option<String> {
+    let (mut pages, mut drawing) = (false, false);
+    for (name, token) in processes {
+        let weak = token.is_some_and(|t| !t.app_container);
+        pages |= weak && name.eq_ignore_ascii_case("WebKitWebProcess.exe");
+        drawing |= weak && name.eq_ignore_ascii_case("WebKitGPUProcess.exe");
+    }
+    let what = match (pages, drawing) {
+        (false, false) => return None,
+        (true, false) => "Pages run",
+        (false, true) => "The drawing process runs",
+        (true, true) => "Pages and the drawing process run",
+    };
+    Some(format!("{what} with less protection than usual: see the Privacy window"))
+}
+
+/// Looks at the browser's processes on a worker thread and posts `message` to the main window if what `weak` says has changed
+/// (a few milliseconds, once per page).
+pub fn look_for_weak(notify: usize, message: u32) {
+    static LOOKING: AtomicBool = AtomicBool::new(false);
+    if LOOKING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let started = std::thread::Builder::new().name("crisp-sandbox".into()).spawn(move || {
+        let note = weak_now();
+        if let Ok(mut n) = WEAK.lock()
+            && *n != note
+        {
+            *n = note;
+            // SAFETY: posting to the main window, which lives until the process ends.
+            unsafe { PostMessageW(notify as HWND, message, 0, 0) };
+        }
+        LOOKING.store(false, Ordering::Release);
+    });
+    if started.is_err() {
+        LOOKING.store(false, Ordering::Release);
+    }
+}
+
+static WEAK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn weak_now() -> Option<String> {
+    let all = crisp_guard::process::tree(&crisp_guard::process::snapshot(), std::process::id());
+    weak_note(all.iter().map(|e| (e.name.as_str(), crisp_guard::ffi::open_process(e.pid).as_ref().and_then(crisp_guard::process::token))))
+}
+
+pub fn weak() -> Option<String> {
+    WEAK.lock().ok().and_then(|n| n.clone())
+}
+
 pub fn protections_label(m: Option<Mitigations>) -> String {
     let Some(m) = m else { return "Could not read".into() };
     let all = [("DEP", m.dep), ("ASLR", m.aslr), ("CFG", m.cfg), ("ACG", m.no_dynamic_code)];
@@ -688,6 +740,17 @@ mod tests {
         assert_eq!(protections_label(m(true, true, true, false)), "DEP, ASLR, CFG; no ACG");
         assert_eq!(protections_label(m(true, false, true, false)), "DEP, CFG; no ASLR, no ACG");
         assert_eq!(protections_label(m(false, false, false, false)), "None");
+    }
+
+    #[test]
+    fn says_when_a_sandbox_is_weaker() {
+        let (whole, low) = (Some(token(Integrity::Low, true)), Some(token(Integrity::Low, false)));
+        let note = |page, drawing| weak_note([("crisp.exe", Some(token(Integrity::Medium, false))), ("WebKitNetworkProcess.exe", low), ("WebKitWebProcess.exe", whole), ("WebKitWebProcess.exe", page), ("WebKitGPUProcess.exe", drawing)].into_iter());
+        assert_eq!(note(whole, whole), None, "the browser window and the network process never have one");
+        assert_eq!(note(None, None), None, "a process that has just ended");
+        assert_eq!(note(low, whole).unwrap(), "Pages run with less protection than usual: see the Privacy window");
+        assert_eq!(note(whole, low).unwrap(), "The drawing process runs with less protection than usual: see the Privacy window");
+        assert!(note(low, low).unwrap().starts_with("Pages and the drawing process run with"));
     }
 
     #[test]

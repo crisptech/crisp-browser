@@ -16,7 +16,10 @@
 #     sites: older ones are not offered, a list file changed after signing is refused and does not
 #     keep the other list from being checked;
 # 10. a list that does not match its signed SHA-256 is refused and the installed one stays;
-# 11. newer lists go in while Crisp runs, and the restarted Crisp uses them.
+# 11. newer lists go in while Crisp runs, and the restarted Crisp uses them;
+# 12. a signed update file without a date is named as possibly old;
+# 13. once a dated one was seen, an older one and one without a date are refused, also after a restart;
+# 14. a date in the future is named and not remembered: the right file is taken afterwards.
 # The "new version" is this crisp.exe built with CRISP_VERSION_OVERRIDE=99.0.0 (in
 # target\update-test), packed like a release. Updates are signed with a throwaway key made by
 # scripts\update-key.ps1 in the temporary folder and given to Crisp through
@@ -90,6 +93,7 @@ function Write-Signed([string]$text, [string]$name = 'crisp-update') {
   [IO.File]::WriteAllBytes("$work\srv\$name.txt", $bytes)
   [IO.File]::WriteAllText("$work\srv\$name.sig", (-join ($s.SignData($bytes) | ForEach-Object { $_.ToString('x2') })))
 }
+function Now { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
 function Hash([string]$f) { (Get-FileHash $f -Algorithm SHA256).Hash }
 
 # The new version: same files, the 99.0.0 crisp.exe, folder crisp-99.0.0-win64.
@@ -161,6 +165,12 @@ function Wait-Text($dash, [string]$pattern, [int]$seconds) {
   do { $t = Get-UpdateText $dash; if ($t -match $pattern) { break }; Start-Sleep -Milliseconds 100 } while (((Get-Date) - $t0).TotalSeconds -lt $seconds)
   [pscustomobject]@{ Text = $t; Ms = [int]((Get-Date) - $t0).TotalMilliseconds }
 }
+# While an update is on offer the button installs it. With its zip gone that fails, and the next press asks again.
+function Drop-Offer($dash) {
+  Move-Item "$work\srv\$newName.zip" "$work\srv\away.zip"
+  Press $dash; [void](Wait-Text $dash 'failed' 30)
+  Move-Item "$work\srv\away.zip" "$work\srv\$newName.zip"
+}
 function Requests { @(Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -ne '/page.html' -and $_ -ne '/favicon.ico' }) }
 function Stop-AppFolder {
   Get-CimInstance Win32_Process -Property ProcessId, ExecutablePath | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) } |
@@ -194,7 +204,7 @@ try {
   $checks.nothing_asked_before_the_button = (Requests).Count -eq 0 -and $facts.idleText -match '^Crisp 0\.\d+\.\d+, built \d{4}-\d\d-\d\d\. Revoked certificates as of \d{4}-\d\d-\d\d, dangerous sites as of \d{4}-\d\d-\d\d\. Crisp checks only when you press'
 
   # 2. An update file changed after signing.
-  Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize $((Get-Item $goodZip).Length)`nsha256 $((Hash $goodZip).ToLower())`nfolder $newName`n"
+  Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize $((Get-Item $goodZip).Length)`nsha256 $((Hash $goodZip).ToLower())`nfolder $newName`nsigned $(Now)`n"
   $good = [IO.File]::ReadAllText("$work\srv\crisp-update.txt")
   [IO.File]::WriteAllText("$work\srv\crisp-update.txt", $good.Replace('version 99.0.0', 'version 99.0.1'))
   Copy-Item $goodZip "$work\srv\$newName.zip"
@@ -202,6 +212,16 @@ try {
   $r = Wait-Text $dash 'failed' 15
   $facts.changedFile = $r.Text
   $checks.changed_update_file_refused = $r.Text -match 'signature is not valid' -and -not ((Requests) -match '\.zip$')
+
+  # 12. No date, as in the files before 0.23.4.
+  $signedAt = [long]([regex]::Match($good, 'signed (\d+)').Groups[1].Value)
+  function Dated($when) { if ($when) { $good.Replace("signed $signedAt", "signed $when") } else { $good.Replace("signed $signedAt`n", '') } }
+  Write-Signed (Dated $null)
+  Press $dash
+  $facts.noDate = (Wait-Text $dash 'is available|failed' 15).Text
+  $checks.no_date_is_named = $facts.noDate -match 'is available .*has no date, so it may be an old one'
+  Drop-Offer $dash
+  Write-Signed $good
 
   # 3. A zip that does not match the signed hash (one byte changed, same size).
   [IO.File]::WriteAllText("$work\srv\crisp-update.txt", $good)
@@ -219,7 +239,7 @@ try {
   # 4. A signed zip with an entry outside its folder.
   $evil = "$work\build\evil.zip"
   Copy-Item -Force $evil "$work\srv\$newName.zip"
-  Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize $((Get-Item $evil).Length)`nsha256 $((Hash $evil).ToLower())`nfolder $newName`n"
+  Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize $((Get-Item $evil).Length)`nsha256 $((Hash $evil).ToLower())`nfolder $newName`nsigned $(Now)`n"
   Press $dash
   Wait-Text $dash 'is available' 15 | Out-Null
   Press $dash
@@ -228,14 +248,28 @@ try {
   $escaped = @(Get-ChildItem $work -Recurse -Filter 'escaped.txt' -ErrorAction SilentlyContinue)
   $checks.escaping_zip_refused = $r.Text -match 'outside its folder' -and $escaped.Count -eq 0 -and (Hash $exe) -eq $before
 
+  # 13 and 14. The signed file of an hour ago, one without a date, and one from the future. An old list too, further down.
+  Write-Signed (Dated ($signedAt - 3600))
+  Press $dash
+  $facts.olderFile = (Wait-Text $dash 'is available|failed' 15).Text
+  Write-Signed (Dated $null)
+  Press $dash; Start-Sleep -Milliseconds 500
+  $facts.noDateLater = (Wait-Text $dash 'is available|has no date' 15).Text
+  Write-Signed (Dated ($signedAt + 864000))
+  Press $dash
+  $facts.futureFile = (Wait-Text $dash 'is available|failed: (?!the update file has no date)' 15).Text
+  Drop-Offer $dash
+  $olderRefused = $facts.olderFile -match 'already seen one .*old one, refused' -and $facts.noDateLater -match 'failed: the update file has no date.*refused'
+
   # 5. The real update.
   Copy-Item -Force $goodZip "$work\srv\$newName.zip"
-  Write-Signed $good
+  Write-Signed (Dated (Now))  # a later date than the zip of step 4 had
   Press $dash
   Wait-Text $dash 'is available' 15 | Out-Null
   Press $dash
   $r = Wait-Text $dash 'downloaded and checked|failed' 120
   $facts.installText = $r.Text; $facts.installMs = $r.Ms
+  $checks.future_date_named_not_remembered = $facts.futureFile -match 'is available .*in the future' -and $r.Text -match 'downloaded and checked'
   $checks.update_ready_files_untouched = $r.Text -match 'Crisp 99\.0\.0 is downloaded and checked' -and (Hash $exe) -eq $before -and
     -not (Test-Path "$app\.old") -and (Test-Path "$app\.update\ready")
   $facts.zipRequests = @((Requests) -match '\.zip$').Count
@@ -274,7 +308,7 @@ try {
 
     # 8. 99.0.1, downloaded, then Crisp is closed instead of restarted.
     Copy-Item -Force $nextZip "$work\srv\$nextName.zip"
-    Write-Signed "crisp-update 1`nversion 99.0.1`nurl $base/$nextName.zip`nsize $((Get-Item $nextZip).Length)`nsha256 $((Hash $nextZip).ToLower())`nfolder $nextName`n"
+    Write-Signed "crisp-update 1`nversion 99.0.1`nurl $base/$nextName.zip`nsize $((Get-Item $nextZip).Length)`nsha256 $((Hash $nextZip).ToLower())`nfolder $nextName`nsigned $(Now)`n"
     Press $dash2
     Wait-Text $dash2 'is available' 15 | Out-Null
     Press $dash2
@@ -296,10 +330,16 @@ try {
       Write-Signed "$l 1`nmade $($installed[$l] + $later)`nurl $base/$l.bin`nsize $($b.Length)`nsha256 $((Hash "$work\srv\$l.bin").ToLower())`n" $l
     }
     function Unchanged { -not @($lists | Where-Object { (Hash "$app\$_.bin") -ne $listBefore[$_] }).Count }
-    Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize 1`nsha256 $((Hash $goodZip).ToLower())`nfolder $newName`n"
+    Write-Signed "crisp-update 1`nversion 99.0.0`nurl $base/$newName.zip`nsize 1`nsha256 $((Hash $goodZip).ToLower())`nfolder $newName`nsigned $(Now)`n"
     $p = Start-App "$base/page.html"
     $dash = Open-Dash $p.MainWindowHandle
     foreach ($l in $lists) { Publish $l -86400 }
+    $newest = [IO.File]::ReadAllText("$work\srv\crisp-update.txt")
+    Write-Signed ($newest -replace 'signed \d+', "signed $($signedAt - 3600)")
+    Press $dash
+    $facts.olderAfterRestart = (Wait-Text $dash 'is the newest version|failed' 15).Text
+    $checks.older_file_refused = $olderRefused -and $facts.olderAfterRestart -match 'already seen one .*old one, refused'
+    Write-Signed $newest
     Press $dash
     $facts.olderLists = (Wait-Text $dash 'is the newest version' 15).Text
     Publish 'crisp-revoked' 86400
@@ -307,6 +347,11 @@ try {
     [IO.File]::WriteAllText("$work\srv\crisp-revoked.txt", $text.Replace("made $($installed['crisp-revoked'] + 86400)", "made $($installed['crisp-revoked'] + 99999)"))
     Press $dash
     $facts.changedListFile = (Wait-Text $dash 'could not be checked|signature checked' 15).Text
+    # The list of the day before the one that was just seen.
+    Publish 'crisp-dangerous' -172800
+    Press $dash; Start-Sleep -Milliseconds 500
+    $facts.olderList = (Wait-Text $dash 'dangerous sites could not be checked' 15).Text
+    $checks.older_list_file_refused = $facts.olderList -match 'dangerous sites could not be checked: the list file is from .* old one, refused'
     $checks.older_or_changed_list_not_offered = $facts.olderLists -match 'Nothing newer than the list of revoked certificates .* and the list of dangerous sites' -and
       $facts.changedListFile -match 'Nothing newer than the list of dangerous sites .*revoked certificates could not be checked: .*signature is not valid' -and -not ((Requests) -match '\.bin$')
 

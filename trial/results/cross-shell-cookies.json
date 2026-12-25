@@ -1,0 +1,16 @@
+{
+    "checks":  {
+                   "another site\u0027s picture takes no cookies along":  true,
+                   "another site\u0027s script takes no cookies along":  true,
+                   "another site\u0027s style takes no cookies along":  true,
+                   "another site\u0027s frame takes no cookies along":  true,
+                   "another site\u0027s fetch takes no cookies along":  true,
+                   "another site\u0027s post takes no cookies along":  true,
+                   "another site\u0027s beacon takes no cookies along":  true,
+                   "a frame can neither read nor set cookies of its own":  true,
+                   "a frame cannot see what its site stored as a page":  true,
+                   "a link to the site takes its cookies along, but not the strict one":  true,
+                   "a frame sent back to the site of its page is signed in there":  true,
+                   "no other site could set a cookie":  true
+               }
+}

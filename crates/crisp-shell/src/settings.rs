@@ -1,6 +1,6 @@
 //! Settings the user changes in the browser, kept in `settings.txt` in the profile's private folder
 //! (store.rs) as one `key=value` per line: the RAM cap, the folder for downloads, whether to ask
-//! where each one goes, whether to keep history and the theme. A command-line option wins over the file for
+//! where each one goes, whether to keep history, the theme and the dates of the signed files seen. A command-line option wins over the file for
 //! that run and does not change it.
 
 use crate::store;
@@ -22,7 +22,11 @@ pub struct Settings {
     pub no_history: bool,
     /// Colours of Crisp's own windows, and what pages are told.
     pub theme: theme::Choice,
+    /// The newest dates seen on the signed files of updates (update.rs).
+    pub seen: crate::update::Seen,
 }
+
+const SEEN_KEYS: [&str; 3] = ["newest-update-seen", "newest-revoked-list-seen", "newest-dangerous-list-seen"];
 
 /// Reads settings text. Unknown keys, comments and bad values are skipped, so a file written
 /// by a newer Crisp still loads.
@@ -37,7 +41,11 @@ pub fn parse(text: &str) -> Settings {
             "download-without-asking" => s.download_without_asking = value == "yes",
             "keep-history" => s.no_history = value == "no",
             "theme" => s.theme = theme::Choice::parse(value),
-            _ => {}
+            other => {
+                if let Some(i) = SEEN_KEYS.iter().position(|k| *k == other) {
+                    s.seen[i] = value.parse().unwrap_or(0);
+                }
+            }
         }
     }
     s
@@ -59,6 +67,9 @@ pub fn render(s: &Settings) -> String {
     }
     if s.theme != theme::Choice::default() {
         out.push_str(&format!("theme={}\n", s.theme.key()));
+    }
+    for (key, seen) in SEEN_KEYS.iter().zip(s.seen).filter(|x| x.1 > 0) {
+        out.push_str(&format!("{key}={seen}\n"));
     }
     out
 }
@@ -96,7 +107,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let s = Settings { ram_cap_mb: Some(750), download_folder: Some(PathBuf::from(r"C:\My = files\new")), download_without_asking: true, no_history: true, theme: theme::Choice::Dark };
+        let s = Settings { ram_cap_mb: Some(750), download_folder: Some(PathBuf::from(r"C:\My = files\new")), download_without_asking: true, no_history: true, theme: theme::Choice::Dark, seen: [1_797_379_200, 0, 7] };
         assert_eq!(parse(&render(&s)), s);
         assert_eq!(parse(&render(&Settings::default())), Settings::default());
     }
