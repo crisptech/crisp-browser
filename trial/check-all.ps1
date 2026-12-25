@@ -4,7 +4,7 @@
 # exit code 1 if anything failed. The full output of each check is in tmp\check-all\.
 # The print check, the two mixed and the two sites checks need the test build as well (see mixed-shell.ps1).
 # Usage: powershell -File trial\check-all.ps1 [-Only theme,tls] [-Package] [-NoSpeed] [-Cpus 4-11] [-NormalPriority]
-#   -Only     just the checks whose name contains one of these words
+#   -Only     just the checks whose name contains one of these words; results\check-all.json then marks them as rerun
 #   -Package  also the packaged zip in dist\ (scripts\package.ps1 first)
 #   -Cpus     the logical processors to use (see quiet.ps1): the fast ones, when other programs keep the slow ones busy
 #   -NormalPriority  as a user's browser runs: on a busy PC the low priority starves the checks, and they fail for it
@@ -27,7 +27,7 @@ $lanes = @(
         @('probe-gpu', 'probe-shell', '-Process gpu', 'this process: 7 of 7 blocked'), @('probe-network', 'probe-shell', '-Process network', 'this process: 6 of 7 blocked'),
         @('file', 'file-shell', '', $counted), @('block', 'block-shell', '', $passLine), @('blur', 'blur-shell', '', $passLine), @('frames-draw', 'frames-shell', '-Part draw', $counted),
         @('cookie', 'cookie-shell', '', 'on disk: no; read back after restart: yes')),
-    @(  @('passwords', 'passwords-shell', '', $counted), @('dashboard', 'dashboard-shell', '', $counted), @('tls', 'tls-shell', '', '(?m)^(\d+) of \1 as expected'), @('update', 'update-shell', '', $counted), @('frames-change', 'frames-shell', '-Part change', $counted))
+    @(  @('passwords', 'passwords-shell', '', $counted), @('dashboard', 'dashboard-shell', '', $counted), @('tls', 'tls-shell', '', '(?m)^(\d+) of \1 as expected'), @('update', 'update-shell', '', $counted), @('frames-change', 'frames-shell', '-Part change', $counted), @('apart', 'apart-shell', '-Part open', $counted))
 )
 if ($Package) { $lanes[3] += , @('package', 'package-shell', '', $counted) }
 
@@ -69,4 +69,13 @@ $passed = @($results | Where-Object pass).Count
     checks = @($results | Sort-Object name | ForEach-Object { [ordered]@{ name = $_.name; pass = $_.pass; seconds = $_.seconds } }) } |
     ConvertTo-Json -Depth 5 | ForEach-Object { if (-not $Only) { [IO.File]::WriteAllText((Join-Path $root 'results\check-all.json'), $_) } }
 "$passed of $($results.Count) checks passed in {0:n1} minutes" -f ((Get-Date) - $t0).TotalMinutes
+# A rerun of a few checks takes its place in the results of the last full run, marked as one.
+$file = Join-Path $root 'results\check-all.json'
+if ($Only -and (Test-Path $file)) {
+    $all = Get-Content $file -Raw | ConvertFrom-Json
+    foreach ($c in $all.checks) { $r = @($results | Where-Object name -eq $c.name)[0]; if ($r) { $c.pass = $r.pass; $c.seconds = $r.seconds; $c | Add-Member rerun $true -Force } }
+    $all.passed = @($all.checks | Where-Object pass).Count
+    [IO.File]::WriteAllText($file, ($all | ConvertTo-Json -Depth 5))
+    "with the last full run: $($all.passed) of $($all.total)"
+}
 if ($passed -ne $results.Count) { exit 1 }

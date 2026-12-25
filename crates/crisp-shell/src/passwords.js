@@ -26,11 +26,24 @@
     asked = true;
     send('asks').then((answer) => { watched = answer === 'watch'; });
   };
+  // The warning can be seen by the page, which gets smaller. So only what the user put into the field counts: with a value
+  // of its own a page could try out passwords. Its own typing commands make trusted input events, but no trusted keys.
+  const keyed = new WeakMap();
+  const key = (e, text) => {
+    if (!e.isTrusted || !(e.target instanceof HTMLInputElement) || !isPassword(e.target)) return;
+    keyed.set(e.target, ((keyed.get(e.target) ?? '') + text).slice(-500));
+  };
+  addEventListener('keypress', (e) => key(e, String.fromCodePoint(e.charCode)), true);
+  addEventListener('paste', (e) => key(e, e.clipboardData?.getData('text/plain') ?? ''), true);
+  const byUser = (field) => {
+    const left = [...keyed.get(field) ?? ''];
+    return [...field.value].every((c) => { const at = left.indexOf(c); if (at >= 0) left.splice(at, 1); return at >= 0; });
+  };
   addEventListener('input', (e) => {
     const field = e.target;
     if (!watched || !(field instanceof HTMLInputElement) || !isPassword(field)) return;
     clearTimeout(typing);
-    typing = setTimeout(() => send('typing', field.value), 300);
+    typing = setTimeout(() => send('typing', byUser(field) ? field.value : ''), 300);
   }, true);
   // Back to a page that was kept: what Crisp knew of it went when it did.
   addEventListener('pageshow', (e) => { if (e.persisted) asked = watched = false; });

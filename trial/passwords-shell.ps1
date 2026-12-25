@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'shell-lib.ps1')
 $repo = Split-Path $PSScriptRoot -Parent
 if (-not $Exe) { $Exe = Join-Path $repo 'target\release\crisp.exe' }
-$profile = Join-Path $env:TEMP "crisp-passwords-$(Get-Date -Format yyyyMMddHHmmss)"
+$profile = Join-Path $env:TEMP "crisp-passwords-$(Get-Date -Format yyyyMMddHHmmss)-$PID"
 $private = Join-Path $profile 'Crisp\Private'
 $server = Start-Node 'passwords-server.js' ''
 $ports = $server.StandardOutput.ReadLine() -split ' '

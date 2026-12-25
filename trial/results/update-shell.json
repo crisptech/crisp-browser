@@ -16,23 +16,23 @@
                    "newer_lists_go_in":  true
                },
     "facts":  {
-                  "oldZip":  "crisp-0.23.1-win64.zip",
+                  "oldZip":  "crisp-0.23.2-win64.zip",
                   "newZipMB":  107.9,
-                  "builtInKeyText":  "Crisp 0.23.1, built 2026-12-24. Revoked certificates as of 2026-12-20, dangerous sites as of 2026-12-23. Crisp checks only when you press the button (it asks github.com).",
+                  "builtInKeyText":  "Crisp 0.23.2, built 2026-12-25. Revoked certificates as of 2026-12-20, dangerous sites as of 2026-12-23. Crisp checks only when you press the button (it asks github.com).",
                   "builtInKey":  "d7bfe621169873fd...",
-                  "idleText":  "Crisp 0.23.1, built 2026-12-24. Revoked certificates as of 2026-12-20, dangerous sites as of 2026-12-23. Crisp checks only when you press the button (it asks github.com).",
+                  "idleText":  "Crisp 0.23.2, built 2026-12-25. Revoked certificates as of 2026-12-20, dangerous sites as of 2026-12-23. Crisp checks only when you press the button (it asks github.com).",
                   "changedFile":  "Update failed: the update file\u0027s signature is not valid: refused",
-                  "checkMs":  135,
+                  "checkMs":  120,
                   "changedZip":  "Update failed: the download does not match the signed size and SHA-256: refused",
                   "escapingZip":  "Update failed: the zip holds files outside its folder: refused",
                   "installText":  "Crisp 99.0.0 is downloaded and checked. It goes in when you restart or close Crisp.",
-                  "installMs":  1424,
+                  "installMs":  1228,
                   "zipRequests":  3,
-                  "restartMs":  3287,
+                  "restartMs":  2433,
                   "oldEnded":  true,
                   "newTitle":  "Before the update - Crisp",
-                  "titleMs":  427,
-                  "newText":  "Crisp 99.0.0, built 2026-12-24. Revoked certificates as of 2026-12-20, dangerous sites as of 2026-12-23. Crisp checks only when you press the button (it asks github.com).",
+                  "titleMs":  432,
+                  "newText":  "Crisp 99.0.0, built 2026-12-25. Revoked certificates as of 2026-12-20, dangerous sites as of 2026-12-23. Crisp checks only when you press the button (it asks github.com).",
                   "cleanupMs":  0,
                   "nextText":  "Crisp 99.0.1 is downloaded and checked. It goes in when you restart or close Crisp.",
                   "olderLists":  "Crisp 99.0.0 is the newest version. Nothing newer than the list of revoked certificates (2026-12-20) and the list of dangerous sites (2026-12-23).",
@@ -41,7 +41,7 @@
                   "changedList":  "Update failed: the download does not match the signed size and SHA-256: refused",
                   "changedListLeft":  "lists kept: True, leftovers: ",
                   "listsInstalled":  "In place: the list of revoked certificates (2026-12-21) and the list of dangerous sites (2026-12-24). Crisp uses it after a restart.",
-                  "listsInstallMs":  110,
-                  "listAfterRestart":  "Crisp 99.0.0, built 2026-12-24. Revoked certificates as of 2026-12-21, dangerous sites as of 2026-12-24. Crisp checks only when you press the button (it asks github.com)."
+                  "listsInstallMs":  109,
+                  "listAfterRestart":  "Crisp 99.0.0, built 2026-12-25. Revoked certificates as of 2026-12-21, dangerous sites as of 2026-12-24. Crisp checks only when you press the button (it asks github.com)."
               }
 }

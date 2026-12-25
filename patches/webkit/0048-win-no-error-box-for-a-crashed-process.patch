@@ -1,0 +1,15 @@
+diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+index 7da7a25854..8078cdbd1d 100644
+--- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
++++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+@@ -400,7 +400,9 @@ void ProcessLauncher::launchProcess()
+         RELEASE_ASSERT(jobs[0]);
+         job = Win32Handle::adopt(jobs[0]);
+         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits { };
+-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
++        // A process that crashes ends without Windows' error box: the box appears on the user's desktop
++        // in the name of a program they do not know, and the browser process sees the end anyway.
++        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+         limits.BasicLimitInformation.ActiveProcessLimit = 1;
+         RELEASE_ASSERT(::SetInformationJobObject(jobs[0], JobObjectExtendedLimitInformation, &limits, sizeof(limits)));
+     }

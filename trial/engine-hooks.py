@@ -4,6 +4,9 @@
 #   CRISP_TEST_ATTACK=paint     the process of a frame sends red pictures for the whole window, and says how the window is drawn
 #   CRISP_TEST_ATTACK=guess     the process of a frame draws itself into the frames numbered 1 to 400, and near its own number
 #   CRISP_TEST_OPEN=1           with the two defences taken out, to show that the attacks work at all (attack-shell.ps1)
+#   CRISP_TEST_LIE=<file>       page processes read "<what> <to> <pid> <handle>" from it and lie: what 1 = say it is process <pid> when a
+#                               connection starts, 2 = say its handles are <handle> of process <pid>; to 1 = the browser process,
+#                               0 = the network and the drawing process (apart-shell.ps1). The file must be readable for S-1-15-2-1.
 #   CRISP_TEST_DAMAGE=<file>    compares every partly drawn picture with a whole one and counts the wrong ones. The drawing
 #                               process is sandboxed: the folder needs modify rights for S-1-15-2-1 and a Low label.
 #   CRISP_TEST_LOSS=t5;<file>   the drawing process ends itself at its 5th tile (t), finished painting (f) or picture (u), the next one
@@ -26,6 +29,11 @@ lines('WebKit/UIProcess/RemotePageDrawingAreaProxy.cpp',[
 lines('WebKit/UIProcess/WebFrameProxy.cpp',[
  ('only the frame\'s own process and the one that shows the frame are told.\nstatic LayerHostingContextIdentifier generateLayerHostingContextIdentifier()\n{\n',
   ['if (getenv("CRISP_TEST_OPEN")) return LayerHostingContextIdentifier::generate();'])])
+lines('WebKit/Platform/IPC/win/ConnectionWin.cpp',[
+ ('static Lock brokeredPeersLock;\n',['static bool testLie(int what, bool toBrowser, unsigned& pid, unsigned& handle) { static const char* path = getenv("CRISP_TEST_LIE"); if (!path || !currentProgramIs(L"\\\\WebKitWebProcess.exe")) return false;',
+  'FILE* file = fopen(path, "r"); if (!file) return false; int kind = 0, to = 0; int n = fscanf(file, "%d %d %u %u", &kind, &to, &pid, &handle); fclose(file); return n == 4 && kind == what && to == toBrowser && pid != ::GetCurrentProcessId(); }']),
+ ('    static_assert(sizeof(hello) == sizeof(m_helloBuffer));\n',['if (unsigned pid, handle; testLie(1, m_trustedPeer, pid, handle)) hello[2] = pid;']),
+ ('            values.append(value);\n        }\n    }\n',['if (unsigned pid, handle; !values.isEmpty() && testLie(2, m_trustedPeer, pid, handle)) { trailer.senderProcessID = pid; trailer.transfer = static_cast<uint32_t>(HandleTransfer::Pull); for (auto& value : values) value = handle; }'])])
 attack='''static MonotonicTime s_lastAttack;
 const char* attack = getenv("CRISP_TEST_ATTACK");
 if (attack && !m_webPage->mainWebFrame().isRootFrame() && !m_rootLayers.isEmpty() && MonotonicTime::now() - s_lastAttack > 1_s) {

@@ -139,6 +139,12 @@ try {
   Check 'Close puts it away' (Wait { -not (Bar) } 3) "'$(Bar)'"
   Visit 'http://plain.test/login' 'login plain.test'
   Check 'for good' (-not (Wait { Bar } 2)) "'$(Bar)'"
+  Visit 'https://guess.test/guess' 'guess guess.test'; Wait { Bar } 5 | Out-Null; Press 145; Wait { -not (Bar) } 3 | Out-Null
+  $ways = 'with an event of its own', 'with a typing command', 'with a made-up key and a typing command'
+  foreach ($i in 0..2) {
+    Click 300 200; Wait { (Title) -like "way $i *" } 5 | Out-Null
+    Check "a page cannot try out passwords $($ways[$i])" ((Title) -eq "way $i bankpass1 nothing - Crisp" -and -not (Bar)) "'$(Title)' '$(Bar)'"
+  }
   Visit 'https://ann.shared.test/login' 'login ann.shared.test'; $said = Wait { Bar } 5
   Check 'a well-known host does not vouch for the sites of its users' ($said -eq (& $ask 'ann.shared.test')) "'$said'"
   Press 143; Wait { -not (Bar) } 3 | Out-Null

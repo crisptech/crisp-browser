@@ -17,12 +17,12 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-24 with WebKit commit 47ee477c0 (0.23.1):
+All of these checks passed again on 2026-12-25 with WebKit commit 47ee477c0 (0.23.2):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
 | Page processes sandboxed | **Yes, with gaps.** The page process runs in an AppContainer (Windows' app sandbox) with no capabilities, in a job that allows it no other processes. Of 7 things an exploited page might try, it is blocked from all 7 (5 in 0.3.0, 0 in 0.2.0): reading or writing your files, writing your registry, changing the browser's memory, taking its handles, starting programs and connecting to the network (`trial\probe-shell.ps1`). A page from the web cannot get local files through WebKit's network process either: that process serves `file:` addresses only to a page process the browser opened a local file in, and only from that file's drive or network share (a test build that makes a web page skip its own checks read a local file before this fix and is refused after). **Gaps:** a local HTML file you open yourself can still read other files on its drive, as in other browsers. If the AppContainer cannot be used, the page process falls back to 0.3.0's Low integrity sandbox (5 of 7). | 4 of 6 (renderers at Untrusted integrity with a restricted token, which also blocks most file reads) |
-| Other sites inside a page | **In a process of their own, with a gap.** Parts of a page that come from another site (ads, embedded players, sign-in boxes) no longer run in the page's process, so code that breaks out of WebKit there does not find the page's contents, or what you type into it, in its own memory. Such a frame can draw only itself. In a test build whose frame process sends pictures for the whole window, or draws itself into other frames by guessing their numbers, 0 of 80 looks at the window showed anything wrong; with the two defences taken out, 80 and at least 51 of 80 did (`trial\attack-shell.ps1`, `trial\frames-shell.ps1`). **Gap:** on real sites all frames of a tab that are not from the page's own site share one extra process. They are separated from the page, not from each other. | Every site in a process of its own |
+| Other sites inside a page | **In a process of their own, with a gap.** Parts of a page that come from another site (ads, embedded players, sign-in boxes) no longer run in the page's process, so code that breaks out of WebKit there does not find the page's contents, or what you type into it, in its own memory. Such a frame can draw only itself. In a test build whose frame process sends pictures for the whole window, or draws itself into other frames by guessing their numbers, 0 of 80 looks at the window showed anything wrong; with the two defences taken out, 80 and at least 51 of 80 did (`trial\attack-shell.ps1`, `trial\frames-shell.ps1`). **Gap:** on real sites all frames of a tab that are not from the page's own site share one extra process. They are separated from the page, not from each other. Since 0.23.2 each page process has an AppContainer of its own, so one that was taken over can no longer open another to change its memory or take its handles (`trial\apart-shell.ps1`, 5 of 5; 0.23.1 passed 1), or pass for another when it sends handles. | Every site in a process of its own |
 | Network process sandboxed | **Yes, with gaps.** WebKit's network process, which fetches every page and keeps the cookie database, runs at Low integrity with a restricted token, in a job that allows it no other processes. Of the same 7 checks it is blocked from 6 (5 in 0.11.0 to 0.13.1, 0 before): reading or writing your files, writing your registry, changing the browser's memory, taking its handles and starting programs (`trial\probe-shell.ps1 -Process network`). The seventh, opening network connections, is its job. When you open a local file, the browser process opens it for the network process, after checking that the tab may read it. A file you pick for an upload is handed over the same way: a handle that can only read that one file, usable only for the page process it was picked for. A test build whose network process asked for files it should not get was given 2 of 32: the two requests for a file the open local page may read. **Gaps:** it can read folders that every account on the PC may read, which by default includes second drives such as D:. While a tab shows a local file, it can ask for other files on that file's drive. Other programs of yours that run at Low integrity can open the network process. If the restricted token cannot be used, it falls back to Low integrity (5 of 7). | Sandboxed |
 | GPU process sandboxed | **Yes.** WebKit's GPU process, which draws every page from the drawing commands page processes send it, runs in its own AppContainer with no capabilities, in a job that allows it no other processes. It is blocked from all 7 checks (0 before; `trial\probe-shell.ps1 -Process gpu`). Its AppContainer is not the page process's, so a page process cannot open it either (its access list names only your account, administrators, the system and its own AppContainer). WebGL and the 2D canvas still draw and read back (`trial\gpu-shell.ps1`, 4 of 4). If the AppContainer cannot be used, it falls back to Low integrity. | Sandboxed |
 | Exploit protections | 13 of 16 (8 in 0.1.0): DEP, ASLR and Control Flow Guard on in all 4 processes, Arbitrary Code Guard on in the network process. The WebKit processes also block legacy DLL injection points and DLLs from network shares or low-integrity files, and inherit only their IPC handle (`trial\security-shell.ps1`, `trial\mitigations-shell.ps1`). Arbitrary Code Guard cannot go on in the page process while it runs a JavaScript JIT. WebKit's third-party libraries (curl, LibreSSL, SQLite and others from vcpkg) are not built with Control Flow Guard yet. | 22 of 28 |
@@ -30,13 +30,13 @@ All of these checks passed again on 2026-12-24 with WebKit commit 47ee477c0 (0.2
 | Broken HTTPS refused | 8 of 8 refused (expired, wrong host, self-signed, untrusted root, revoked, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
 | Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 9 of 9 refused pages explained (the 8 above plus an unknown site), against 0 in 0.1.0. | Warning page |
 | Revoked certificates | **Checked on this PC, with gaps.** Crisp carries a list of 7,920,324 revoked certificates and looks every site up in it, so nobody is told which sites you visit. revoked.badssl.com is refused, with no way past it (it loaded up to 0.14.0). Of 153 test sites that certificate companies keep with a revoked certificate, the list catches 126; it flags none of their 157 test sites with a good one. **Gaps:** certificates issued by Google (YouTube, Discord and Notion use them) are not covered, because Crisp never contacts Google, and the list is only as new as your last update: 9% of its entries were less than a week old. See "Revoked certificates" below. | Partly checked |
-| Downloaded files | Never opened by Crisp. Each is marked as coming from the internet before its first byte arrives, so Windows can warn before running it (not on FAT or exFAT disks, which cannot hold the mark). Incomplete files are deleted. The network process can only write to the one file the browser process created for it (`trial\downloads-shell.ps1`, 28 of 28). A file from a site on the list of dangerous ones asks first. **Gap:** the files themselves are not checked against a list of known malware, beyond what your antivirus does. | Marked, and checked with Safe Browsing |
+| Downloaded files | Never opened by Crisp. Each is marked as coming from the internet before its first byte arrives, so Windows can warn before running it (not on FAT or exFAT disks, which cannot hold the mark). Incomplete files are deleted. The network process can only write to the one file the browser process created for it (`trial\downloads-shell.ps1`, 29 of 29). A file from a site on the list of dangerous ones asks first. **Gap:** the files themselves are not checked against a list of known malware, beyond what your antivirus does. | Marked, and checked with Safe Browsing |
 | Uploaded files | Only the files you pick, never their folder. The browser process opens each one for reading and hands it to the network process, which still cannot open your files itself. A page cannot open the file window without a click, and a file that changed after you picked it is not sent (`trial\upload-shell.ps1`, 26 of 26; on 0.16.0 picked files never reached the page). | Picked files only |
 | Bookmarks and history | Kept on this PC only, in a `Private` folder of the profile that the sandboxed network process can neither read nor write (`crisp-guard probe --dir`; it can in the rest of the profile). History is encrypted with Windows DPAPI for your account. Bookmarks are a plain HTML file, so other programs running as you can read them. Address bar suggestions come from these two files only: nothing you type is sent anywhere until you press Enter (`trial\library-shell.ps1`, 21 of 21; 3 of 21 on 0.16.0, all of them checks that pass when the feature is missing). | Kept on the PC; synced through Brave's servers if you turn Brave Sync on |
 | Saved passwords | Kept on this PC only, in `Private\passwords.bin`, encrypted with Windows DPAPI for your account, sites and user names included; each password is encrypted once more by itself and opened only to be filled in, shown or compared. Offered only after you sign in, and only on HTTPS pages (and servers on this PC). Filled in only after you click, and only on the exact site it was saved for: same host name and port. The page's own scripts cannot see or reach the part of Crisp that fills the form. In 20 seconds of pressing "Fill in" while two sites kept replacing each other, the right one got its password and the other never did (`trial\passwords-shell.ps1`, 31 of 31). **Gaps:** as with cookies, other programs running as you can ask Windows to open the file. Windows does not ask for your PIN or password before Crisp shows one. A script a hostile page managed to run on the right site can read what you fill in there, as in other browsers. No one outside Crisp Tech has checked this code. | Encrypted; synced if you turn Brave Sync on |
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". | Yes |
 | Plain HTTP on HTTPS pages | **Blocked, or asked first.** Of 33 ways a page can ask for a part (scripts, styles, pictures, video, frames, sockets, workers and more) none got through over plain HTTP, whether asked for directly, through a redirect or from nested frames; pictures, video and sound are tried over HTTPS instead. Data that a page sends while you leave it, and requests a page waits for (synchronous XMLHttpRequest), no longer follow a redirect to plain HTTP (4 of 4 kinds did in 0.18.0). A form or a download that would go over plain HTTP asks first, with "Do not send" or "Do not save" chosen (0.18.0 never asked). `trial\mixed-shell.ps1`, 33 of 33. **Gap:** on a page that is not secure itself, a file that passes a plain site inside a frame, or from a link that says "download", is not asked about when a secure site delivers it. Nor is a form that puts what you typed into the address (a search, for example) when the secure site it went to sends you on to a plain one. | Not measured |
-| Phishing and malware warnings | **On this PC, with gaps.** Crisp looks every page and frame up in a list of 878,946 dangerous names it carries, and shows a warning instead of opening one (`trial\sites-shell.ps1`, 38 of 38). It also notes when a site that is not among the million best-known asks for a password. Nobody is told which sites you visit. **Gaps:** phishing sites last hours to days, and the list is only as new as your last update. Of the sites CERT Polska reported in one day, that day's list had 96.8% and the list of the day before 0.9%; for the rest there is only the note. Pictures and scripts that a good page loads from a dangerous site are not checked. See "Dangerous sites" below. | Yes, with Safe Browsing, renewed all the time |
+| Phishing and malware warnings | **On this PC, with gaps.** Crisp looks every page and frame up in a list of 878,946 dangerous names it carries, and shows a warning instead of opening one (`trial\sites-shell.ps1`, 41 of 41). It also notes when a site that is not among the million best-known asks for a password. Nobody is told which sites you visit. **Gaps:** phishing sites last hours to days, and the list is only as new as your last update. Of the sites CERT Polska reported in one day, that day's list had 96.8% and the list of the day before 0.9%; for the rest there is only the note. Pictures and scripts that a good page loads from a dangerous site are not checked. See "Dangerous sites" below. | Yes, with Safe Browsing, renewed all the time |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
 | Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 12 of 12 on this PC). 0.9.0 is the first version with the signing key built in and the first published release; 0.8.0 and older cannot update themselves. 0.9.1 is the first update a copy can receive. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
@@ -51,7 +51,7 @@ The warning at the top goes when all of these are true:
 | Parts that HTTPS pages load over plain HTTP are blocked or marked | Yes (0.19.0) |
 | Passwords and cookies are encrypted on disk, and filling is tested against hostile pages | Yes (0.18.0) |
 | Pages, the network process and the GPU process are sandboxed | Yes, with the gaps in the table |
-| Someone outside Crisp Tech has looked for holes in the sandbox and the passwords | No |
+| Someone outside Crisp Tech has looked for holes in the sandbox and the passwords | No. The [brief for a review](docs/security-review.md) is ready; [SECURITY.md](SECURITY.md) says how to report a hole privately |
 
 Crisp's 96 beats Brave's 66 on idle traffic (0 servers against 10) and on the sandbox (30 of 30
 against 20). The sandbox points count sandboxed processes, not what they can still do: Crisp's
@@ -72,7 +72,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.23.1: 119 files, 105.7 MB zipped, 224.2 MB unpacked): `crisp.exe`,
+- Contents (0.23.2: 119 files, 105.7 MB zipped, 224.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -81,7 +81,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,571 places in 0.23.1), so the zip does not carry the builder's
+  path of the same length (3,571 places in 0.23.2), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -249,6 +249,8 @@ How well this works, measured on 2026-12-23 by comparing names only (no listed s
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. Network blocking works in crisp-shell; element hiding and scriptlets are not wired in yet. |
 | `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`), `site-lists.py` (builds the lists of dangerous and well-known sites; needs the WebKit build), `trim-link-cache.py` (deletes what the linker's cache no longer needs; every WebKit build runs it). |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
+| `docs/` | `security-review.md` (the brief for someone who wants to look for holes in Crisp) and measurements in `perf/`. |
+| `SECURITY.md` | How to report a security problem privately. |
 
 ## crisp-guard
 
@@ -663,7 +665,7 @@ Security checks (the results feed the "Security status" table above):
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors, and
   `-NormalPriority` helps when other programs are busy: at low priority the checks then fail for want of processor time). They are muted through
   Windows' volume mixer, which remembers that for the copy tested. `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (38 runs in four lanes side by side, about 6
+- `trial\check-all.ps1` runs all of these that way (39 runs in four lanes side by side, about 6
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -675,6 +677,8 @@ Security checks (the results feed the "Security status" table above):
 - `trial\frames-shell.ps1 -Part draw|change`: pages with frames from other sites (13 and 9 checks, about a minute each):
   one process per site, every frame in its place at its size, clicks, typing and the wheel inside frames, nothing stale
   while pages and window sizes change, 150 frames that come and go, and drawing again after the GPU process was ended twice.
+- `trial\apart-shell.ps1`: whether the process of one page can get at the process of another (5 checks, about 20 seconds).
+  `-Part hello|handles -To browser|others` needs an engine built with the test hooks below: a page process then lies about which process it is.
 - `trial\attack-shell.ps1` and `trial\frames-shell.ps1 -Dpi 120|144` need an engine built with test hooks
   (`python trial\engine-hooks.py on`, build, test, `off`, build again). The first plays a frame that was taken over and tries to draw over the page
   and over other frames; the second draws for a screen at 125% or 150%. `trial\loss-shell.ps1 -Folder <folder>` needs it too: the GPU process
@@ -712,9 +716,9 @@ Security checks (the results feed the "Security status" table above):
   script needs, one that sends its form by itself, and two sites that keep replacing each other. It searches every file of the profile for the
   passwords it typed. `trial\passwords-sites.ps1` fills made-up logins into 14 real sign-in pages (1 minute;
   needs the `automation` build).
-- `trial\sites-shell.ps1`: the warning in place of dangerous sites and the note at the password box (38 checks,
+- `trial\sites-shell.ps1`: the warning in place of dangerous sites and the note at the password box (41 checks,
   about a minute in two halves side by side): 11 ways to get to a dangerous site, none of which may send it a request, the way
-  back and the way on, frames, a file, a reused password, and what is remembered. The sites and lists are made up, and it
+  back and the way on, frames, a file, a reused password, three ways for a page to try out passwords, and what is remembered. The sites and lists are made up, and it
   needs the test build.
 - `trial\theme-shell.ps1`: the title bar, the light and dark themes, the new tab page and the keyboard
   (25 checks, about 45 seconds). It counts bright pixels in each window in both themes, looks for a
@@ -812,7 +816,7 @@ launched it. The fix also corrects pipe creation checks that tested for null ins
 `INVALID_HANDLE_VALUE`.
 0014 moves the page process into an AppContainer, Windows' app sandbox, with no capabilities:
 it can then open only files and keys that allow all AppContainers, and has no network access.
-The AppContainer is made from its name (`CrispTech.Crisp.PageProcess`) without registering
+The AppContainer is made from its name (since 0046 one per page process) without registering
 anything in your Windows account. WebKit's pipes are now unnamed, so an AppContainer can create
 them and no other program can find or open them. On its first start the browser gives all
 AppContainers read access to WebKit's program folder, as Windows does for Program Files; if it
@@ -1014,6 +1018,14 @@ full for a moment, muted ones too, and a muted one silenced the rest.
 
 0045 lets a page start its next frame while the one before is still on its way to the window. A picture passes through three
 processes, and on a busy PC any of them may have to wait for its turn; before, the page waited for all of them.
+
+0046 gives every page process an AppContainer of its own, with a random name. They all shared one before, and Windows lets
+programs in the same AppContainer open each other.
+
+0047 ties each connection to the process that the browser process started for it. Before, a process said itself which one it was
+and was believed: a page process that lied had handles taken out of another page's process, or put into it.
+
+0048 tells Windows to end a page, network or GPU process that crashes without showing its error box.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows

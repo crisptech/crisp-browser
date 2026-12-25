@@ -28,6 +28,7 @@ public static class Quiet {
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateDesktopW(string name, IntPtr dev, IntPtr mode, int flags, uint access, IntPtr sa);
   [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr d);
+  [DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
   [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint tid);
   [DllImport("user32.dll", SetLastError = true)] static extern bool GetUserObjectSecurity(IntPtr o, ref uint info, byte[] sd, uint len, out uint need);
   [DllImport("user32.dll", SetLastError = true)] static extern bool SetUserObjectSecurity(IntPtr o, ref uint info, byte[] sd);
@@ -107,7 +108,7 @@ public static class Quiet {
       Check(SetUserObjectSecurity(desktop, ref info, sd), "set desktop access");
 
       job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); Check(job != IntPtr.Zero, "CreateJobObject");
-      var limits = new LIMITS(); limits.flags = 0x2000 | 0x20; limits.priority = normal ? 0x20u : 0x4000u;  // end with this script, below normal
+      var limits = new LIMITS(); limits.flags = 0x2000 | 0x20 | 0x400; limits.priority = normal ? 0x20u : 0x4000u;  // end with this script, below normal, crash without a word
       if (cpus != 0) { limits.flags |= 0x10; limits.affinity = (UIntPtr)cpus; }
       Check(SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits)), "job limits");
       var rate = new RATE(); rate.flags = 1 | 4; rate.rate = (uint)cpu * 100;
@@ -115,6 +116,7 @@ public static class Quiet {
 
       var sa = new SECURITY_ATTRIBUTES(); sa.len = Marshal.SizeOf(sa); sa.inherit = 1;
       output = CreateFileW(outFile, 0x40000000, 7, ref sa, 2, 0x80, IntPtr.Zero); Check(output != new IntPtr(-1), "output file");
+      SetErrorMode(0x8003);  // no box about a crashed program: Windows shows it on the visible desktop (window.ps1 sets it again)
       var si = new STARTUPINFO(); si.cb = Marshal.SizeOf(si); si.desktop = "WinSta0\\" + name; si.flags = 0x100; si.hout = output; si.herr = output;
       Check(CreateProcessW(null, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, true, 0x08000000 | 4, IntPtr.Zero, null, ref si, out pi), "start");
       if (!AssignProcessToJobObject(job, pi.process)) { int e = Marshal.GetLastWin32Error(); TerminateJobObject(job, 1); throw new Win32Exception(e, "job"); }

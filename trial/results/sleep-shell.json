@@ -1,11 +1,11 @@
 ﻿{
-    "when":  "2026-12-24T17:12:02.7040355-05:00",
-    "sleepMs":  14312,
+    "when":  "2026-12-25T01:37:23.3604070-05:00",
+    "sleepMs":  12871,
     "wakeMs":  264,
     "checks":  {
                    "background tab sleeps":  {
                                                  "ok":  true,
-                                                 "detail":  "page processes for 3 tabs: 2 (1 tab open: 1); after 14312 ms"
+                                                 "detail":  "page processes for 3 tabs: 2 (1 tab open: 1); after 12871 ms"
                                              },
                    "playing tab stays awake":  {
                                                    "ok":  true,

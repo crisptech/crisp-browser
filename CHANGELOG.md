@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.23.2 - 2026-12-25
+
+- Fixed: a page's process that was taken over could open the process of another page, change its memory and take its handles, because all
+  shared one Windows sandbox. Now each has its own (`trial\apart-shell.ps1`: 5 of 5 checks, before 1 of 5). An attacker would
+  first have had to break into WebKit; this is what was left of the way from one site to another after that.
+- Fixed: such a process could also say it was another page's process and was believed. It then had handles taken out of that process
+  or put into it. Now each connection is tied to the process Crisp started for it.
+- When a page's process crashes, Windows could show its error box over whatever program you were using. Crisp now tells Windows not to
+  (set in the code; not tried with a real crash yet).
+- Fixed: on a site Crisp does not know, a page could try out guesses against your saved passwords by typing them into its own password
+  box and watching whether the "this is your password for..." warning came up. Now Crisp compares a password only when you typed or
+  pasted every character of it into that box yourself (`trial\sites-shell.ps1`: 0 of 3 ways to guess work, before all 3 did).
+- A security problem can be reported privately (`SECURITY.md`), and `docs/security-review.md` is a brief for anyone who wants to look for
+  holes in Crisp: what it claims, which file does it, how it is tested, and the gaps we know of. Writing it turned up the three holes
+  above.
+- For developers: a program that crashes in a hidden test no longer shows Windows' error box on your screen.
+
 ## 0.23.1 - 2026-12-24
 
 - Fixed: moving things stuttered for a moment more often than before 0.23.0 when the PC was busy. With the same extra load on the

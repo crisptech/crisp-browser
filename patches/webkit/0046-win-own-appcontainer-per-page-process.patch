@@ -1,0 +1,62 @@
+diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+index 577c4b053d..0bad50dfea 100644
+--- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
++++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+@@ -32,6 +32,8 @@
+ #include <aclapi.h>
+ #include <sddl.h>
+ #include <shlwapi.h>
++#include <wtf/CryptographicallyRandomNumber.h>
++#include <wtf/HexNumber.h>
+ #include <wtf/RunLoop.h>
+ #include <wtf/Scope.h>
+ #include <wtf/Vector.h>
+@@ -260,6 +262,11 @@ static Win32Handle networkProcessToken(const String& programDirectory)
+     return token;
+ }
+ 
++struct SidDeleter {
++    void operator()(void* sid) const { ::FreeSid(sid); }
++};
++using UniqueSid = std::unique_ptr<void, SidDeleter>;
++
+ static PSID deriveAppContainerSid(const WCHAR* name)
+ {
+     using DeriveSid = HRESULT(WINAPI*)(PCWSTR, PSID*);
+@@ -275,16 +282,19 @@ static PSID deriveAppContainerSid(const WCHAR* name)
+ // open only files, registry keys and processes whose ACL names it or all AppContainers, and it
+ // has no network access because it gets no capabilities. Of this browser's files only the folder
+ // with the WebKit programs and libraries is opened to it. Nothing is installed: the SID is
+-// derived from the name. The two processes get different AppContainers, so neither can open
+-// the other.
+-static PSID processAppContainer(bool isGPUProcess, const WCHAR* programDirectory)
++// derived from the name. Every page process gets an AppContainer of its own, with a name nobody
++// can guess, and the GPU process another one, so none of them can open any of the others: a page
++// process that was taken over cannot read the memory of the one that shows another site.
++static UniqueSid processAppContainer(bool isGPUProcess, const WCHAR* programDirectory)
+ {
+-    static PSID pageContainer = deriveAppContainerSid(L"CrispTech.Crisp.PageProcess");
+-    static PSID gpuContainer = deriveAppContainerSid(L"CrispTech.Crisp.GPUProcess");
+     static bool canRead = allowAppContainersToRead(programDirectory);
+     if (!canRead)
+         return nullptr;
+-    return isGPUProcess ? gpuContainer : pageContainer;
++    if (isGPUProcess)
++        return UniqueSid(deriveAppContainerSid(L"CrispTech.Crisp.GPUProcess"));
++    // Names may have 64 characters.
++    auto name = makeString("CrispTech.Crisp.Page."_s, hex(cryptographicallyRandomNumber<uint64_t>(), 16), hex(cryptographicallyRandomNumber<uint64_t>(), 16));
++    return UniqueSid(deriveAppContainerSid(name.wideCharacters().span().data()));
+ }
+ 
+ struct NtObjectAttributes {
+@@ -398,8 +408,8 @@ void ProcessLauncher::launchProcess()
+     // Low integrity (below).
+     Win32Handle sandboxToken;
+     if (isWebProcess || isGPUProcess) {
+-        if (PSID appContainer = processAppContainer(isGPUProcess, programDirectory.wideCharacters().span().data()))
+-            sandboxToken = appContainerToken(appContainer);
++        if (auto appContainer = processAppContainer(isGPUProcess, programDirectory.wideCharacters().span().data()))
++            sandboxToken = appContainerToken(appContainer.get());
+         if (!sandboxToken)
+             sandboxToken = lowIntegrityToken();
+         RELEASE_ASSERT(sandboxToken);

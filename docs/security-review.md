@@ -1,0 +1,351 @@
+# Brief for a security review
+
+For someone outside Crisp Tech who wants to look for holes in Crisp. It says what Crisp claims, which
+file does it, how we test it, and which gaps we already know. Nobody outside Crisp Tech has checked
+any of this yet.
+
+Found something? Report it privately: [SECURITY.md](../SECURITY.md).
+
+## What to review
+
+| | |
+|---|---|
+| Version | [0.23.2](https://github.com/crisptech/crisp-browser/releases/tag/v0.23.2), tag `v0.23.2` |
+| Zip | `crisp-0.23.2-win64.zip`, SHA-256 `70e6f19db295e8d9acc6be1dd77457896ee95d70f9a7a03c1503ca1b62bb667e` |
+| Engine | WebKit commit `47ee477c059d5c1422ca9ee3dd9addc10db3029b` (2026-12-20) with the 48 patches in `patches/webkit/` |
+| Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
+| System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
+
+If you have time for one thing, take part 1, and in it the handles that processes pass to each other.
+Parts 1 and 3 are what the README's "Do not sign in to real accounts" warning waits for.
+
+## Start in five minutes, without building
+
+The zip has the browser and `crisp-guard.exe`, which can play a process that was taken over. Unpack it,
+then in that folder (the zip is not code-signed, so SmartScreen may warn first):
+
+```powershell
+.\crisp.exe --profile "$env:TEMP\crisp-review" https://example.com
+Get-Process WebKit* | Select-Object Id, ProcessName
+.\crisp-guard.exe probe --pid <ID of a WebKit process>
+```
+
+`probe` starts a copy of itself with that process's access token and tries seven things: write a file of
+yours, read one, write to your registry, open the browser process to change its memory, open it to take
+its handles, start a program, and connect to 127.0.0.1. It uses only files and keys it made itself.
+For the network process it builds the token again with the same restrictions, because Windows does not start a program with a copy.
+It tests what the token and the job allow, not the exploit protections of the process itself.
+
+## Building it
+
+"Building WebKit" in the [README](../README.md#building-webkit) lists the tools and the commands to fetch
+the WebKit commit. Expect about 25 GB of disk and 45 minutes on a 16-thread PC. Then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-webkit.ps1    # applies the patches and builds the engine
+cargo build --release                                                # crisp.exe and crisp-guard.exe in target\release
+cargo build --release -p crisp-shell --features automation --target-dir target\automation    # the test build
+```
+
+Your build will not be byte for byte the same as ours: we have not made builds reproducible.
+Releases have no debug symbols, but your own build does.
+
+Before the tests:
+
+- Node.js 20 or newer for nearly all of them, openssl (Git for Windows has it) for `downloads`, `revoked`, `sites` and `mixed`, and
+  Python with `cryptography` and `numpy` for `revoked` and `sites`.
+- `sites-shell.ps1` and `mixed-shell.ps1` use the test build above.
+- A build from source has no lists. Copy the three `crisp-*.bin` files from the release zip next to `crisp.exe`, and `crisp-revoked.bin`
+  to `third_party\revoked\` as well. Without them the tests with a revoked certificate fail.
+- `update-shell.ps1` and `package-shell.ps1` test the release zip: put it in `dist\`.
+
+Start browser tests through `trial\quiet.ps1`: it keeps them off your screen, silent and under a CPU limit.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File trial\quiet.ps1 -Script trial\probe-shell.ps1 -Arguments "-Process network"
+```
+
+## How the parts fit together
+
+| Process | Runs as | Trusted? |
+|---|---|---|
+| `crisp.exe` | you, not sandboxed | Yes. It holds the passwords, opens files and starts the others |
+| `WebKitWebProcess.exe` (pages; one more for the frames of other sites in a tab) | an AppContainer of its own without capabilities, a job that allows no other process | No. Runs the pages' code |
+| `WebKitNetworkProcess.exe` | Low integrity, restricted token, the same kind of job | No. Reads everything servers send, keeps the cookies |
+| `WebKitGPUProcess.exe` | an AppContainer of its own without capabilities, the same kind of job | No. Reads drawing commands from pages |
+
+Assume an attacker who has one of these: a web page the user opens; a page, network or GPU process
+they have already taken over; the network between the user and a site; a file the user opens (a saved
+page, a local HTML file).
+
+## 1. Sandboxes and what passes between processes
+
+**Claims**
+
+- A page or GPU process that was taken over cannot do any of the seven things above. The network process
+  can do one of them, connect, which is its job.
+- A page process cannot open another page process or the GPU process, nor the other way round: each has an AppContainer of its own.
+- A page process cannot pass for another process when it connects or sends handles.
+- A page process cannot make the browser, network or GPU process treat a handle the receiver already has as one the page sent, or take
+  handles out of a process that is not sandboxed.
+- A frame from another site draws only itself, and the page's contents are not in its process's memory.
+
+**Where**
+
+| What | Patch | File in WebKit's `Source/WebKit` |
+|---|---|---|
+| Starting each process: token, AppContainer, job, exploit protections | 0010, 0013, 0014, 0024, 0025, 0026, 0035, 0046, 0048 | `UIProcess/Launcher/win/ProcessLauncherWin.cpp` |
+| Passing handles, and which peer to believe | 0013, 0014, 0024, 0025, 0047 | `Platform/IPC/win/ConnectionWin.cpp`, `Platform/IPC/win/BrokeredPeerProcesses.h` |
+| What a frame's process may send to the window | 0042 | `UIProcess/RemotePageDrawingAreaProxy.cpp`, `UIProcess/WebFrameProxy.cpp` |
+| Memory for the JIT, Control Flow Guard | 0012, 0011 | `wtf/win/OSAllocatorWin.cpp` in `Source/WTF`, `OptionsMSVC.cmake` in `Source/cmake` |
+| Access to the profile folder | none | `crates/crisp-shell/src/lowlabel.rs` |
+
+**Tests**
+
+| Test | Result with 0.23.2 |
+|---|---|
+| `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
+| `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
+| `trial\probe-shell.ps1 -Process network` | 6 of 7 blocked |
+| `trial\apart-shell.ps1` (one page's process against another's) | 5 of 5 |
+| `trial\apart-shell.ps1 -Part hello` and `-Part handles` (needs the test hooks, see below) | a process that lies about which one it is puts nothing into another page's process and takes nothing out |
+| `trial\mitigations-shell.ps1` | lists the protections Windows reports for each process |
+| `trial\frames-shell.ps1` | 22 of 22 |
+| `trial\attack-shell.ps1` (needs the test hooks, see below) | 0 of 80 looks wrong; with the defences taken out, 80 and at least 51 of 80 |
+
+**Fixed in 0.23.2, and new** (we found these by reading the code for this brief; whether the fixes hold is worth the most)
+
+- All page processes shared one AppContainer, so one could open another, change its memory and take its handles. Each has its own now, with a
+  random name (`processAppContainer`).
+- A process said itself which process it was (`Connection::receiveHello` and `Connection::receiveAttachments`), and the receiver put handles into
+  that one or took them out of it. Now the browser process, which started them all, tells each receiver who is at the other end
+  (`peerProcessID`), and any other answer ends the connection.
+
+**A gap we found by reading the code** (not tried)
+
+- A page process takes handle values from every peer, so a network or GPU process that was taken over can make it use, and close, handles of its own.
+
+**Other known gaps**
+
+- If an AppContainer or the restricted token cannot be used, that process falls back to plain Low integrity,
+  which blocks 5 of the 7. A page process can then read your files and connect out, and processes in this state can probably open each other.
+  The privacy dashboard then says "Low integrity" for the process; nothing warns you.
+- All frames of a tab that are not from the page's own site usually share one process.
+- Any program of yours that runs at Low integrity can open the network process, and can write to the
+  profile folder outside `Private`.
+- The network process can read folders that every account on the PC may read. By default that includes
+  second drives such as D:.
+- Among the protections we do not set: the filter for win32k system calls, Microsoft-signed DLLs only, strict handle checks, a desktop of their own and
+  the job's limits on clipboard and windows (any process); Arbitrary Code Guard in the page and GPU processes; and in `crisp.exe` the block on
+  legacy DLL injection and on DLLs from network shares or low-integrity files.
+- WebKit's third-party libraries (curl, LibreSSL, SQLite and others) are built without Control Flow Guard.
+
+**What we would try first**
+
+- The two fixes above: is there a connection that is not tied to its process, or another way from one page process to another?
+- Can a page process get another site's cookies, storage or responses from the network process? We rely on WebKit's own checks there and have
+  not tested them.
+- WebKit's own messages from page to browser process: which ones does the Windows port check less than others?
+- Can a page process reach another page's data through the GPU process, now that all tabs share one graphics context?
+
+## 2. Files
+
+**Claims**
+
+- A page from the web gets no local file, not even through the network process.
+- A local HTML file can read other files on its own drive or network share, but not on others.
+- A download goes only into the file the browser process made for it. An upload has only the files
+  the user picked, for the page process they were picked for.
+- A saved page (`.mhtml`) runs no scripts and contacts nobody.
+
+**Where**
+
+| What | Patch | File |
+|---|---|---|
+| Which local files a page process may ask for | 0016, 0026 | `NetworkProcess/NetworkConnectionToWebProcess.cpp`, `Shared/win/LocalFilePath.h` |
+| Opening them for the network process | 0026 | `openLocalFile` in `UIProcess/Network/NetworkProcessProxy.cpp` |
+| Downloads | 0028 | `UIProcess/Downloads/DownloadProxy.cpp`, `crates/crisp-shell/src/downloads.rs`, `filename.rs` |
+| Uploads | 0029 | `sharePickedFiles` in `NetworkProcessProxy.cpp`, `platform/win/PickedFiles.cpp` in `Source/WebCore`, `crates/crisp-shell/src/upload.rs` |
+| Saved pages | 0040 | `loader/DocumentLoader.cpp` and `loader/archive/mhtml/MHTMLParser.cpp` in `Source/WebCore` |
+
+**Tests**
+
+| Test | Result with 0.23.2 |
+|---|---|
+| `trial\file-shell.ps1` | 6 of 6 |
+| `trial\downloads-shell.ps1` | 29 of 29 |
+| `trial\upload-shell.ps1` | 26 of 26 |
+| `trial\save-shell.ps1` | 21 of 21 |
+
+A test build whose network process asked the browser for 32 files it should not get was given 2: both
+were files the open local page may read. That was measured once, for 0.14.0, and has no script in the repository.
+
+**Known gaps**
+
+- Once a local file was opened, the network process can ask for any other file on that drive until the page process that showed it ends.
+  The permission is not taken back when the tab moves on.
+- The check compares the names of paths. A link or junction on that drive that leads elsewhere is followed.
+- Downloaded files are not checked against a list of known malware.
+
+**What we would try first**
+
+- Names Windows reads in more than one way (device names, `\\?\`, streams, short names) against
+  `isLocalPathInside` and `filename.rs`.
+- MHTML files that are cut off, nested or lie about their parts, against the parser.
+
+## 3. Saved passwords
+
+**Claims**
+
+- A password is filled in only after a click on "Fill in" or Ctrl+Shift+L, and only on the site it was saved for: same scheme, host and
+  port, in the main frame.
+- The page's own scripts can neither see nor reach the script that fills the form.
+- On disk, names, sites and passwords are encrypted with Windows DPAPI for the user's account, in a folder the
+  network process can neither read nor write.
+
+**Where**
+
+| What | File |
+|---|---|
+| The script in the page, in a JavaScript world of its own (patch 0033) | `crates/crisp-shell/src/passwords.js` |
+| Who may get which password: `on_sign_in`, `password_site`, `fill_password` | `crates/crisp-shell/src/browser.rs` |
+| The store | `crates/crisp-shell/src/passwords.rs` |
+| The `Private` folder and its access list | `crates/crisp-shell/src/store.rs`, `make_private` in `lowlabel.rs` |
+
+**Tests**
+
+| Test | Result with 0.23.2 |
+|---|---|
+| `trial\passwords-shell.ps1` | 31 of 31 |
+| `trial\library-shell.ps1` (the network process against `Private`) | 21 of 21 |
+| `trial\cookie-shell.ps1` (cookie values on disk, patch 0009) | not in plain text, read back after a restart |
+
+The hostile pages in the first test: another port of the same host, a form in a frame, a sandboxed page, a page
+without encryption, one that replaces the functions a script needs, one that sends its form by itself, and
+two sites that keep replacing each other while "Fill in" is pressed for 20 seconds.
+
+**Known gaps**
+
+- On a site it does not know, Crisp compares what is typed into a password box with the saved passwords and warns when it is one of them. Up to
+  0.23.1 a page could try out guesses that way and see the answer, because the warning bar makes its area smaller. Now every character must have come
+  from a key press or a paste of the user's in that box (`byUser` in `passwords.js`). A page that gets a user to type a guess can still see the answer.
+- Any program that runs as the user can ask Windows to decrypt the file. Windows does not ask for a PIN first.
+- A script that a hostile page got to run on the right site can read what is filled in there.
+- Cookie names and sites are not encrypted, only the values.
+- On a disk without Windows permissions (FAT, exFAT) the `Private` folder is not protected from other programs.
+
+**What we would try first**
+
+- The site is judged from the tab's committed address and the origin WebKit reports for the document. Both
+  come from messages of the page process. Can one that was taken over claim to be another site, so that
+  a click on "Fill in" hands it that site's password? We have not tested this.
+- Getting the click: covering or moving things so that the user presses "Fill in" without meaning to. "Fill in"
+  and "Save" take no click in the half second after the bar appears or changes its kind. The shortcut has no such delay, and neither has a change to
+  another tab that shows the same kind of bar.
+
+## 4. Updates
+
+**Claims**
+
+- Nothing is installed that was not signed with Crisp Tech's key. The public key is in `crisp.exe`
+  (`crates/crisp-shell/update-key.pub`).
+- A file changed after signing, a zip that does not match its signed size and SHA-256, and a zip with
+  a path that leads out of its folder are refused, with nothing changed.
+
+**Where:** `crates/crisp-shell/src/update.rs` (`fetch_signed`, `stage`, `zip_names`, `safe_entry`, `swap`,
+`install_list`), and patch 0035 for the permissions of files that were moved in.
+
+**Tests**
+
+| Test | Result with 0.23.2 |
+|---|---|
+| `trial\update-shell.ps1` | 12 of 12 |
+| `trial\package-shell.ps1` | 9 of 9 |
+
+**Known gaps**
+
+- **Read in the code, not tried:** the signed file has no expiry date. Whoever can answer for github.com could keep sending an
+  old one with a good signature, and Crisp would say it is the newest version. It never installs an older
+  version, and after 30 days the status bar says that this Crisp is old. The same goes for the lists in part 5.
+- The names in the zip are read by our code, but Windows' `tar.exe` unpacks it. The two could read a zip
+  differently. The zip's hash is signed, so this needs the key.
+- A power cut in the middle of the swap can leave a mix of old and new files.
+- Crisp's folder can usually be changed by any program that runs as the user.
+
+## 5. The lists
+
+Three files decide whether a site is refused or warned about. All come with Crisp. The first two also have signed releases of their own, which
+the same button fetches; `crisp-known.bin` changes only with Crisp.
+
+| List | Read by | Where |
+|---|---|---|
+| `crisp-revoked.bin`, revoked certificates | the network process | patch 0027: `platform/network/curl/RevokedCertificateList.h` and `CurlSSLVerifier.cpp` in `Source/WebCore` |
+| `crisp-dangerous.bin`, sites known for phishing and malware, and `crisp-known.bin`, the million best-known sites | `crisp.exe` | `crates/crisp-shell/src/sites.rs` |
+
+**Claims:** a damaged list never makes Crisp read outside the file. A site whose certificate is on the list is refused, with no way past it.
+
+**Tests**
+
+| Test | Result with 0.23.2 |
+|---|---|
+| `trial\revoked-shell.ps1` | 8 of 8 |
+| `trial\sites-shell.ps1` | 41 of 41 |
+| `trial\tls-shell.ps1` | 8 of 8 broken certificates and connections refused |
+| `trial\mixed-shell.ps1` (plain HTTP on HTTPS pages, patch 0034) | 33 of 33 |
+
+200,000 damaged copies of the first list never made its reader leave the file. That was measured once, for 0.15.0, and has
+no script in the repository.
+
+**Known gaps**
+
+- A list that is missing or damaged counts as empty: nothing is refused because of it. The privacy dashboard then says "No list of
+  revoked certificates" or "no list of dangerous sites"; nothing else warns you.
+- The list catches 126 of 153 test sites with a revoked certificate. Certificates issued by Google are not on it, because Crisp never contacts Google.
+- A certificate company's own certificate counts only when its key was stolen, not when it was replaced.
+- The lists are only as new as the last time you pressed the button.
+- Pictures and scripts that a good page loads from a dangerous site are not checked.
+
+## Playing a process that was taken over
+
+| Tool | What it does |
+|---|---|
+| `crisp-guard probe --pid <ID>` | Tries the seven things with that process's token. `--dir <folder>` tries the two file checks in a folder you name |
+| `trial\engine-hooks.py` | Puts test hooks into the engine source: a frame's process that sends pictures for the whole window or draws into other frames, a page process that lies about which one it is. `on`, build, test, `off`, build again |
+| `trial\attack-shell.ps1` | Runs those attacks and looks at the window. With `-Open` it takes the defences out first; the attack must then succeed, or the test shows nothing |
+
+For anything else, change the engine: add your code where the page process sends its messages, build with
+`scripts\build-webkit.ps1 -AsIs` (it leaves your changes in place) and run it against a throwaway profile.
+
+## Switches in release builds
+
+Crisp's own:
+
+- Command line: `--profile`, `--filters`, `--no-block`, `--revoked-list`, `--dangerous-sites`, `--known-sites`, `--ram-cap`,
+  `--no-site-isolation` and, for updates only, `--after-pid`.
+- Environment: `CRISP_WEBKIT_BIN` (the folder to load the engine from), `CRISP_TEST_UPDATE_URL` with
+  `CRISP_TEST_UPDATE_KEY` (another update server and key, only for addresses that start with `http://127.0.0.1:`),
+  `CRISP_TEST_TEXT_SCALE`. `crisp.exe` sets `CRISP_REVOKED_LIST` for the network process itself.
+
+WebKit reads more from the environment, among them `WEBKIT_INSPECTOR_SERVER` (starts its remote inspector on an address you name; it is compiled in, and we
+have not checked what it reaches), `JSC_*` (JavaScript engine options), `CURL_COOKIE_JAR_PATH` and `WEBKIT_CURL_*`.
+
+Whoever can set these already runs programs as the user. Crisp's own remote control for tests, `crates/crisp-shell/src/automation.rs`, is in the test
+build only.
+
+## Not part of the review
+
+- Malware that already runs as the user, or as administrator.
+- A page that only makes its own process crash or slow.
+- DRM and video calls: Crisp has neither.
+- Bugs in WebKit that Crisp's patches do not touch. They matter, but the answer to them is a newer WebKit:
+  please tell the WebKit project too.
+- Other people's sites, servers and accounts.
+
+## When it counts as reviewed
+
+The README's row "Someone outside Crisp Tech has looked for holes in the sandbox and the passwords" changes to Yes when:
+
+1. someone who has not worked on Crisp has gone through parts 1 and 3 and written down what they tried,
+   what they found and what they did not get to;
+2. every finding is fixed in a release, or listed in the README as a known gap;
+3. the README names the version that was reviewed, and links to the report if its author agrees.

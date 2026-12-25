@@ -1,0 +1,262 @@
+diff --git a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp
+index fff1785162..94becef7a7 100644
+--- a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp
++++ b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp
+@@ -308,13 +308,13 @@ static ProcessIdentity adjustProcessIdentityIfNeeded(ProcessIdentity&& identity)
+     return identity;
+ }
+ 
+-Ref<GPUConnectionToWebProcess> GPUConnectionToWebProcess::create(GPUProcess& gpuProcess, WebCore::ProcessIdentifier webProcessIdentifier, PAL::SessionID sessionID, IPC::Connection::Handle&& connectionHandle, GPUProcessConnectionParameters&& parameters)
++Ref<GPUConnectionToWebProcess> GPUConnectionToWebProcess::create(GPUProcess& gpuProcess, WebCore::ProcessIdentifier webProcessIdentifier, PAL::SessionID sessionID, IPC::Connection::Identifier&& connectionIdentifier, GPUProcessConnectionParameters&& parameters)
+ {
+-    return adoptRef(*new GPUConnectionToWebProcess(gpuProcess, webProcessIdentifier, sessionID, WTF::move(connectionHandle), WTF::move(parameters)));
++    return adoptRef(*new GPUConnectionToWebProcess(gpuProcess, webProcessIdentifier, sessionID, WTF::move(connectionIdentifier), WTF::move(parameters)));
+ }
+ 
+-GPUConnectionToWebProcess::GPUConnectionToWebProcess(GPUProcess& gpuProcess, WebCore::ProcessIdentifier webProcessIdentifier, PAL::SessionID sessionID, IPC::Connection::Handle&& connectionHandle, GPUProcessConnectionParameters&& parameters)
+-    : m_connection(IPC::Connection::createClientConnection(IPC::Connection::Identifier { WTF::move(connectionHandle) }))
++GPUConnectionToWebProcess::GPUConnectionToWebProcess(GPUProcess& gpuProcess, WebCore::ProcessIdentifier webProcessIdentifier, PAL::SessionID sessionID, IPC::Connection::Identifier&& connectionIdentifier, GPUProcessConnectionParameters&& parameters)
++    : m_connection(IPC::Connection::createClientConnection(WTF::move(connectionIdentifier)))
+     , m_gpuProcess(gpuProcess)
+     , m_webProcessIdentifier(webProcessIdentifier)
+     , m_webProcessIdentity(adjustProcessIdentityIfNeeded(WTF::move(parameters.webProcessIdentity)))
+@@ -709,6 +709,9 @@ void GPUConnectionToWebProcess::createRenderingBackend(RemoteRenderingBackendIde
+     IPC::StreamServerConnectionParameters params;
+ #if ENABLE(IPC_TESTING_API)
+     params.ignoreInvalidMessageForTesting = connection().ignoreInvalidMessageForTesting();
++#endif
++#if OS(WINDOWS)
++    params.peerProcessID = connection().knownPeerProcessID();
+ #endif
+     auto streamConnection = IPC::StreamServerConnection::tryCreate(WTF::move(connectionHandle), params);
+     MESSAGE_CHECK(streamConnection);
+@@ -745,6 +748,9 @@ void GPUConnectionToWebProcess::createGraphicsContextGL(RemoteGraphicsContextGLI
+     IPC::StreamServerConnectionParameters params;
+ #if ENABLE(IPC_TESTING_API)
+     params.ignoreInvalidMessageForTesting = connection().ignoreInvalidMessageForTesting();
++#endif
++#if OS(WINDOWS)
++    params.peerProcessID = connection().knownPeerProcessID();
+ #endif
+     auto streamConnection = IPC::StreamServerConnection::tryCreate(WTF::move(connectionHandle), params);
+     MESSAGE_CHECK(streamConnection);
+@@ -807,6 +813,9 @@ void GPUConnectionToWebProcess::createGPU(RemoteGPUIdentifier identifier, Remote
+     IPC::StreamServerConnectionParameters params;
+ #if ENABLE(IPC_TESTING_API)
+     params.ignoreInvalidMessageForTesting = connection().ignoreInvalidMessageForTesting();
++#endif
++#if OS(WINDOWS)
++    params.peerProcessID = connection().knownPeerProcessID();
+ #endif
+     auto streamConnection = IPC::StreamServerConnection::tryCreate(WTF::move(connectionHandle), params);
+     MESSAGE_CHECK(streamConnection);
+diff --git a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.h b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.h
+index b7b1583865..2a41b77925 100644
+--- a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.h
++++ b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.h
+@@ -154,7 +154,7 @@ class GPUConnectionToWebProcess
+     WTF_DEPRECATED_MAKE_FAST_ALLOCATED(GPUConnectionToWebProcess);
+     WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(GPUConnectionToWebProcess);
+ public:
+-    static Ref<GPUConnectionToWebProcess> create(GPUProcess&, WebCore::ProcessIdentifier, PAL::SessionID, IPC::Connection::Handle&&, GPUProcessConnectionParameters&&);
++    static Ref<GPUConnectionToWebProcess> create(GPUProcess&, WebCore::ProcessIdentifier, PAL::SessionID, IPC::Connection::Identifier&&, GPUProcessConnectionParameters&&);
+     virtual ~GPUConnectionToWebProcess();
+ 
+     // IPC::Connection::Client, WebCore::NowPlayingManagerClient.
+@@ -314,7 +314,7 @@ public:
+ #endif
+ 
+ private:
+-    GPUConnectionToWebProcess(GPUProcess&, WebCore::ProcessIdentifier, PAL::SessionID, IPC::Connection::Handle&&, GPUProcessConnectionParameters&&);
++    GPUConnectionToWebProcess(GPUProcess&, WebCore::ProcessIdentifier, PAL::SessionID, IPC::Connection::Identifier&&, GPUProcessConnectionParameters&&);
+ 
+ #if ENABLE(WEB_AUDIO)
+     RemoteAudioDestinationManager& remoteAudioDestinationManager() LIFETIME_BOUND;
+diff --git a/Source/WebKit/GPUProcess/GPUProcess.cpp b/Source/WebKit/GPUProcess/GPUProcess.cpp
+index f8b303ff3c..403a85003e 100644
+--- a/Source/WebKit/GPUProcess/GPUProcess.cpp
++++ b/Source/WebKit/GPUProcess/GPUProcess.cpp
+@@ -144,10 +144,13 @@ void GPUProcess::createGPUConnectionToWebProcess(WebCore::ProcessIdentifier iden
+         return;
+ 
+ #if OS(WINDOWS)
++    IPC::Connection::Identifier connectionIdentifier { WTF::move(connectionHandle) };
+     if (parameters.webProcessHandle)
+-        IPC::addBrokeredPeerProcess(WTF::move(*parameters.webProcessHandle));
++        connectionIdentifier.peerProcessID = IPC::addBrokeredPeerProcess(WTF::move(*parameters.webProcessHandle));
++#else
++    IPC::Connection::Identifier connectionIdentifier { WTF::move(connectionHandle) };
+ #endif
+-    auto newConnection = GPUConnectionToWebProcess::create(*this, identifier, sessionID, WTF::move(connectionHandle), WTF::move(parameters));
++    auto newConnection = GPUConnectionToWebProcess::create(*this, identifier, sessionID, WTF::move(connectionIdentifier), WTF::move(parameters));
+ 
+ #if ENABLE(MEDIA_STREAM)
+     // FIXME: We should refactor code to go from WebProcess -> GPUProcess -> UIProcess when getUserMedia is called instead of going from WebProcess -> UIProcess directly.
+diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+index 16449eb30f..3af15c8da5 100644
+--- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
+@@ -592,7 +592,7 @@ void NetworkProcess::createNetworkConnectionToWebProcess(ProcessIdentifier ident
+ 
+ #if OS(WINDOWS)
+     if (parameters.webProcessHandle)
+-        IPC::addBrokeredPeerProcess(WTF::move(*parameters.webProcessHandle));
++        connectionIdentifiers->server.peerProcessID = IPC::addBrokeredPeerProcess(WTF::move(*parameters.webProcessHandle));
+ #endif
+     auto newConnection = NetworkConnectionToWebProcess::create(identifier, sessionID, WTF::move(parameters), WTF::move(connectionIdentifiers->server));
+     Ref connection = newConnection;
+diff --git a/Source/WebKit/Platform/IPC/Connection.h b/Source/WebKit/Platform/IPC/Connection.h
+index e99165c97b..0e525bccba 100644
+--- a/Source/WebKit/Platform/IPC/Connection.h
++++ b/Source/WebKit/Platform/IPC/Connection.h
+@@ -389,6 +389,9 @@ public:
+         // GPU and network processes). On other connections an unsandboxed receiver accepts
+         // handles only from a sandboxed sender (see ConnectionWin.cpp).
+         bool trustedPeer { false };
++        // The process at the other end, as the browser process knows it from having started it.
++        // Nothing else a peer says about itself counts.
++        DWORD peerProcessID { 0 };
+ #elif OS(DARWIN)
+         explicit Identifier(Handle&& handle)
+             : Identifier(handle.leakSendRight())
+@@ -428,6 +431,10 @@ public:
+         IPC::Connection::Handle client;
+     };
+     static std::optional<ConnectionIdentifierPair> createConnectionIdentifierPair();
++#if OS(WINDOWS)
++    // For further connections to the same process (see Identifier::peerProcessID).
++    DWORD knownPeerProcessID() const { return m_knownPeerProcessID; }
++#endif
+ 
+     ~Connection();
+ 
+@@ -1023,6 +1030,7 @@ private:
+     bool m_peerHelloReceived { false };
+     bool m_trustedPeer { false };
+     DWORD m_peerProcessID { 0 };
++    DWORD m_knownPeerProcessID { 0 };
+     Win32Handle m_peerProcess;
+ #endif
+ 
+diff --git a/Source/WebKit/Platform/IPC/StreamServerConnection.cpp b/Source/WebKit/Platform/IPC/StreamServerConnection.cpp
+index 7919697882..fee3a1d8cb 100644
+--- a/Source/WebKit/Platform/IPC/StreamServerConnection.cpp
++++ b/Source/WebKit/Platform/IPC/StreamServerConnection.cpp
+@@ -43,7 +43,11 @@ RefPtr<StreamServerConnection> StreamServerConnection::tryCreate(Handle&& handle
+     if (!buffer)
+         return { };
+ 
+-    auto connection = IPC::Connection::createClientConnection(IPC::Connection::Identifier { WTF::move(handle.outOfStreamConnection) });
++    IPC::Connection::Identifier identifier { WTF::move(handle.outOfStreamConnection) };
++#if OS(WINDOWS)
++    identifier.peerProcessID = params.peerProcessID;
++#endif
++    auto connection = IPC::Connection::createClientConnection(WTF::move(identifier));
+ 
+ #if ENABLE(IPC_TESTING_API)
+     if (params.ignoreInvalidMessageForTesting)
+diff --git a/Source/WebKit/Platform/IPC/StreamServerConnection.h b/Source/WebKit/Platform/IPC/StreamServerConnection.h
+index 0eee962aca..3f7c0ae51b 100644
+--- a/Source/WebKit/Platform/IPC/StreamServerConnection.h
++++ b/Source/WebKit/Platform/IPC/StreamServerConnection.h
+@@ -61,6 +61,10 @@ struct StreamServerConnectionParameters {
+ #if ENABLE(IPC_TESTING_API)
+     bool ignoreInvalidMessageForTesting { false };
+ #endif
++#if OS(WINDOWS)
++    // See Connection::Identifier.
++    DWORD peerProcessID { 0 };
++#endif
+ };
+ 
+ class StreamServerConnectionClient : public StreamMessageReceiver, public CanMakeThreadSafeCheckedPtr<StreamServerConnectionClient> {
+diff --git a/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h b/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
+index 00ec2e2510..ce834e6604 100644
+--- a/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
++++ b/Source/WebKit/Platform/IPC/win/BrokeredPeerProcesses.h
+@@ -35,7 +35,7 @@ namespace IPC {
+ // network or GPU process that handle (PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION |
+ // SYNCHRONIZE) when it connects the two. Connections use it to move handles to and from that
+ // page process. In the network and GPU processes, handles are taken only out of processes given
+-// here.
+-void addBrokeredPeerProcess(Win32Handle&&);
++// here. Returns its process ID, for the connection (Connection::Identifier::peerProcessID).
++DWORD addBrokeredPeerProcess(Win32Handle&&);
+ 
+ } // namespace IPC
+diff --git a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+index e3c907ab80..8902bd2465 100644
+--- a/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
++++ b/Source/WebKit/Platform/IPC/win/ConnectionWin.cpp
+@@ -55,6 +55,9 @@ static const size_t inlineMessageMaxSize = 4096;
+ // browser process gave them (BrokeredPeerProcesses.h). So a compromised page process cannot make
+ // the browser, network or GPU process adopt its own handles or take them out of an unsandboxed
+ // process.
++// Nor can it pass for another page process: each connection is tied to the process the browser
++// process started for it (Identifier::peerProcessID). A hello from any other ends it, and so does
++// a message whose handles are said to come from another process than the hello.
+ enum class HandleTransfer : uint32_t { None, Pushed, Pull };
+ 
+ struct HandleTrailer {
+@@ -131,17 +134,18 @@ static HashMap<uint32_t, Win32Handle>& brokeredPeers() WTF_REQUIRES_LOCK(brokere
+     return peers;
+ }
+ 
+-void addBrokeredPeerProcess(Win32Handle&& process)
++DWORD addBrokeredPeerProcess(Win32Handle&& process)
+ {
+     DWORD pid = ::GetProcessId(process.get());
+     if (!pid)
+-        return;
++        return 0;
+     Locker locker { brokeredPeersLock };
+     // Forget page processes that have ended; their IDs can be reused.
+     brokeredPeers().removeIf([](auto& entry) {
+         return ::WaitForSingleObject(entry.value.get(), 0) == WAIT_OBJECT_0;
+     });
+     brokeredPeers().set(pid, WTF::move(process));
++    return pid;
+ }
+ 
+ // A handle to page process `pid` that the browser process gave this process, or none.
+@@ -278,6 +282,7 @@ void Connection::platformInitialize(Identifier&& identifier)
+ {
+     m_connectionPipe = identifier.handle;
+     m_trustedPeer = identifier.trustedPeer;
++    m_knownPeerProcessID = identifier.peerProcessID;
+ }
+ 
+ void Connection::writeHello()
+@@ -310,6 +315,11 @@ bool Connection::receiveHello(std::span<const uint8_t> message)
+     if (hello[0] != helloMagic || hello[1] != helloVersion || !hello[2])
+         return false;
+ 
++    // The browser, network and GPU processes know who is there and refuse anyone else. A page
++    // process is not told, but takes handles from any peer anyway.
++    if (m_knownPeerProcessID ? hello[2] != m_knownPeerProcessID : !m_trustedPeer && !currentProcessTrustsAllPeers())
++        return false;
++
+     m_peerProcessID = hello[2];
+     // Moving handles into the peer needs PROCESS_DUP_HANDLE on it, which a sandboxed process does
+     // not get on an unsandboxed one. Without it, this side leaves its handles for the peer to take.
+@@ -352,7 +362,7 @@ std::optional<Vector<Attachment>> Connection::receiveAttachments(std::span<const
+     case HandleTransfer::Pull: {
+         // Take the handles out of the sender. On an untrusted connection only out of a sandboxed
+         // process: a compromised page process could otherwise name any other process here.
+-        if (trailer.senderProcessID == ::GetCurrentProcessId())
++        if (trailer.senderProcessID == ::GetCurrentProcessId() || trailer.senderProcessID != m_peerProcessID)
+             return std::nullopt;
+         // The network process takes them on an untrusted connection only out of a page process
+         // the browser process gave it, which is sandboxed by construction.
+diff --git a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+index 0bad50dfea..7da7a25854 100644
+--- a/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
++++ b/Source/WebKit/UIProcess/Launcher/win/ProcessLauncherWin.cpp
+@@ -478,6 +478,7 @@ void ProcessLauncher::launchProcess()
+     RunLoop::mainSingleton().dispatch([protectedThis, pid, serverIdentifier, trustedPeer] {
+         IPC::Connection::Identifier identifier { serverIdentifier };
+         identifier.trustedPeer = trustedPeer;
++        identifier.peerProcessID = pid;
+         protectedThis->didFinishLaunchingProcess(pid, WTF::move(identifier));
+     });
+ }

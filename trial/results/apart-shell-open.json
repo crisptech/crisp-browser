@@ -1,0 +1,9 @@
+{
+    "checks":  {
+                   "each site has a process of its own":  true,
+                   "the first page cannot change the other one\u0027s memory":  true,
+                   "the first page cannot take the other one\u0027s handles":  true,
+                   "the second page cannot change the other one\u0027s memory":  true,
+                   "the second page cannot take the other one\u0027s handles":  true
+               }
+}

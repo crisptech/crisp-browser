@@ -30,6 +30,17 @@ const pages = {
   '/frame': h => doc(`frame ${h}`, `<p>a frame</p><iframe src="${E}/frame"></iframe><iframe src="http://fine.test/page"></iframe>`),
   '/login': h => doc(`login ${h}`, '<form method=post action=/in><input name=user id=u><br><input name=password type=password id=p><br><button>Sign in</button></form><script>u.focus()</script>'),
   '/in': h => doc(`in ${h}`, '<p>Signed in.'),
+  '/guess': h => doc(`guess ${h}`, `<style>body{margin:0;height:300px}</style><input type=password id=p><script>
+let way = 0;
+addEventListener('mousedown', () => {
+  const before = innerHeight, n = way++;
+  p.focus(); p.value = '';
+  if (n == 0) { p.value = 'bankpass1'; p.dispatchEvent(new InputEvent('input', { bubbles: true })); }
+  if (n == 1) document.execCommand('insertText', false, 'bankpass1');
+  if (n == 2) { p.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true })); document.execCommand('insertText', false, 'bankpass1'); }
+  setTimeout(() => document.title = 'way ' + n + ' ' + p.value + (innerHeight < before ? ' seen' : ' nothing'), 1500);
+});
+</script>`),
 };
 
 function answer(req, res) {
