@@ -1,8 +1,8 @@
 diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
-index 51a87ed2ca..06bf96ad01 100644
+index 33f822e3f6..19ae48fa9b 100644
 --- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
-@@ -2025,6 +2025,16 @@ void NetworkResourceLoader::continueWillSendRedirectedRequestAfterContentFilteri
+@@ -2093,6 +2093,16 @@ void NetworkResourceLoader::continueWillSendRedirectedRequestAfterContentFilteri
      });
  }
  
@@ -19,7 +19,7 @@ index 51a87ed2ca..06bf96ad01 100644
  void NetworkResourceLoader::continueWillSendRedirectedRequestAfterLocalNetworkAccessCheck(ResourceRequest&& request, ResourceRequest&& redirectRequest, ResourceResponse&& redirectResponse, IsFromServiceWorker isFromServiceWorker, CompletionHandler<void(WebCore::ResourceRequest&&)>&& completionHandler)
  {
      std::optional<WebCore::PCM::AttributionTriggerData> privateClickMeasurementAttributionTriggerData;
-@@ -2093,6 +2103,10 @@ void NetworkResourceLoader::continueWillSendRedirectedRequestAfterLocalNetworkAc
+@@ -2161,6 +2171,10 @@ void NetworkResourceLoader::continueWillSendRedirectedRequestAfterLocalNetworkAc
          }
  
          if (this->isSynchronous()) {
@@ -30,7 +30,7 @@ index 51a87ed2ca..06bf96ad01 100644
              if (storedCredentialsPolicy != m_networkLoadChecker->storedCredentialsPolicy()) {
                  // We need to restart the load to update the session according the new credential policy.
                  LOADER_RELEASE_LOG("willSendRedirectedRequest: Restarting network load due to credential policy change for synchronous load");
-@@ -2128,6 +2142,10 @@ void NetworkResourceLoader::continueWillSendRedirectedRequest(ResourceRequest&&
+@@ -2196,6 +2210,10 @@ void NetworkResourceLoader::continueWillSendRedirectedRequest(ResourceRequest&&
      }
  
      if (m_isKeptAlive) {

@@ -1,8 +1,8 @@
 diff --git a/Source/WebCore/Modules/mediasource/MediaSource.cpp b/Source/WebCore/Modules/mediasource/MediaSource.cpp
-index b4007e87fa..543fadd154 100644
+index 1b1e4195e5..fead200b74 100644
 --- a/Source/WebCore/Modules/mediasource/MediaSource.cpp
 +++ b/Source/WebCore/Modules/mediasource/MediaSource.cpp
-@@ -806,7 +806,7 @@ void MediaSource::removeSourceBufferWithOptionalDestruction(SourceBuffer& buffer
+@@ -807,7 +807,7 @@ void MediaSource::removeSourceBufferWithOptionalDestruction(SourceBuffer& buffer
              bool removedEnabledAudioTrack = false;
  
              // 5.3 For each AudioTrack object in the SourceBuffer audioTracks list, run the following steps:
@@ -11,7 +11,7 @@ index b4007e87fa..543fadd154 100644
                  Ref track = audioTracks->item(index);
  
                  if (withDestruction) {
-@@ -861,7 +861,7 @@ void MediaSource::removeSourceBufferWithOptionalDestruction(SourceBuffer& buffer
+@@ -862,7 +862,7 @@ void MediaSource::removeSourceBufferWithOptionalDestruction(SourceBuffer& buffer
              bool removedSelectedVideoTrack = false;
  
              // 7.3 For each VideoTrack object in the SourceBuffer videoTracks list, run the following steps:
@@ -20,7 +20,7 @@ index b4007e87fa..543fadd154 100644
                  Ref track = videoTracks->item(index);
  
                  if (withDestruction) {
-@@ -916,7 +916,7 @@ void MediaSource::removeSourceBufferWithOptionalDestruction(SourceBuffer& buffer
+@@ -917,7 +917,7 @@ void MediaSource::removeSourceBufferWithOptionalDestruction(SourceBuffer& buffer
              bool removedEnabledTextTrack = false;
  
              // 9.3 For each TextTrack object in the SourceBuffer textTracks list, run the following steps:
@@ -30,7 +30,7 @@ index b4007e87fa..543fadd154 100644
  
                  if (withDestruction) {
 diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
-index 21fe11f3a3..9375876de8 100644
+index 2696cfd12e..178c61296b 100644
 --- a/Source/WebCore/PlatformWin.cmake
 +++ b/Source/WebCore/PlatformWin.cmake
 @@ -79,6 +79,7 @@ list(APPEND WebCore_SOURCES
@@ -3538,7 +3538,7 @@ index e0903afff7..0673d98ede 100644
      return factories;
  }
 diff --git a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
-index 514a226f73..791d184484 100644
+index 5b0a63e767..819282de0e 100644
 --- a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
 +++ b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
 @@ -3330,6 +3330,7 @@ enum class WebCore::MediaPlayerMediaEngineIdentifier : uint8_t {

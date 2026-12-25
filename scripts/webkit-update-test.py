@@ -99,7 +99,9 @@ def small(work):
 
     def is_new():
         return (read('Source/a.cpp'), read('Source/b.cpp'), read('Source/c.cpp'), read('Source/new.cpp'), read('LayoutTests/t.html')) == (patched['a'], solved, 'theirs c\n', 'ours new\n', 'test 2')
-    wu.cmd_switch()
+    # A file in no patch that was edited and put back: the same text with a new date.
+    os.utime(os.path.join(wu.WK, 'Source', 'c.cpp'), (1e9, 1e9))
+    check('small: a file with only a new date does not stop switch', not refused(wu.cmd_switch) and is_new(), 'c.cpp')
     check('small: switch gives the merged source', is_new() and wu.git('rev-parse', 'HEAD').strip() == new, '')
     open(os.path.join(wu.BIN, 'WebKit2.dll'), 'w').write('built new, broken')
     put('Source/a.cpp', patched['a'] + 'a fix\n')

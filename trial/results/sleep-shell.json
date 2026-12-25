@@ -1,11 +1,11 @@
 ﻿{
-    "when":  "2026-12-25T01:37:23.3604070-05:00",
-    "sleepMs":  12871,
-    "wakeMs":  264,
+    "when":  "2026-12-25T06:03:13.0179655-05:00",
+    "sleepMs":  12995,
+    "wakeMs":  122,
     "checks":  {
                    "background tab sleeps":  {
                                                  "ok":  true,
-                                                 "detail":  "page processes for 3 tabs: 2 (1 tab open: 1); after 12871 ms"
+                                                 "detail":  "page processes for 3 tabs: 2 (1 tab open: 1); after 12995 ms"
                                              },
                    "playing tab stays awake":  {
                                                    "ok":  true,
@@ -13,7 +13,7 @@
                                                },
                    "wakes with its page":  {
                                                "ok":  true,
-                                               "detail":  "title: restored back_forward y=2000 after=21 len=2; 264 ms after selecting it until the page reported (after= is how long past its load event the scroll position arrived)"
+                                               "detail":  "title: restored back_forward y=2000 after=21 len=2; 122 ms after selecting it until the page reported (after= is how long past its load event the scroll position arrived)"
                                            },
                    "scroll position kept":  {
                                                 "ok":  true,

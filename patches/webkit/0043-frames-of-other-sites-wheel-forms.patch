@@ -51,7 +51,7 @@ index 3efcdc97af..9b47a5517b 100644
  
      void didStartTimer(Frame& frame, Timer& timer) final
 diff --git a/Source/WebCore/page/EventHandler.cpp b/Source/WebCore/page/EventHandler.cpp
-index 68729ca5a1..34b7a8a03c 100644
+index 1b13a89690..a0b8797921 100644
 --- a/Source/WebCore/page/EventHandler.cpp
 +++ b/Source/WebCore/page/EventHandler.cpp
 @@ -1758,11 +1758,8 @@ std::optional<Cursor> EventHandler::selectCursor(const HitTestResult& result, bo
@@ -97,10 +97,10 @@ index 68729ca5a1..34b7a8a03c 100644
          if (initialKeyEvent.type() == PlatformEvent::Type::KeyDown || initialKeyEvent.type() == PlatformEvent::Type::RawKeyDown)
              stopAutoscrollTimer();
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
-index 8826461e55..e16575e09a 100644
+index f2220472af..230a2d16a0 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
-@@ -5852,6 +5852,8 @@ void WebPageProxy::handleWheelEvent(Ref<WebWheelEvent>&& wheelEventMoveIn)
+@@ -5913,6 +5913,8 @@ void WebPageProxy::handleWheelEvent(Ref<WebWheelEvent>&& wheelEventMoveIn)
          scrollingCoordinatorProxy->handleWheelEvent(WTF::move(wheelEvent), rubberBandingBehavior);
          // continueWheelEventHandling() will get called after the event has been handled by the scrolling thread.
      }
@@ -109,7 +109,7 @@ index 8826461e55..e16575e09a 100644
  #endif
  }
  
-@@ -6787,6 +6789,15 @@ static std::optional<WebArchiveSource> webArchiveSourceForNavigation(API::Naviga
+@@ -6848,6 +6850,15 @@ static std::optional<WebArchiveSource> webArchiveSourceForNavigation(API::Naviga
      return std::nullopt;
  }
  
@@ -125,14 +125,14 @@ index 8826461e55..e16575e09a 100644
  #if ENABLE(WEB_ARCHIVE)
  std::expected<WebPageProxy::DataStoreUpdateResult, WebCore::ResourceError> WebPageProxy::dataStoreForWebArchiveLoad(WebFrameProxy& frame, PolicyAction policyAction, NavigationType navigationType, API::Navigation& navigation)
  {
-@@ -7425,6 +7436,8 @@ void WebPageProxy::receivedNavigationActionPolicyDecision(WebProcessProxy& proce
+@@ -7475,6 +7486,8 @@ void WebPageProxy::receivedNavigationActionPolicyDecision(WebProcessProxy& proce
          ASSERT(&frame.process() == &protect(mainFrame())->process());
          return continueWithProcessForNavigation(Ref { frame.process() }, nullptr, "Navigation is treated as same-site (archive load)"_s);
      }
 +    if (preferences->siteIsolationEnabled() && !frame.isMainFrame() && showsSavedPage(protect(mainFrame()).get()))
 +        return continueWithProcessForNavigation(Ref { frame.process() }, nullptr, "Part of a saved page"_s);
  
-     selectProcessForNavigation(frame, navigation, processInitiatingNavigation, browsingContextGroup, websiteDataStore, policies.get(), site, mainFrameSite, sourceURL, processSwapRequestedByClient, lockdownMode, enhancedSecurity, loadedWebArchive, frameInfo, backForwardInheritedSite, WTF::move(continueWithProcessForNavigation));
+     selectProcessForNavigation(frame, navigation, processInitiatingNavigation, browsingContextGroup, websiteDataStore, policies.get(), site, mainFrameSite, sourceURL, processSwapRequestedByClient, lockdownMode, enhancedSecurity, frameInfo, backForwardInheritedSite, WTF::move(continueWithProcessForNavigation));
  }
 diff --git a/Source/WebKit/WebProcess/WebCoreSupport/WebRemoteFrameClient.cpp b/Source/WebKit/WebProcess/WebCoreSupport/WebRemoteFrameClient.cpp
 index 13b3f08ecc..46594c7d1c 100644

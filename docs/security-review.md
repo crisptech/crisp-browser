@@ -10,9 +10,9 @@ Found something? Report it privately: [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| Version | [0.23.2](https://github.com/crisptech/crisp-browser/releases/tag/v0.23.2), tag `v0.23.2` |
-| Zip | `crisp-0.23.2-win64.zip`, SHA-256 `70e6f19db295e8d9acc6be1dd77457896ee95d70f9a7a03c1503ca1b62bb667e` |
-| Engine | WebKit commit `47ee477c059d5c1422ca9ee3dd9addc10db3029b` (2026-12-20) with the 48 patches in `patches/webkit/` |
+| Version | [0.23.3](https://github.com/crisptech/crisp-browser/releases/tag/v0.23.3), tag `v0.23.3` |
+| Zip | `crisp-0.23.3-win64.zip`, SHA-256 `d231e2464e9b8445b8427004f43dc76bb9db8e20787e58c6969a7bf2ba9b01f5` |
+| Engine | WebKit commit `68717c460405b4499a2c9317aa4be7b2ded8bb80` (2026-12-24) with the 48 patches in `patches/webkit/` |
 | Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
 | System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
 
@@ -102,7 +102,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.23.2 |
+| Test | Result with 0.23.3 |
 |---|---|
 | `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
@@ -170,7 +170,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.23.2 |
+| Test | Result with 0.23.3 |
 |---|---|
 | `trial\file-shell.ps1` | 6 of 6 |
 | `trial\downloads-shell.ps1` | 29 of 29 |
@@ -214,7 +214,7 @@ were files the open local page may read. That was measured once, for 0.14.0, and
 
 **Tests**
 
-| Test | Result with 0.23.2 |
+| Test | Result with 0.23.3 |
 |---|---|
 | `trial\passwords-shell.ps1` | 31 of 31 |
 | `trial\library-shell.ps1` (the network process against `Private`) | 21 of 21 |
@@ -257,7 +257,7 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 **Tests**
 
-| Test | Result with 0.23.2 |
+| Test | Result with 0.23.3 |
 |---|---|
 | `trial\update-shell.ps1` | 12 of 12 |
 | `trial\package-shell.ps1` | 9 of 9 |
@@ -286,7 +286,7 @@ the same button fetches; `crisp-known.bin` changes only with Crisp.
 
 **Tests**
 
-| Test | Result with 0.23.2 |
+| Test | Result with 0.23.3 |
 |---|---|
 | `trial\revoked-shell.ps1` | 8 of 8 |
 | `trial\sites-shell.ps1` | 41 of 41 |
@@ -300,7 +300,7 @@ no script in the repository.
 
 - A list that is missing or damaged counts as empty: nothing is refused because of it. The privacy dashboard then says "No list of
   revoked certificates" or "no list of dangerous sites"; nothing else warns you.
-- The list catches 126 of 153 test sites with a revoked certificate. Certificates issued by Google are not on it, because Crisp never contacts Google.
+- The list catches 121 of 146 test sites with a revoked certificate. Certificates issued by Google are not on it, because Crisp never contacts Google.
 - A certificate company's own certificate counts only when its key was stolen, not when it was replaced.
 - The lists are only as new as the last time you pressed the button.
 - Pictures and scripts that a good page loads from a dangerous site are not checked.

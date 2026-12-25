@@ -31,7 +31,7 @@ index 757359cf3b..ddcde19d6a 100644
      void addExtraNetworkLoadMetrics(NetworkLoadMetrics&);
  
 diff --git a/Source/WebCore/platform/network/curl/CurlRequest.cpp b/Source/WebCore/platform/network/curl/CurlRequest.cpp
-index 1a14dcd380..d2f21d23ad 100644
+index 618a60c278..cdc4dc34c8 100644
 --- a/Source/WebCore/platform/network/curl/CurlRequest.cpp
 +++ b/Source/WebCore/platform/network/curl/CurlRequest.cpp
 @@ -552,6 +552,9 @@ void CurlRequest::didCompleteTransfer(CURLcode result)

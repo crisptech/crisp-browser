@@ -192,7 +192,7 @@ index b51e97f817..72843c0a03 100644
  }
  
 diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
-index eab7f2addd..c6f67946f0 100644
+index 975c4b5672..175c5a638e 100644
 --- a/Source/WebCore/PlatformWin.cmake
 +++ b/Source/WebCore/PlatformWin.cmake
 @@ -115,7 +115,6 @@ list(APPEND WebCore_SOURCES

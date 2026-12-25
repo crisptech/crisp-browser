@@ -1,8 +1,8 @@
 diff --git a/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h b/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h
-index 59a1f8c878..c0abb24a7f 100644
+index 717545c93c..d71c6d83d6 100644
 --- a/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h
 +++ b/Source/WebCore/platform/graphics/GraphicsContextSwitcher.h
-@@ -49,6 +49,12 @@ public:
+@@ -51,6 +51,12 @@ public:
      virtual bool hasSourceImage() const { return false; }
      virtual ImageBuffer* sourceImage() const { return nullptr; }
  
@@ -169,7 +169,7 @@ index 76ee94268b..be39a99943 100644
  
      FloatSize m_lastUnclampedFilterScale { 1, 1 };
 diff --git a/Source/WebCore/rendering/RenderObject.cpp b/Source/WebCore/rendering/RenderObject.cpp
-index b6b96fb32c..af518c80be 100644
+index 35b8c222ac..b8a720d55b 100644
 --- a/Source/WebCore/rendering/RenderObject.cpp
 +++ b/Source/WebCore/rendering/RenderObject.cpp
 @@ -30,6 +30,7 @@
@@ -188,7 +188,7 @@ index b6b96fb32c..af518c80be 100644
  #include "RenderLayerScrollableArea.h"
  #include "RenderLineBreak.h"
  #include "RenderMultiColumnFlow.h"
-@@ -1006,6 +1008,9 @@ void RenderObject::repaintUsingContainer(SingleThreadWeakPtr<const RenderLayerMo
+@@ -1009,6 +1011,9 @@ void RenderObject::repaintUsingContainer(SingleThreadWeakPtr<const RenderLayerMo
      CheckedPtr checkedRepaintContainer = repaintContainer.get();
      requestCanvasPaintEventIfNeeded(*this, checkedRepaintContainer.get());
  

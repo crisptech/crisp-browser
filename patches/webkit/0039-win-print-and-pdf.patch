@@ -203,10 +203,10 @@ index 041f3366ad..0ee7d85a04 100644
      Vector<float>& layers();
      void pushImageMask(cairo_surface_t*, const FloatRect&);
 diff --git a/Source/WebKit/Shared/NativeWebKeyboardEvent.h b/Source/WebKit/Shared/NativeWebKeyboardEvent.h
-index f5d41f9410..bbe58e1748 100644
+index af4d7678ad..5227c95256 100644
 --- a/Source/WebKit/Shared/NativeWebKeyboardEvent.h
 +++ b/Source/WebKit/Shared/NativeWebKeyboardEvent.h
-@@ -92,7 +92,7 @@ public:
+@@ -93,7 +93,7 @@ public:
      enum class HandledByInputMethod : bool { No, Yes };
      static Ref<NativeWebKeyboardEvent> create(struct wpe_input_keyboard_event*, const String&, bool isAutoRepeat, HandledByInputMethod, std::optional<Vector<WebCore::CompositionUnderline>>&&, std::optional<EditingRange>&&);
  #elif PLATFORM(WIN)
@@ -236,10 +236,10 @@ index 96628c25a0..7dcc44e39d 100644
  
  NativeWebKeyboardEvent::NativeWebKeyboardEvent(WebKeyboardEventInit&& init, const MSG& nativeEvent, Vector<MSG>&& pendingCharEvents)
 diff --git a/Source/WebKit/UIProcess/API/C/WKPage.cpp b/Source/WebKit/UIProcess/API/C/WKPage.cpp
-index 72329b58cf..2028021d8d 100644
+index 5b44e7ba8e..2929415b7e 100644
 --- a/Source/WebKit/UIProcess/API/C/WKPage.cpp
 +++ b/Source/WebKit/UIProcess/API/C/WKPage.cpp
-@@ -3016,6 +3016,55 @@ void WKPageEndPrinting(WKPageRef pageRef)
+@@ -3029,6 +3029,55 @@ void WKPageEndPrinting(WKPageRef pageRef)
      protect(toImpl(pageRef))->endPrinting();
  }
  
@@ -356,10 +356,10 @@ index ab9a7c2e4e..ad331eeeda 100644
  }
  
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
-index 140c14bc5e..8826461e55 100644
+index 23248d0382..f2220472af 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
-@@ -20797,6 +20797,23 @@ std::optional<IPC::Connection::AsyncReplyID> WebPageProxy::drawPagesToPDF(WebFra
+@@ -20892,6 +20892,23 @@ std::optional<IPC::Connection::AsyncReplyID> WebPageProxy::drawPagesToPDF(WebFra
      return replyID;
  }
  
@@ -384,10 +384,10 @@ index 140c14bc5e..8826461e55 100644
  void WebPageProxy::drawPagesForPrinting(WebFrameProxy& frame, const PrintInfo& printInfo, CompletionHandler<void(std::optional<SharedMemory::Handle>&&, ResourceError&&)>&& callback)
  {
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.h b/Source/WebKit/UIProcess/WebPageProxy.h
-index f9af47b764..71e2dbcf7f 100644
+index e496f989e3..5d0aaa078c 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.h
 +++ b/Source/WebKit/UIProcess/WebPageProxy.h
-@@ -2225,6 +2225,9 @@ public:
+@@ -2227,6 +2227,9 @@ public:
      std::optional<IPC::AsyncReplyID> drawToPDFiOS(WebCore::FrameIdentifier, const PrintInfo&, size_t pageCount, CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&&);
      void drawToPDFWhenPrintProcessIsReady(WebCore::FrameIdentifier, const PrintInfo&, size_t pageCount, CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&&);
  #endif
@@ -441,7 +441,7 @@ index b7adb3256c..fe77a1bfbe 100644
          auto painter = [&](auto drawingArea) {
              // FIXME: We should port WebKit1's rect coalescing logic here.
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index 0f26a67ea5..f57e5e2630 100644
+index acc9b13cc3..72cda19d70 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 @@ -7925,6 +7925,13 @@ float WebPage::totalScaleFactorForPrinting(PrintContext& printContext, const Pri
@@ -459,7 +459,7 @@ index 0f26a67ea5..f57e5e2630 100644
  {
  #if ENABLE(GPU_PROCESS)
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.h b/Source/WebKit/WebProcess/WebPage/WebPage.h
-index d87180098e..4a0fa79ee8 100644
+index 2aedae71cf..fed25a3130 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.h
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.h
 @@ -1603,6 +1603,13 @@ public:
@@ -477,10 +477,10 @@ index d87180098e..4a0fa79ee8 100644
      void drawToPDF(const std::optional<WebCore::FloatRect>&, bool allowTransparentBackground,  CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&&);
      void drawRectToImage(WebCore::FrameIdentifier, const PrintInfo&, const WebCore::IntRect&, const WebCore::IntSize&, CompletionHandler<void(std::optional<WebCore::ShareableBitmap::Handle>&&)>&&);
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.messages.in b/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
-index ccb1c35923..4e6552abcf 100644
+index 53e6215442..c677a27ebc 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.messages.in
-@@ -584,6 +584,12 @@ messages -> WebPage WantsAsyncDispatchMessage {
+@@ -582,6 +582,12 @@ messages -> WebPage WantsAsyncDispatchMessage {
  #endif
      DrawToPDF(std::optional<WebCore::FloatRect> rect, bool allowTransparentBackground) -> (RefPtr<WebCore::SharedBuffer> data)
  #endif

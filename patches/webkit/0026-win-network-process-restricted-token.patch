@@ -115,10 +115,10 @@ index 87615e8d10..2ea780e20c 100644
      SQLiteDatabase m_database;
      HashMap<String, std::unique_ptr<SQLiteStatement>> m_statements;
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index f5f22bb750..d564ad7872 100644
+index 2c4921e077..054e8b0377 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-@@ -107,6 +107,10 @@
+@@ -108,6 +108,10 @@
  #include <wtf/HashSet.h>
  #include <wtf/LogInitialization.h>
  
@@ -129,7 +129,7 @@ index f5f22bb750..d564ad7872 100644
  #if PLATFORM(COCOA)
  #include <wtf/FileSystem.h>
  #include <wtf/OSObjectPtr.h>
-@@ -1548,16 +1552,9 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
+@@ -1582,16 +1586,9 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
  bool NetworkConnectionToWebProcess::isFileLoadAllowed(const URL& url) const
  {
      String path = url.fileSystemPath();
@@ -197,10 +197,10 @@ index 1245abb96b..f16f06af38 100644
  
  } // namespace WebKit
 diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
-index 4a3a215dcb..51a87ed2ca 100644
+index 5467694e1c..33f822e3f6 100644
 --- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
-@@ -474,6 +474,7 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
+@@ -475,6 +475,7 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
  
      NetworkLoadParameters parameters = m_parameters.networkLoadParameters();
      parameters.networkActivityTracker = m_networkActivityTracker;
@@ -842,7 +842,7 @@ index 316b636418..61ac3bb3b7 100644
  
      DeleteWebsiteDataInWebProcessesForOrigin(OptionSet<WebKit::WebsiteDataType> websiteDataTypes, struct WebCore::ClientOrigin origin, PAL::SessionID sessionID, WebKit::WebPageProxyIdentifier webPageProxyID) -> ()
 diff --git a/Source/WebKit/UIProcess/WebProcessProxy.cpp b/Source/WebKit/UIProcess/WebProcessProxy.cpp
-index 587ee12207..e29fdb7c39 100644
+index a89dacbd80..d5ba6f2efa 100644
 --- a/Source/WebKit/UIProcess/WebProcessProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebProcessProxy.cpp
 @@ -135,6 +135,10 @@
@@ -856,7 +856,7 @@ index 587ee12207..e29fdb7c39 100644
  #if PLATFORM(COCOA)
  #include "RemoteObjectRegistry.h"
  #include "RemoteObjectRegistryMessages.h"
-@@ -1513,6 +1517,15 @@ void WebProcessProxy::assumeReadAccessToBaseURLs(WebPageProxy& page, const Vecto
+@@ -1515,6 +1519,15 @@ void WebProcessProxy::assumeReadAccessToBaseURLs(WebPageProxy& page, const Vecto
      });
  }
  
@@ -873,10 +873,10 @@ index 587ee12207..e29fdb7c39 100644
  {
      if (!url.protocolIsFile()) {
 diff --git a/Source/WebKit/UIProcess/WebProcessProxy.h b/Source/WebKit/UIProcess/WebProcessProxy.h
-index 6dfcbd1c85..c3678d5fd3 100644
+index 6d92592fc4..0870fcc068 100644
 --- a/Source/WebKit/UIProcess/WebProcessProxy.h
 +++ b/Source/WebKit/UIProcess/WebProcessProxy.h
-@@ -402,6 +402,9 @@ public:
+@@ -401,6 +401,9 @@ public:
      void assumeReadAccessToBaseURL(WebPageProxy&, const String&, CompletionHandler<void()>&&, CreateSandboxExtensionForNetworkingProcess = CreateSandboxExtensionForNetworkingProcess::No);
      void assumeReadAccessToBaseURLs(WebPageProxy&, const Vector<String>&, CompletionHandler<void()>&&);
      bool hasAssumedReadAccessToURL(const URL&) const;

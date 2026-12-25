@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
-index bf361cb30d..13e2a4edf5 100644
+index bdcb5da7c0..13c2c80e56 100644
 --- a/Source/WebCore/PlatformWin.cmake
 +++ b/Source/WebCore/PlatformWin.cmake
 @@ -8,6 +8,10 @@ include(platform/TextureMapper.cmake)

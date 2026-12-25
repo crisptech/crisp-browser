@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/platform/network/curl/CurlRequest.cpp b/Source/WebCore/platform/network/curl/CurlRequest.cpp
-index bac5cc204d..1a14dcd380 100644
+index 1d1ede709c..618a60c278 100644
 --- a/Source/WebCore/platform/network/curl/CurlRequest.cpp
 +++ b/Source/WebCore/platform/network/curl/CurlRequest.cpp
 @@ -104,7 +104,7 @@ void CurlRequest::resume()

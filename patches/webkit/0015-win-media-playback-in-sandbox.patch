@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
-index 13e2a4edf5..21fe11f3a3 100644
+index 13c2c80e56..2696cfd12e 100644
 --- a/Source/WebCore/PlatformWin.cmake
 +++ b/Source/WebCore/PlatformWin.cmake
 @@ -86,7 +86,10 @@ list(APPEND WebCore_SOURCES
@@ -21,7 +21,7 @@ index 13e2a4edf5..21fe11f3a3 100644
      platform/graphics/win/SharedGDIObject.h
  
      platform/win/BString.h
-@@ -197,6 +201,7 @@ if (ENABLE_VIDEO AND USE_MEDIA_FOUNDATION)
+@@ -203,6 +207,7 @@ if (ENABLE_VIDEO AND USE_MEDIA_FOUNDATION)
          evr
          mf
          mfplat
@@ -29,7 +29,7 @@ index 13e2a4edf5..21fe11f3a3 100644
          mfuuid
          strmiids
      )
-@@ -206,6 +211,7 @@ if (ENABLE_VIDEO AND USE_MEDIA_FOUNDATION)
+@@ -212,6 +217,7 @@ if (ENABLE_VIDEO AND USE_MEDIA_FOUNDATION)
          /DELAYLOAD:evr.dll
          /DELAYLOAD:mf.dll
          /DELAYLOAD:mfplat.dll
@@ -2313,7 +2313,7 @@ index 0000000000..cb05224526
 +
 +} // namespace WebKit
 diff --git a/Source/WebKit/UIProcess/WebProcessProxy.cpp b/Source/WebKit/UIProcess/WebProcessProxy.cpp
-index 6b6d13e7c2..587ee12207 100644
+index 8fc1610cec..a89dacbd80 100644
 --- a/Source/WebKit/UIProcess/WebProcessProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebProcessProxy.cpp
 @@ -170,6 +170,10 @@
@@ -2327,7 +2327,7 @@ index 6b6d13e7c2..587ee12207 100644
  #define MESSAGE_CHECK(assertion) MESSAGE_CHECK_BASE(assertion, connection())
  #define MESSAGE_CHECK_URL(url) MESSAGE_CHECK_BASE(checkURLReceivedFromWebProcess(url), connection())
  #define MESSAGE_CHECK_COMPLETION(assertion, completion) MESSAGE_CHECK_COMPLETION_BASE(assertion, connection(), completion)
-@@ -1050,6 +1054,9 @@ void WebProcessProxy::shutDown()
+@@ -1051,6 +1055,9 @@ void WebProcessProxy::shutDown()
  #endif
  
      m_backgroundResponsivenessTimer->invalidate();
@@ -2337,7 +2337,7 @@ index 6b6d13e7c2..587ee12207 100644
      m_audibleMediaActivity = std::nullopt;
      m_mediaStreamingActivity = std::nullopt;
      m_foregroundToken = nullptr;
-@@ -2517,6 +2524,58 @@ void WebProcessProxy::requestTermination(ProcessTerminationReason reason, std::o
+@@ -2523,6 +2530,58 @@ void WebProcessProxy::requestTermination(ProcessTerminationReason reason, std::o
      processDidTerminateOrFailedToLaunch(reason);
  }
  
@@ -2397,7 +2397,7 @@ index 6b6d13e7c2..587ee12207 100644
  {
      if (state() != State::Running)
 diff --git a/Source/WebKit/UIProcess/WebProcessProxy.h b/Source/WebKit/UIProcess/WebProcessProxy.h
-index 8b08691948..6dfcbd1c85 100644
+index 4c85186440..6d92592fc4 100644
 --- a/Source/WebKit/UIProcess/WebProcessProxy.h
 +++ b/Source/WebKit/UIProcess/WebProcessProxy.h
 @@ -65,6 +65,9 @@
@@ -2420,7 +2420,7 @@ index 8b08691948..6dfcbd1c85 100644
  
  struct BidiPreloadScripts;
  struct CoreIPCAuditToken;
-@@ -827,6 +833,17 @@ private:
+@@ -829,6 +835,17 @@ private:
      void updateBackgroundResponsivenessTimer();
  
      void processDidTerminateOrFailedToLaunch(ProcessTerminationReason);

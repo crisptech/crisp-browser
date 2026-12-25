@@ -167,6 +167,8 @@ def move_checkout(old_tree, new_commit, new_tree):
     files = changed(head, old_tree)
     if files:
         git('add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul', stdin='\0'.join(files).encode())
+    # A file edited and put back has a new date, and read-tree takes that for a change (exit code 1: some differ).
+    git('update-index', '-q', '--refresh', ok=(0, 1))
     git('read-tree', '-m', '-u', old_tree, new_tree)
     git('update-ref', '--no-deref', 'HEAD', new_commit)
     git('reset', '-q')

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.23.3 - 2026-12-25
+
+- Newer WebKit: the engine that shows web pages is now from 2026-12-24, 396 changes newer than the one in 0.23.2. The titles of 10 of
+  them sound like security, but most of those are for other systems or for WebKit's own tests. Two are about code Crisp has too: a check for
+  invalid addresses in the store that sites use to work offline, and memory used after it was freed in the code for screen readers.
+  The sandbox checks give the same results as before. Speed is the same too: Speedometer 3.1 gives 20.4 against 20.5 (medians of 4 runs
+  in turns), and a Wikipedia article takes 9.6 s of processor time per minute against 9.5.
+- The list of revoked certificates is new, from 2026-12-25: 8,382,100 certificates, before 7,920,324. It catches 121 of 146 test
+  sites with a revoked certificate and none of 150 with a good one.
+- The list of dangerous sites is new, from 2026-12-25: 870,079 names, before 878,946. Such sites come and go, so the number can fall.
+- For developers: `scripts\webkit-update.py switch` no longer stops at a file that was edited and put back
+  (`scripts\webkit-update-test.py`: 17 of 17). All 48 patches still apply; the content of 44 did not change.
+
 ## 0.23.2 - 2026-12-25
 
 - Fixed: a page's process that was taken over could open the process of another page, change its memory and take its handles, because all

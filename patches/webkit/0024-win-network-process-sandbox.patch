@@ -82,7 +82,7 @@ index 620638ca58..92f8b45192 100644
      if (auto* path = std::get_if<String>(&sslHandle.getCACertInfo()))
          setCACertPath(makeUTF8CString(*path));
 diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-index a4665ec965..1a532be84b 100644
+index 9a3f3289ac..30041008c6 100644
 --- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 @@ -155,6 +155,10 @@

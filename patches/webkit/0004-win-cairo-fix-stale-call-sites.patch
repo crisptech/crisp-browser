@@ -80,15 +80,14 @@ index c26b20f695..9a2b0a35cb 100644
      ::SelectObject(dc.get(), oldBitmap);
  #else
 diff --git a/Source/WebCore/platform/graphics/win/SimpleFontDataWin.cpp b/Source/WebCore/platform/graphics/win/SimpleFontDataWin.cpp
-index 87cd5b9f04..c813d0a2e5 100644
+index 87cd5b9f04..55ddd22852 100644
 --- a/Source/WebCore/platform/graphics/win/SimpleFontDataWin.cpp
 +++ b/Source/WebCore/platform/graphics/win/SimpleFontDataWin.cpp
-@@ -52,7 +52,7 @@ void FontBase::platformInit()
+@@ -52,7 +52,6 @@ void FontBase::platformInit()
      m_syntheticBoldOffset = m_platformData.syntheticBold() ? 1.0f : 0.f;
  
      if (!m_platformData.size()) {
 -        m_fontMetrics.reset();
-+        m_fontMetrics = { };
          m_avgCharWidth = 0;
          m_maxCharWidth = 0;
          return;

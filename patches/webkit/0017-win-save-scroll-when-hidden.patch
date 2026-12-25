@@ -1,5 +1,5 @@
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index 225403e351..62f5e7df78 100644
+index 6c841c552a..fbef3ac89a 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 @@ -5301,6 +5301,13 @@ void WebPage::updateIsInWindow(bool isInitialState)

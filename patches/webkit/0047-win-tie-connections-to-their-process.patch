@@ -1,5 +1,5 @@
 diff --git a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp
-index fff1785162..94becef7a7 100644
+index a1ff2c2afe..7bc799ed88 100644
 --- a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp
 +++ b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp
 @@ -308,13 +308,13 @@ static ProcessIdentity adjustProcessIdentityIfNeeded(ProcessIdentity&& identity)
@@ -20,7 +20,7 @@ index fff1785162..94becef7a7 100644
      , m_gpuProcess(gpuProcess)
      , m_webProcessIdentifier(webProcessIdentifier)
      , m_webProcessIdentity(adjustProcessIdentityIfNeeded(WTF::move(parameters.webProcessIdentity)))
-@@ -709,6 +709,9 @@ void GPUConnectionToWebProcess::createRenderingBackend(RemoteRenderingBackendIde
+@@ -711,6 +711,9 @@ void GPUConnectionToWebProcess::createRenderingBackend(RemoteRenderingBackendIde
      IPC::StreamServerConnectionParameters params;
  #if ENABLE(IPC_TESTING_API)
      params.ignoreInvalidMessageForTesting = connection().ignoreInvalidMessageForTesting();
@@ -30,7 +30,7 @@ index fff1785162..94becef7a7 100644
  #endif
      auto streamConnection = IPC::StreamServerConnection::tryCreate(WTF::move(connectionHandle), params);
      MESSAGE_CHECK(streamConnection);
-@@ -745,6 +748,9 @@ void GPUConnectionToWebProcess::createGraphicsContextGL(RemoteGraphicsContextGLI
+@@ -746,6 +749,9 @@ void GPUConnectionToWebProcess::createGraphicsContextGL(RemoteGraphicsContextGLI
      IPC::StreamServerConnectionParameters params;
  #if ENABLE(IPC_TESTING_API)
      params.ignoreInvalidMessageForTesting = connection().ignoreInvalidMessageForTesting();
@@ -40,7 +40,7 @@ index fff1785162..94becef7a7 100644
  #endif
      auto streamConnection = IPC::StreamServerConnection::tryCreate(WTF::move(connectionHandle), params);
      MESSAGE_CHECK(streamConnection);
-@@ -807,6 +813,9 @@ void GPUConnectionToWebProcess::createGPU(RemoteGPUIdentifier identifier, Remote
+@@ -808,6 +814,9 @@ void GPUConnectionToWebProcess::createGPU(RemoteGPUIdentifier identifier, Remote
      IPC::StreamServerConnectionParameters params;
  #if ENABLE(IPC_TESTING_API)
      params.ignoreInvalidMessageForTesting = connection().ignoreInvalidMessageForTesting();
@@ -93,7 +93,7 @@ index f8b303ff3c..403a85003e 100644
  #if ENABLE(MEDIA_STREAM)
      // FIXME: We should refactor code to go from WebProcess -> GPUProcess -> UIProcess when getUserMedia is called instead of going from WebProcess -> UIProcess directly.
 diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-index 16449eb30f..3af15c8da5 100644
+index 26eaed1ff2..6a054a19cf 100644
 --- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 @@ -592,7 +592,7 @@ void NetworkProcess::createNetworkConnectionToWebProcess(ProcessIdentifier ident
@@ -106,10 +106,10 @@ index 16449eb30f..3af15c8da5 100644
      auto newConnection = NetworkConnectionToWebProcess::create(identifier, sessionID, WTF::move(parameters), WTF::move(connectionIdentifiers->server));
      Ref connection = newConnection;
 diff --git a/Source/WebKit/Platform/IPC/Connection.h b/Source/WebKit/Platform/IPC/Connection.h
-index e99165c97b..0e525bccba 100644
+index 3330b2559d..db32bb3aef 100644
 --- a/Source/WebKit/Platform/IPC/Connection.h
 +++ b/Source/WebKit/Platform/IPC/Connection.h
-@@ -389,6 +389,9 @@ public:
+@@ -390,6 +390,9 @@ public:
          // GPU and network processes). On other connections an unsandboxed receiver accepts
          // handles only from a sandboxed sender (see ConnectionWin.cpp).
          bool trustedPeer { false };
@@ -119,7 +119,7 @@ index e99165c97b..0e525bccba 100644
  #elif OS(DARWIN)
          explicit Identifier(Handle&& handle)
              : Identifier(handle.leakSendRight())
-@@ -428,6 +431,10 @@ public:
+@@ -429,6 +432,10 @@ public:
          IPC::Connection::Handle client;
      };
      static std::optional<ConnectionIdentifierPair> createConnectionIdentifierPair();
@@ -130,7 +130,7 @@ index e99165c97b..0e525bccba 100644
  
      ~Connection();
  
-@@ -1023,6 +1030,7 @@ private:
+@@ -1024,6 +1031,7 @@ private:
      bool m_peerHelloReceived { false };
      bool m_trustedPeer { false };
      DWORD m_peerProcessID { 0 };
@@ -139,7 +139,7 @@ index e99165c97b..0e525bccba 100644
  #endif
  
 diff --git a/Source/WebKit/Platform/IPC/StreamServerConnection.cpp b/Source/WebKit/Platform/IPC/StreamServerConnection.cpp
-index 7919697882..fee3a1d8cb 100644
+index e96faaf65f..1df77559ed 100644
 --- a/Source/WebKit/Platform/IPC/StreamServerConnection.cpp
 +++ b/Source/WebKit/Platform/IPC/StreamServerConnection.cpp
 @@ -43,7 +43,11 @@ RefPtr<StreamServerConnection> StreamServerConnection::tryCreate(Handle&& handle
@@ -156,10 +156,10 @@ index 7919697882..fee3a1d8cb 100644
  #if ENABLE(IPC_TESTING_API)
      if (params.ignoreInvalidMessageForTesting)
 diff --git a/Source/WebKit/Platform/IPC/StreamServerConnection.h b/Source/WebKit/Platform/IPC/StreamServerConnection.h
-index 0eee962aca..3f7c0ae51b 100644
+index 3f30a82968..7e319222d9 100644
 --- a/Source/WebKit/Platform/IPC/StreamServerConnection.h
 +++ b/Source/WebKit/Platform/IPC/StreamServerConnection.h
-@@ -61,6 +61,10 @@ struct StreamServerConnectionParameters {
+@@ -62,6 +62,10 @@ struct StreamServerConnectionParameters {
  #if ENABLE(IPC_TESTING_API)
      bool ignoreInvalidMessageForTesting { false };
  #endif

@@ -1,5 +1,5 @@
 diff --git a/Source/WebKit/GPUProcess/graphics/wc/RemoteWCLayerTreeHost.cpp b/Source/WebKit/GPUProcess/graphics/wc/RemoteWCLayerTreeHost.cpp
-index 71541ce453..1c778cd9dc 100644
+index d55b61a6a0..c713a69e55 100644
 --- a/Source/WebKit/GPUProcess/graphics/wc/RemoteWCLayerTreeHost.cpp
 +++ b/Source/WebKit/GPUProcess/graphics/wc/RemoteWCLayerTreeHost.cpp
 @@ -62,12 +62,12 @@ RemoteWCLayerTreeHost::RemoteWCLayerTreeHost(GPUConnectionToWebProcess& connecti
@@ -9,7 +9,7 @@ index 71541ce453..1c778cd9dc 100644
 -    , m_sharedSceneContextHolder(connectionToWebProcess.gpuProcess().sharedSceneContext().ensureHolderForWindow(nativeWindow))
 +    , m_sharedSceneContextHolder(usesOffscreenRendering ? connectionToWebProcess.gpuProcess().sharedSceneContext().ensureOffscreenHolder() : connectionToWebProcess.gpuProcess().sharedSceneContext().ensureHolderForWindow(nativeWindow))
  {
-     m_connectionToWebProcess->messageReceiverMap().addMessageReceiver(Messages::RemoteWCLayerTreeHost::messageReceiverName(), m_identifier.toUInt64(), *this);
+     protect(m_connectionToWebProcess)->messageReceiverMap().addMessageReceiver(Messages::RemoteWCLayerTreeHost::messageReceiverName(), m_identifier.toUInt64(), *this);
      m_scene = makeUnique<WCScene>(m_webProcessIdentifier, usesOffscreenRendering);
  
 -    remoteGraphicsStreamWorkQueue().dispatch([scene = m_scene.get(), sceneContextHolder = m_sharedSceneContextHolder.get(), nativeWindow] {
@@ -575,7 +575,7 @@ index 60d5b5c76e..c4145e23e0 100644
          drawingArea->didReceiveMessage(connection, decoder);
  }
 diff --git a/Source/WebKit/UIProcess/WebFrameProxy.cpp b/Source/WebKit/UIProcess/WebFrameProxy.cpp
-index e621edea9b..bbc3ca9f86 100644
+index 02a0424dca..b79a46ca62 100644
 --- a/Source/WebKit/UIProcess/WebFrameProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebFrameProxy.cpp
 @@ -88,6 +88,7 @@
@@ -748,7 +748,7 @@ index 5ede972f4b..87309be351 100644
  
  } // namespace WebKit
 diff --git a/Source/WebKit/WebProcess/GPU/graphics/RemoteRenderingBackendProxy.cpp b/Source/WebKit/WebProcess/GPU/graphics/RemoteRenderingBackendProxy.cpp
-index f2049971d4..73e3ac661f 100644
+index 7ff89547a9..bff1f3237d 100644
 --- a/Source/WebKit/WebProcess/GPU/graphics/RemoteRenderingBackendProxy.cpp
 +++ b/Source/WebKit/WebProcess/GPU/graphics/RemoteRenderingBackendProxy.cpp
 @@ -849,8 +849,13 @@ Function<bool()> RemoteRenderingBackendProxy::flushImageBuffers()

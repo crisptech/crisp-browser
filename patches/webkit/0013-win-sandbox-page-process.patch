@@ -38,10 +38,10 @@ index 606d48b9e5..3814ece193 100644
  using Attachment = Variant<UnixFileDescriptor, RefPtr<AHardwareBuffer>>;
  #elif USE(UNIX_DOMAIN_SOCKETS)
 diff --git a/Source/WebKit/Platform/IPC/Connection.h b/Source/WebKit/Platform/IPC/Connection.h
-index 7107a52095..e99165c97b 100644
+index 23fd00499f..3330b2559d 100644
 --- a/Source/WebKit/Platform/IPC/Connection.h
 +++ b/Source/WebKit/Platform/IPC/Connection.h
-@@ -385,6 +385,10 @@ public:
+@@ -386,6 +386,10 @@ public:
          }
          operator bool() const { return !!handle; }
          HANDLE handle { 0 };
@@ -52,7 +52,7 @@ index 7107a52095..e99165c97b 100644
  #elif OS(DARWIN)
          explicit Identifier(Handle&& handle)
              : Identifier(handle.leakSendRight())
-@@ -1002,11 +1006,24 @@ private:
+@@ -1003,11 +1007,24 @@ private:
          Function<void()> m_handler;
      };
  

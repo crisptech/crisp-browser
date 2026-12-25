@@ -1,8 +1,8 @@
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index 5991e10791..f5f22bb750 100644
+index 06d14e05c8..2c4921e077 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-@@ -1541,6 +1541,26 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
+@@ -1575,6 +1575,26 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
      return false;
  }
  
@@ -30,10 +30,10 @@ index 5991e10791..f5f22bb750 100644
  {
  #if PLATFORM(COCOA)
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
-index 86dfeddd55..c984b6d7b7 100644
+index 33a8bf3003..6ec500c551 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.h
-@@ -317,6 +317,9 @@ public:
+@@ -323,6 +323,9 @@ public:
      WebSWServerToContextConnection* swContextConnection() LIFETIME_BOUND { return m_swContextConnection.get(); }
      void clearFrameLoadRecordsForStorageAccess(WebCore::FrameIdentifier);
      void allowAccessToFile(const String& path);
@@ -44,7 +44,7 @@ index 86dfeddd55..c984b6d7b7 100644
  
      NODELETE bool isAlwaysOnLoggingAllowed() const;
 diff --git a/Source/WebKit/NetworkProcess/NetworkProcess.cpp b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
-index 4e97200f0b..a4665ec965 100644
+index 1fe5d1a172..9a3f3289ac 100644
 --- a/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkProcess.cpp
 @@ -3893,6 +3893,14 @@ void NetworkProcess::allowFileAccessFromWebProcess(WebCore::ProcessIdentifier pr
@@ -63,10 +63,10 @@ index 4e97200f0b..a4665ec965 100644
      completionHandler();
  }
 diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
-index 1576de0564..4a3a215dcb 100644
+index caed22ded1..5467694e1c 100644
 --- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
-@@ -452,6 +452,13 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
+@@ -453,6 +453,13 @@ void NetworkResourceLoader::startNetworkLoad(ResourceRequest&& request, FirstLoa
              return;
          }
  #endif // ENABLE(BLOCKING_OF_LOCAL_FILE_LOADS_WITHOUT_SANDBOX_EXTENSION)
@@ -80,7 +80,7 @@ index 1576de0564..4a3a215dcb 100644
  
      if (load == FirstLoad::Yes) {
          consumeSandboxExtensions();
-@@ -1974,6 +1981,13 @@ void NetworkResourceLoader::willSendServiceWorkerRedirectedRequest(ResourceReque
+@@ -2042,6 +2049,13 @@ void NetworkResourceLoader::willSendServiceWorkerRedirectedRequest(ResourceReque
  void NetworkResourceLoader::willSendRedirectedRequestInternal(ResourceRequest&& request, ResourceRequest&& redirectRequest, ResourceResponse&& redirectResponse, IsFromServiceWorker isFromServiceWorker, CompletionHandler<void(WebCore::ResourceRequest&&)>&& completionHandler)
  {
      LOADER_RELEASE_LOG("willSendRedirectedRequest:");
@@ -95,7 +95,7 @@ index 1576de0564..4a3a215dcb 100644
      m_redirectResponse = redirectResponse;
      if (!m_firstResponseURL.isValid())
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
-index c778552329..84667fc075 100644
+index a2ba4f80da..29c1c8baa6 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
 @@ -2378,11 +2378,47 @@ static std::optional<URL> storageClassBaseURL(const URL& url)
