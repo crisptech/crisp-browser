@@ -39,9 +39,16 @@ function Mark($name) { try { (Get-Content -LiteralPath (File $name) -Stream Zone
 function Dialog($seconds = 10) { Window '#32770' 'Save as' $seconds }
 # Without asking, a second file within 2 seconds of the last is asked about.
 function Pause { Start-Sleep -Milliseconds 2300 }
-# Types a full path into the Save As dialog and presses Save.
+# Types a full path into the Save As dialog and presses Save, as save-shell.ps1 does: the window is ready when the
+# suggested name is in its box, and a name set while it still opens is lost.
 function Save-As($dialog, $path) {
-  [U]::SetText([U]::Under($dialog, 'Edit'), $path)
+  $e = Wait { $b = [U]::NameBox($dialog); if ($b -ne [IntPtr]::Zero) { $b } } 10; if (-not $e) { return }
+  Start-Sleep -Milliseconds 400
+  foreach ($try in 1..10) {
+    [U]::SetText($e, $path.Substring(0, $path.Length - 1)); [U]::Send($e, 0x00B1, $path.Length, $path.Length) | Out-Null
+    [U]::Send($e, 0x0102, [int]$path[-1], 1) | Out-Null; Start-Sleep -Milliseconds 100
+    if ([U]::Text($e) -eq $path) { break }
+  }
   [U]::PostMessage($dialog, 0x0111, [IntPtr]1, [IntPtr]::Zero) | Out-Null
 }
 function Cancel($dialog) { [U]::PostMessage($dialog, 0x0111, [IntPtr]2, [IntPtr]::Zero) | Out-Null; Wait { (Dialog 0) -eq [IntPtr]::Zero } 5 | Out-Null }
@@ -206,6 +213,8 @@ try {
   $d = Dialog
   Start-Sleep -Seconds 2
   Save-As $d "$outside\big.bin"
+  # While it closes, Windows' window makes a file of that name for a moment to see whether it may.
+  Wait { -not [U]::IsWindowVisible($d) } 10 | Out-Null; Start-Sleep -Milliseconds 300
   $sha = if (Wait { Test-Path "$outside\big.bin" } 30) { (Get-FileHash "$outside\big.bin").Hash } else { 'not saved' }
   Check '40 MB after a slow answer to the dialog' ($sha -eq $want) $sha.Substring(0, [math]::Min(16, $sha.Length))
 

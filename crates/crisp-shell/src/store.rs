@@ -49,6 +49,18 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// The same for text that must not stay behind in the temporary file when something goes wrong.
+pub fn write_or_nothing(path: &Path, data: &[u8]) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".new");
+    let there = Path::new(&tmp).exists();
+    write(path, data).inspect_err(|_| {
+        if !there {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    })
+}
+
 /// Overwrites with zeros, which are valid UTF-8, in a way the compiler keeps.
 pub fn wipe(data: &mut [u8]) {
     for b in data {
@@ -124,6 +136,18 @@ mod tests {
         assert_eq!(std::fs::read(dir(&d).join("a")).unwrap(), b"22");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "no temporary folder left");
         assert_eq!(std::fs::read_dir(dir(&d)).unwrap().count(), 1, "no temporary file left");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn nothing_readable_stays_after_a_failed_export() {
+        let d = profile("export");
+        // The place is taken by a folder, so the last step fails.
+        std::fs::create_dir(d.join("out.csv")).unwrap();
+        assert!(write_or_nothing(&d.join("out.csv"), b"secret").is_err());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "no temporary file left");
+        write_or_nothing(&d.join("fine.csv"), b"secret").unwrap();
+        assert_eq!(std::fs::read(d.join("fine.csv")).unwrap(), b"secret");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

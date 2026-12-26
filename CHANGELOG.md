@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.24.0 - 2026-12-25
+
+- Import passwords: "Import..." in the Passwords window reads the passwords file (CSV) that Brave, Chrome, Edge, Firefox, Bitwarden and KeePassXC
+  export. Everything in the file is saved or nothing, a damaged file is refused as a whole, and Crisp says how many lines it left out and
+  why (logins for apps, sites without encryption). For a login that Crisp has with another password it asks which one to keep. 10,000 logins take 3
+  seconds. Afterwards it offers to delete the file, because everyone who gets hold of it can read it.
+- Export passwords: "Export..." writes such a file, so your passwords can move to another PC, Windows account or browser.
+- Windows asks who is there before Crisp shows a saved password or exports them, with your Windows password or PIN. After a yes, more can be
+  shown for a minute while the window stays open; an export asks each time. A tick box in the Passwords window turns the question off,
+  which asks too. Filling in on a site works as before, without the question. (`trial\import-shell.ps1`: 25 of 25 checks; 0.23.4 has none of this.)
+
 ## 0.23.4 - 2026-12-25
 
 - Other sites' cookies are blocked. A picture, script, frame or request that a page loads from another site takes no cookies along

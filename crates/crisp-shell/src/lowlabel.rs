@@ -207,22 +207,44 @@ pub fn is_private(dir: &Path) -> bool {
 }
 
 /// The user's ID as text ("S-1-5-21-...").
-fn user_sid() -> Option<String> {
+pub fn user_sid() -> Option<String> {
     const TOKEN_QUERY: u32 = 8;
-    const TOKEN_USER: i32 = 1;
     let mut token = core::ptr::null_mut();
-    // SAFETY: the buffer is aligned for TOKEN_USER, whose first field points at the SID inside it;
-    // the text is NUL-terminated and freed once.
+    // SAFETY: the token is closed once, after its last use.
     unsafe {
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
             return None;
         }
+        let sid = token_sid(token);
+        CloseHandle(token);
+        sid
+    }
+}
+
+/// The ID of the user a token belongs to.
+///
+/// # Safety
+/// `token` must be an open token handle with the right to query it.
+pub unsafe fn token_sid(token: *mut c_void) -> Option<String> {
+    const TOKEN_USER: i32 = 1;
+    // SAFETY: the buffer is aligned for TOKEN_USER, whose first field points at the SID inside it.
+    unsafe {
         let mut buf = [0u64; 32];
         let mut len = 0;
         let ok = GetTokenInformation(token, TOKEN_USER, buf.as_mut_ptr().cast(), size_of_val(&buf) as u32, &mut len) != 0;
-        CloseHandle(token);
+        if ok { sid_text(buf[0] as usize as *mut c_void) } else { None }
+    }
+}
+
+/// An ID as text.
+///
+/// # Safety
+/// `sid` must point at a valid SID.
+pub unsafe fn sid_text(sid: *mut c_void) -> Option<String> {
+    // SAFETY: the text is NUL-terminated and freed once.
+    unsafe {
         let mut s: *mut u16 = core::ptr::null_mut();
-        if !ok || ConvertSidToStringSidW(buf[0] as usize as *mut c_void, &mut s) == 0 {
+        if ConvertSidToStringSidW(sid, &mut s) == 0 {
             return None;
         }
         let text = String::from_utf16_lossy(core::slice::from_raw_parts(s, (0..).take_while(|&i| *s.add(i) != 0).count()));

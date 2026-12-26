@@ -5,6 +5,7 @@
 use crate::ask::{self, Field, ask, notice};
 use crate::bookmarks::{self, Bookmark, Bookmarks, folder_text, parse_folder};
 use crate::browser::{self, main_hwnd};
+use crate::csv;
 use crate::filedialog::{self, ALL_FILES, Kind};
 use crate::history::{self, History, Suggestion};
 use crate::newtab;
@@ -13,11 +14,13 @@ use crate::settings;
 use crate::store;
 use crate::suggest;
 use crate::update::now_unix;
+use crate::verify::{self, Answer};
 use crate::win32::*;
 use crate::{frame, theme};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::ptr::null_mut;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum View {
@@ -37,11 +40,17 @@ const ID_KEEP: u16 = 327;
 const ID_SEARCH: u16 = 328;
 const ID_LABEL: u16 = 329;
 const ID_COUNT: u16 = 330;
+const ID_ASK: u16 = 331;
 const HTML: Kind = ("Bookmarks file", "*.html;*.htm");
+const CSV: Kind = ("Passwords file", "*.csv");
 /// Opening a long selection by accident should not open hundreds of tabs.
 const MAX_OPEN: usize = 15;
 /// Larger files are not somebody's bookmarks.
 const MAX_IMPORT: u64 = 200_000_000;
+const MAX_PASSWORDS_FILE: u64 = 20_000_000;
+/// After Windows said who is there, further passwords are shown without asking for this long, while
+/// the Passwords window stays open.
+const STILL_THERE: Duration = Duration::from_secs(60);
 
 struct Data {
     profile: PathBuf,
@@ -49,6 +58,9 @@ struct Data {
     history: History,
     passwords: Passwords,
     keep: bool,
+    show_without_asking: bool,
+    /// When Windows last said that it is the user.
+    verified: Option<Instant>,
     /// Hosts that were in history from an earlier day when they were visited in this run.
     familiar: std::collections::HashSet<String>,
 }
@@ -104,7 +116,17 @@ fn win_of(h: HWND) -> Option<Win> {
 /// Reads both files. The profile's private folder must exist.
 pub fn start(profile: &std::path::Path) {
     let dir = store::dir(profile);
-    let mut data = Data { profile: profile.to_path_buf(), bookmarks: Bookmarks::new(&dir), history: History::new(&dir), passwords: Passwords::new(&dir), keep: !settings::load(profile).no_history, familiar: Default::default() };
+    let set = settings::load(profile);
+    let mut data = Data {
+        profile: profile.to_path_buf(),
+        bookmarks: Bookmarks::new(&dir),
+        history: History::new(&dir),
+        passwords: Passwords::new(&dir),
+        keep: !set.no_history,
+        show_without_asking: set.show_without_asking,
+        verified: None,
+        familiar: Default::default(),
+    };
     let _ = data.bookmarks.refresh();
     data.history.load(now_unix());
     DATA.with(|d| *d.borrow_mut() = Some(data));
@@ -362,12 +384,13 @@ pub fn open(view: View, scale: f64) {
         let list = child("SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | LVS_OWNERDATA, WS_EX_CLIENTEDGE, ID_LIST);
         let keep = match view {
             View::History => child("BUTTON", "&Keep history on this PC (90 days; never sent anywhere)", WS_TABSTOP | BS_AUTOCHECKBOX, 0, ID_KEEP),
-            View::Bookmarks | View::Passwords => null_mut(),
+            View::Passwords => child("BUTTON", "&Ask Windows who is there before showing a password", WS_TABSTOP | BS_AUTOCHECKBOX, 0, ID_ASK),
+            View::Bookmarks => null_mut(),
         };
         let wanted: &[(u16, &str, f64)] = match view {
             View::Bookmarks => &[(ID_OPEN, "&Open", 72.0), (ID_EDIT, "&Change...", 80.0), (ID_DELETE, "&Delete", 72.0), (ID_IMPORT, "&Import...", 80.0), (ID_EXPORT, "&Export...", 80.0)],
             View::History => &[(ID_OPEN, "&Open", 72.0), (ID_DELETE, "&Delete", 72.0), (ID_CLEAR, "&Clear history...", 112.0)],
-            View::Passwords => &[(ID_EDIT, "S&how or change...", 112.0), (ID_OPEN, "&Open site", 80.0), (ID_DELETE, "&Delete...", 72.0)],
+            View::Passwords => &[(ID_EDIT, "S&how or change...", 112.0), (ID_OPEN, "&Open site", 80.0), (ID_DELETE, "&Delete...", 72.0), (ID_IMPORT, "&Import...", 80.0), (ID_EXPORT, "&Export...", 80.0)],
         };
         let button = |&(id, text, width): &(u16, &str, f64)| (id, child("BUTTON", text, WS_TABSTOP | if id == ID_OPEN { BS_DEFPUSHBUTTON } else { BS_PUSHBUTTON }, 0, id), width);
         let buttons = wanted.iter().map(button).collect();
@@ -396,7 +419,8 @@ pub fn open(view: View, scale: f64) {
             SendMessageW(list, LVM_INSERTCOLUMNW, i, &col as *const _ as isize);
         }
         if !keep.is_null() {
-            SendMessageW(keep, BM_SETCHECK, with(|d| d.keep).unwrap_or(true) as usize, 0);
+            let on = with(|d| if view == View::Passwords { !d.show_without_asking } else { d.keep }).unwrap_or(true);
+            SendMessageW(keep, BM_SETCHECK, on as usize, 0);
         }
         set_fonts(&w);
         frame::install(hwnd);
@@ -524,7 +548,7 @@ fn empty_text(view: View, searching: bool, keep: bool) -> &'static str {
     match view {
         _ if searching => "Nothing matches the search.",
         View::Bookmarks => "No bookmarks yet. Press Ctrl+D on a page to bookmark it, or use Import to bring them from another browser.",
-        View::Passwords => "No passwords yet. Crisp offers to save one after you sign in to a site.",
+        View::Passwords => "No passwords yet. Crisp offers to save one after you sign in to a site, or use Import to bring them from another browser.",
         View::History if keep => "No pages yet. Pages you visit appear here.",
         View::History => "History is off. Turn it on below to keep the pages you visit.",
     }
@@ -570,14 +594,14 @@ fn update_buttons(w: &Win) {
     let chosen = picked.len();
     let never = picked.iter().any(|r| matches!(r.login, Some((_, None))));
     let any = ROWS.with(|r| !r.borrow()[w.view as usize].is_empty());
-    let all = with(|d| (!d.bookmarks.list().is_empty(), d.history.pages().next().is_some())).unwrap_or_default();
+    let export = with(|d| if w.view == View::Passwords { !d.passwords.logins().is_empty() } else { !d.bookmarks.list().is_empty() }) == Some(true);
     for &(id, h, _) in &w.buttons {
         let on = match id {
             ID_OPEN => any,
             ID_EDIT => chosen == 1 && !never,
             ID_DELETE => chosen > 0,
-            ID_EXPORT => all.0,
-            ID_CLEAR => all.1,
+            ID_EXPORT => export,
+            ID_CLEAR => with(|d| d.history.pages().next().is_some()) == Some(true),
             _ => true,
         };
         // SAFETY: live button.
@@ -645,8 +669,63 @@ fn delete_selected(w: &Win) {
     refresh(w.view);
 }
 
+/// Whether Windows says that it is the user, asking them now.
+fn is_user(w: &Win, why: &str) -> bool {
+    match verify::ask(w.hwnd, why) {
+        Answer::Yes => return true,
+        Answer::No => {}
+        Answer::Failed(what) => notice(w.hwnd, &what),
+    }
+    false
+}
+
+fn still_there(verified: Option<Instant>, now: Instant) -> bool {
+    verified.is_some_and(|t| now.duration_since(t) < STILL_THERE)
+}
+
+/// Whether a password may be shown now. Asks unless the user turned that off or was asked just before.
+fn may_show(w: &Win) -> bool {
+    if with(|d| d.show_without_asking || still_there(d.verified, Instant::now())) == Some(true) {
+        return true;
+    }
+    let yes = is_user(w, "Crisp shows a saved password only to you. Please sign in as you do in Windows.");
+    if yes && win(View::Passwords).is_some() {
+        with(|d| d.verified = Some(Instant::now()));
+    }
+    yes
+}
+
+/// The tick box. Turning the question off asks one last time.
+fn set_ask(w: &Win) {
+    // SAFETY: live checkbox.
+    let on = unsafe { SendMessageW(w.keep, BM_GETCHECK, 0, 0) } == 1;
+    let saved = if on || is_user(w, "From now on Crisp would show saved passwords to anyone at this PC. Please sign in as you do in Windows to allow that.") {
+        with(|d| {
+            let mut s = settings::load(&d.profile);
+            s.show_without_asking = !on;
+            settings::save(&d.profile, &s)?;
+            (d.show_without_asking, d.verified) = (!on, None);
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+    } else {
+        Ok(())
+    };
+    if let Err(e) = saved {
+        let e: std::io::Error = e;
+        notice(w.hwnd, &format!("The choice could not be saved: {e}"));
+    }
+    if let Some(w) = win(View::Passwords) {
+        // SAFETY: live checkbox; it shows what holds now.
+        unsafe { SendMessageW(w.keep, BM_SETCHECK, with(|d| !d.show_without_asking).unwrap_or(true) as usize, 0) };
+    }
+}
+
 /// Shows a saved login, and saves what is changed in the box.
 fn edit_login(w: &Win, site: &str, user: &str) {
+    if !may_show(w) {
+        return;
+    }
     let Some(old) = password(site, user) else {
         return notice(w.hwnd, "Windows cannot open this password at the moment. It was left as it is.");
     };
@@ -703,6 +782,120 @@ fn import_text(n: &bookmarks::Imported) -> String {
         text.push_str(&format!(" {} left out because Crisp cannot open {}.", if n.skipped == 1 { "1 was".to_string() } else { format!("{} were", n.skipped) }, if n.skipped == 1 { "it" } else { "them" }));
     }
     text
+}
+
+fn import_passwords(w: &Win) {
+    let Some(path) = filedialog::open(w.hwnd, "Import a passwords file from another browser or password manager", &[CSV, ALL_FILES], false).pop() else { return };
+    let stamp = || std::fs::metadata(&path).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
+    let before = stamp();
+    let mut data = match before {
+        Some((size, _)) if size > MAX_PASSWORDS_FILE => Err(std::io::Error::other("it is too large")),
+        _ => std::fs::read(&path),
+    };
+    let found = match &data {
+        Ok(d) => csv::read(d),
+        Err(e) => Err(format!("The file could not be read: {e}")),
+    };
+    if let Ok(d) = &mut data {
+        store::wipe(d);
+    }
+    let found = match found {
+        Ok(f) => f,
+        Err(e) => return notice(w.hwnd, &e),
+    };
+    let left = left_out(&found);
+    if found.entries.is_empty() {
+        return notice(w.hwnd, format!("There is no password in this file that Crisp can use. {left}").trim_end());
+    }
+    if let Err(e) = read_passwords() {
+        return notice(w.hwnd, &e);
+    }
+    let compared = with(|d| d.passwords.compare(&found.entries)).unwrap_or_default();
+    let replace = compared.different > 0 && ask::confirm(w.hwnd, &different_text(compared.different), "Use the file's", "Keep mine");
+    let done = with(|d| d.passwords.import(&found.entries, replace, now_unix())).unwrap_or_else(|| Ok(Default::default()));
+    refresh(View::Passwords);
+    // Whether the file has something that Crisp does not have now.
+    let mut only_there = !left.is_empty();
+    let text = match done {
+        Ok(n) => {
+            only_there |= n.different > 0 && !replace;
+            format!("{} {left}", imported_text(n, replace))
+        }
+        Err(e) => return notice(w.hwnd, &e),
+    };
+    let question = format!(
+        "{}\n\nEveryone who gets hold of the file can read the passwords in it. Delete it now? This cannot be undone.{}\n\n{}",
+        text.trim_end(),
+        if !only_there { "" } else { " Look first whether you still need what is only in the file." },
+        path.display()
+    );
+    if !ask::confirm(w.hwnd, &question, "Delete the file", "Keep the file") {
+        return;
+    }
+    if before.is_none() || stamp() != before {
+        return notice(w.hwnd, "The file has changed since Crisp read it, so it was not deleted.");
+    }
+    if let Err(e) = std::fs::remove_file(&path) {
+        notice(w.hwnd, &format!("The file could not be deleted: {e}"));
+    }
+}
+
+/// "1 password was" or "3 passwords were".
+fn were(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { " was" } else { "s were" })
+}
+
+fn different_text(n: usize) -> String {
+    let (what, those) = if n == 1 { ("1 login in the file is", "that one") } else { (&*format!("{n} logins in the file are"), "those") };
+    format!("{what} in Crisp already, with another password. Which password should Crisp keep for {those}?")
+}
+
+fn imported_text(n: passwords::Compared, replaced: bool) -> String {
+    let mut text = format!("{} added.", were(n.new, "password"));
+    if n.same > 0 {
+        text += &format!(" {} there already.", were(n.same, "password"));
+    }
+    if n.different > 0 {
+        text += &if replaced { format!(" {} replaced.", were(n.different, "password")) } else { format!(" For {} Crisp kept the password it had.", if n.different == 1 { "1 login".to_string() } else { format!("{} logins", n.different) }) };
+    }
+    text
+}
+
+/// What of a passwords file is not in Crisp afterwards; empty when nothing is missing.
+fn left_out(f: &csv::Found) -> String {
+    let reasons = [(f.apps, "for apps"), (f.insecure, "for sites without encryption (http)"), (f.unusable, "without a site or a password that Crisp can use"), (f.twice, "for a site and name that the file has twice")];
+    let list: Vec<String> = reasons.iter().filter(|r| r.0 > 0).map(|(n, why)| format!("{n} {why}")).collect();
+    let mut text = if list.is_empty() { String::new() } else { format!("Left out: {}.", list.join(", ")) };
+    if f.extras > 0 {
+        text += &format!("{}Notes and one-time codes stay in the file: Crisp has no place for them ({} with one).", if text.is_empty() { "" } else { " " }, if f.extras == 1 { "1 line".to_string() } else { format!("{} lines", f.extras) });
+    }
+    text
+}
+
+fn export_passwords(w: &Win) {
+    if !is_user(w, "Crisp is about to write all saved passwords into a file. Please sign in as you do in Windows.") {
+        return;
+    }
+    let warning = "The file will hold all your passwords as plain text. Everyone who can open it can read them, and so can programs and cloud folders that see it. Delete it as soon as you no longer need it.";
+    if !ask::confirm(w.hwnd, warning, "Choose a place", "Cancel") {
+        return;
+    }
+    let Some(mut path) = filedialog::save(w.hwnd, "Export passwords", &[CSV, ALL_FILES], None, "passwords.csv") else { return };
+    if path.extension().is_none() {
+        path.set_extension("csv");
+        if path.exists() {
+            return notice(w.hwnd, &format!("{} exists already. Nothing was written.", path.display()));
+        }
+    }
+    if let Err(e) = read_passwords() {
+        return notice(w.hwnd, &e);
+    }
+    let Some(text) = with(|d| csv::render(d.passwords.logins())).flatten() else {
+        return notice(w.hwnd, "Windows cannot open all of the saved passwords at the moment. Nothing was written.");
+    };
+    if let Err(e) = store::write_or_nothing(&path, text.text().as_bytes()) {
+        notice(w.hwnd, &format!("The passwords could not be exported: {e}"));
+    }
 }
 
 fn export(w: &Win) {
@@ -784,8 +977,11 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }
             }
             ID_DELETE => delete_selected(&w),
+            ID_IMPORT if w.view == View::Passwords => import_passwords(&w),
+            ID_EXPORT if w.view == View::Passwords => export_passwords(&w),
             ID_IMPORT => import(&w),
             ID_EXPORT => export(&w),
+            ID_ASK => set_ask(&w),
             ID_CLEAR => clear(&w),
             ID_KEEP => set_keep(&w),
             id if id as i32 == IDCANCEL => {
@@ -832,6 +1028,9 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_DESTROY => {
             WINS.with(|s| s.borrow_mut().retain(|w| w.hwnd != h));
+            if w.view == View::Passwords {
+                with(|d| d.verified = None);
+            }
             ROWS.with(|r| r.borrow_mut()[w.view as usize] = Vec::new());
             // SAFETY: the window that used the font is going.
             unsafe { DeleteObject(w.font) };
@@ -907,6 +1106,25 @@ mod tests {
         assert_eq!(used_elsewhere("bank.test", "bankpass1"), None, "the site it belongs to");
         assert_eq!(used_elsewhere("evil.test", "bankpass"), None);
         std::fs::remove_dir_all(&profile).unwrap();
+    }
+
+    #[test]
+    fn asks_again_after_a_minute() {
+        let t = Instant::now();
+        assert!(!still_there(None, t));
+        assert!(still_there(Some(t), t) && still_there(Some(t), t + Duration::from_millis(59_999)));
+        assert!(!still_there(Some(t), t + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn what_a_passwords_import_says() {
+        let n = |new, same, different| passwords::Compared { new, same, different };
+        assert_eq!(imported_text(n(1, 0, 0), false), "1 password was added.");
+        assert_eq!(imported_text(n(12, 1, 2), true), "12 passwords were added. 1 password was there already. 2 passwords were replaced.");
+        assert_eq!(imported_text(n(0, 3, 1), false), "0 passwords were added. 3 passwords were there already. For 1 login Crisp kept the password it had.");
+        assert_eq!(left_out(&csv::Found::default()), "");
+        assert_eq!(left_out(&csv::Found { apps: 2, unusable: 1, extras: 1, ..Default::default() }), "Left out: 2 for apps, 1 without a site or a password that Crisp can use. Notes and one-time codes stay in the file: Crisp has no place for them (1 line with one).");
+        assert!(different_text(1).starts_with("1 login in the file is in Crisp") && different_text(2).starts_with("2 logins in the file are in"));
     }
 
     #[test]

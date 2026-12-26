@@ -3,29 +3,29 @@
                  {
                      "run":  1,
                      "jsMs":  66,
-                     "domMs":  201
+                     "domMs":  176
                  },
                  {
                      "run":  2,
-                     "jsMs":  67,
+                     "jsMs":  69,
                      "domMs":  191
                  },
                  {
                      "run":  3,
-                     "jsMs":  68,
-                     "domMs":  191
+                     "jsMs":  69,
+                     "domMs":  187
                  },
                  {
                      "run":  4,
-                     "jsMs":  64,
-                     "domMs":  175
+                     "jsMs":  84,
+                     "domMs":  243
                  },
                  {
                      "run":  5,
-                     "jsMs":  62,
-                     "domMs":  171
+                     "jsMs":  66,
+                     "domMs":  194
                  }
              ],
-    "jsMsMedian":  66,
+    "jsMsMedian":  69,
     "domMsMedian":  191
 }

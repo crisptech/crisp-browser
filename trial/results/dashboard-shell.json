@@ -12,20 +12,20 @@
     "facts":  {
                   "score":  "95 / 100",
                   "guardScore":  95,
-                  "memoryLine":  "Using 196 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "memoryLine":  "Using 200 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
                   "rows":  {
                                "parts":  5,
                                "processes":  4,
                                "connections":  2
                            },
                   "guardProcesses":  4,
-                  "afterApply":  "Using 196 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
-                  "settingsFile":  "# Crisp settings. Changed from the Menu, the privacy dashboard and the Downloads and History windows. ram-cap-mb=500",
+                  "afterApply":  "Using 200 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "settingsFile":  "# Crisp settings. Changed from the Menu, the privacy dashboard and the Downloads, History and Passwords windows. ram-cap-mb=500",
                   "blankPageCpuMsPerMinute":  {
-                                                  "dashboardNeverOpened":  0,
-                                                  "dashboardOpen":  469
+                                                  "dashboardNeverOpened":  219,
+                                                  "dashboardOpen":  250
                                               },
                   "afterRestart":  "Using 73 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
-                  "withOverride":  "Using 176 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
+                  "withOverride":  "Using 182 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
               }
 }

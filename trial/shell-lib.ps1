@@ -35,6 +35,8 @@ public static class U {
     return found;
   }
   public static IntPtr Under(IntPtr h, string cls) { IntPtr found = IntPtr.Zero; EnumChildWindows(h, (c, l) => { if (IsWindowVisible(c) && Class(c) == cls) { found = c; return false; } return true; }, IntPtr.Zero); return found; }
+  // The name box of Windows' Save window: the text box that has a text (a search box comes later).
+  public static IntPtr NameBox(IntPtr h) { IntPtr found = IntPtr.Zero; EnumChildWindows(h, (c, l) => { if (Class(c) == "Edit" && Text(c) != "") { found = c; return false; } return true; }, IntPtr.Zero); return found; }
   public static string[] Menu(IntPtr w) {
     IntPtr m = (IntPtr)Send(w, 0x01E1, 0, 0); var o = new List<string>();
     for (uint i = 0; i < GetMenuItemCount(m); i++) { var sb = new StringBuilder(256); GetMenuStringW(m, i, sb, 256, 0x400); o.Add(sb.Length == 0 ? "-" : sb.ToString()); }

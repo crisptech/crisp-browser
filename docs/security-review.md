@@ -10,8 +10,8 @@ Found something? Report it privately: [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| Version | [0.23.4](https://github.com/crisptech/crisp-browser/releases/tag/v0.23.4), tag `v0.23.4` |
-| Zip | `crisp-0.23.4-win64.zip`, SHA-256 `6d2e1354f37db567a453399dfb1704c17d2d6d452500a75974be02fbe7214f0b` |
+| Version | [0.24.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.24.0), tag `v0.24.0` |
+| Zip | `crisp-0.24.0-win64.zip`, SHA-256 `d85053b3f8d658facea1fa9b5db55576ed14358b4d93f13a2dfc765b37457783` |
 | Engine | WebKit commit `68717c460405b4499a2c9317aa4be7b2ded8bb80` (2026-12-24) with the 51 patches in `patches/webkit/` |
 | Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
 | System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
@@ -105,7 +105,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.23.4 |
+| Test | Result with 0.24.0 |
 |---|---|
 | `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
@@ -189,7 +189,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.23.4 |
+| Test | Result with 0.24.0 |
 |---|---|
 | `trial\file-shell.ps1` | 6 of 6 |
 | `trial\file-shell.ps1 -Part ask` (needs the test hooks, see below) | 8 of 8 (0.23.3: 7) |
@@ -220,6 +220,9 @@ The second one asks the browser process for a private file in the name of every 
 - The page's own scripts can neither see nor reach the script that fills the form.
 - On disk, names, sites and passwords are encrypted with Windows DPAPI for the user's account, in a folder the
   network process can neither read nor write.
+- Crisp shows or exports a password only after Windows has asked who is there and the answer belongs to the account Crisp runs in. Every failure
+  counts as a no. The user can turn this off, after one last question. It is meant for a person at the unlocked PC, not for a program.
+- An imported file cannot put a password in for a site that saving would refuse, and is saved as a whole or not at all.
 
 **Where**
 
@@ -228,13 +231,17 @@ The second one asks the browser process for a private file in the name of every 
 | The script in the page, in a JavaScript world of its own (patch 0033) | `crates/crisp-shell/src/passwords.js` |
 | Who may get which password: `on_sign_in`, `password_site`, `fill_password` | `crates/crisp-shell/src/browser.rs` |
 | The store | `crates/crisp-shell/src/passwords.rs` |
+| Windows' question (`CredUIPromptForWindowsCredentialsW`, then `LsaLogonUser` and a comparison of the account IDs) | `crates/crisp-shell/src/verify.rs` |
+| When it is asked: `may_show`, `set_ask`, `edit_login`, `export_passwords` | `crates/crisp-shell/src/library.rs` |
+| The reader for passwords files | `crates/crisp-shell/src/csv.rs` |
 | The `Private` folder and its access list | `crates/crisp-shell/src/store.rs`, `make_private` in `lowlabel.rs` |
 
 **Tests**
 
-| Test | Result with 0.23.4 |
+| Test | Result with 0.24.0 |
 |---|---|
 | `trial\passwords-shell.ps1` | 31 of 31 |
+| `trial\import-shell.ps1` (with a stand-in for Windows' answer, in the test build only) | 25 of 25 |
 | `trial\library-shell.ps1` (the network process against `Private`) | 21 of 21 |
 | `trial\cookie-shell.ps1` (cookie values on disk, patch 0009) | not in plain text, read back after a restart |
 
@@ -247,7 +254,12 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 - On a site it does not know, Crisp compares what is typed into a password box with the saved passwords and warns when it is one of them. Up to
   0.23.1 a page could try out guesses that way and see the answer, because the warning bar makes its area smaller. Now every character must have come
   from a key press or a paste of the user's in that box (`byUser` in `passwords.js`). A page that gets a user to type a guess can still see the answer.
-- Any program that runs as the user can ask Windows to decrypt the file. Windows does not ask for a PIN first.
+- Any program that runs as the user can ask Windows to decrypt the file. Windows does not ask for a PIN first, and Crisp's own question changes nothing about that.
+- The scripts never open Windows' real question. It was tried by hand once, on 2026-12-25, with a Windows password: Cancel, a wrong one, then the
+  right one. It has not been tried with a PIN or with an account that has no password.
+- "Fill in" does not ask, so someone at the unlocked PC can fill a password in on its site and read it there.
+- The settings file that turns the question off is in `Private`, where any program that runs as the user can change it.
+- An exported file is plain text. Deleting it does not overwrite it on the disk.
 - A script that a hostile page got to run on the right site can read what is filled in there.
 - Cookie names and sites are not encrypted, only the values.
 - On a disk without Windows permissions (FAT, exFAT) the `Private` folder is not protected from other programs.
@@ -276,7 +288,7 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 **Tests**
 
-| Test | Result with 0.23.4 |
+| Test | Result with 0.24.0 |
 |---|---|
 | `trial\update-shell.ps1` | 16 of 16 |
 | `trial\package-shell.ps1` | 9 of 9 |
@@ -305,7 +317,7 @@ the same button fetches; `crisp-known.bin` changes only with Crisp.
 
 **Tests**
 
-| Test | Result with 0.23.4 |
+| Test | Result with 0.24.0 |
 |---|---|
 | `trial\revoked-shell.ps1` | 8 of 8 |
 | `trial\sites-shell.ps1` | 41 of 41 |

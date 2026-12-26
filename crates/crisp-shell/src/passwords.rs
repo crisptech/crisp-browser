@@ -2,9 +2,12 @@
 //! it is useless on another PC or account. Inside it every password is encrypted once more on its
 //! own and only opened when it is filled in or shown, so listing the logins does not put all
 //! passwords into memory. Neither stops a program that runs as the user: it can ask Windows too.
+//! Before Crisp shows one, Windows asks who is there (verify.rs).
 
+use crate::csv::Entry;
 use crate::store::{self, wipe};
 use crate::win32::system_function;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::os::windows::fs::OpenOptionsExt;
@@ -30,6 +33,12 @@ impl Secret {
 
     pub fn text(&self) -> &str {
         &self.0
+    }
+
+    /// Adds text. Leaves no copy behind as long as the room it was made with is enough.
+    pub fn push(&mut self, s: &str) {
+        debug_assert!(self.0.capacity() - self.0.len() >= s.len());
+        self.0.push_str(s);
     }
 }
 
@@ -57,6 +66,11 @@ impl Login {
         let text = std::str::from_utf8(&plain).ok().map(|t| Secret(t.to_string()));
         wipe(&mut plain);
         text
+    }
+
+    /// More than the password has.
+    pub fn sealed_len(&self) -> usize {
+        self.sealed.len()
     }
 }
 
@@ -98,6 +112,35 @@ struct Content {
     logins: Vec<Login>,
     /// Sites the user never wants to be asked about.
     never: Vec<String>,
+}
+
+/// How the logins of a file compare with the saved ones, or what an import did with them.
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
+pub struct Compared {
+    pub new: usize,
+    /// Saved already, with the same password.
+    pub same: usize,
+    /// Saved already, with another password.
+    pub different: usize,
+}
+
+impl Content {
+    /// Where each site and user name is.
+    fn places(&self) -> HashMap<(&str, &str), usize> {
+        self.logins.iter().enumerate().map(|(i, l)| ((l.site.as_str(), l.user.as_str()), i)).collect()
+    }
+
+    /// For each entry, the login it belongs to and whether the passwords are the same.
+    fn compare(&self, entries: &[Entry]) -> Vec<Option<(usize, bool)>> {
+        let places = self.places();
+        let same = |i: usize, e: &Entry| self.logins[i].password().is_some_and(|p| p.text() == e.password.text());
+        entries.iter().map(|e| places.get(&(e.site.as_str(), e.user.as_str())).map(|&i| (i, same(i, e)))).collect()
+    }
+}
+
+fn count(found: &[Option<(usize, bool)>]) -> Compared {
+    let n = |what: fn(&Option<(usize, bool)>) -> bool| found.iter().filter(|f| what(f)).count();
+    Compared { new: n(|f| f.is_none()), same: n(|f| matches!(f, Some((_, true)))), different: n(|f| matches!(f, Some((_, false)))) }
 }
 
 pub struct Passwords {
@@ -226,6 +269,36 @@ impl Passwords {
             }
             c.logins.push(Login { site: site.to_string(), user: user.to_string(), sealed, changed: now });
             Ok(true)
+        })
+    }
+
+    /// How the logins of a file compare with the saved ones.
+    pub fn compare(&self, entries: &[Entry]) -> Compared {
+        count(&self.content.compare(entries))
+    }
+
+    /// Saves the logins of a file, all of them or none. Those that are there with another password
+    /// get the file's only with `replace`.
+    pub fn import(&mut self, entries: &[Entry], replace: bool, now: u64) -> Result<Compared, String> {
+        if entries.iter().any(|e| site(&e.site).as_deref() != Some(&e.site) || !fits(&e.user, e.password.text())) {
+            return Err("Crisp cannot save one of these passwords. Nothing was imported.".to_string());
+        }
+        // Before the lock, because it takes a while and another window may want to save something.
+        let sealed: Option<Vec<Vec<u8>>> = entries.iter().map(|e| store::seal(e.password.text().as_bytes())).collect();
+        let sealed = sealed.ok_or_else(|| CLOSED.to_string())?;
+        self.change(|c| {
+            let found = c.compare(entries);
+            for ((e, sealed), at) in entries.iter().zip(sealed).zip(&found) {
+                match *at {
+                    None => c.logins.push(Login { site: e.site.clone(), user: e.user.clone(), sealed, changed: e.changed.unwrap_or(now).min(now) }),
+                    Some((i, false)) if replace => (c.logins[i].sealed, c.logins[i].changed) = (sealed, now),
+                    Some(_) => {}
+                }
+            }
+            if c.logins.len() > MAX_LOGINS {
+                return Err(format!("Crisp keeps at most {MAX_LOGINS} passwords, and with these there would be {}. Nothing was imported.", c.logins.len()));
+            }
+            Ok(count(&found))
         })
     }
 
@@ -440,6 +513,73 @@ mod tests {
         assert!(p.save("https://a.example", "ann", &secret("two"), true, 2).is_err());
         assert_eq!(std::fs::read(d.join(FILE)).unwrap(), before);
         assert_eq!(open(&p, "https://a.example", "ann").as_deref(), Some("one"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    fn entry(site: &str, user: &str, password: &str) -> Entry {
+        Entry { site: site.to_string(), user: user.to_string(), password: secret(password), changed: None }
+    }
+
+    #[test]
+    fn imports_all_or_nothing() {
+        let d = folder("import");
+        let (a, b) = ("https://a.example", "https://b.example");
+        let mut p = Passwords::new(&d);
+        p.save(a, "ann", &secret("mine"), true, 10).unwrap();
+        p.save(a, "bob", &secret("bobs"), true, 20).unwrap();
+        let file = [entry(a, "ann", "theirs"), entry(a, "bob", "bobs"), entry(b, "ann", "new"), Entry { changed: Some(5), ..entry(b, "cat", "cats") }, Entry { changed: Some(9_999), ..entry(b, "dan", "dans") }];
+        let expected = Compared { new: 3, same: 1, different: 1 };
+        assert_eq!(p.compare(&file), expected);
+        assert_eq!(p.logins().len(), 2, "comparing changes nothing");
+        assert_eq!(p.import(&file, false, 100), Ok(expected));
+        assert_eq!((open(&p, a, "ann").as_deref(), open(&p, b, "ann").as_deref()), (Some("mine"), Some("new")));
+        assert_eq!(p.logins().iter().map(|l| l.changed).collect::<Vec<_>>(), [10, 20, 100, 5, 100], "a date in the future counts as today");
+        assert_eq!(p.import(&file, true, 200), Ok(Compared { new: 0, same: 4, different: 1 }));
+        assert_eq!((open(&p, a, "ann").as_deref(), p.logins().len()), (Some("theirs"), 5));
+        // One that cannot be saved, or too many: the file stays as it was.
+        let before = std::fs::read(d.join(FILE)).unwrap();
+        assert!(p.import(&[entry(b, "eve", "x"), entry("http://b.example", "eve", "x")], true, 300).is_err());
+        let many: Vec<Entry> = (0..MAX_LOGINS - 4).map(|i| entry(b, &format!("user {i}"), "x")).collect();
+        assert!(p.import(&many, true, 300).unwrap_err().contains("there would be 10001"));
+        assert_eq!((std::fs::read(d.join(FILE)).unwrap(), p.logins().len()), (before, 5));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn exported_and_imported_again() {
+        let (d, e) = (folder("export"), folder("export-again"));
+        let mut p = Passwords::new(&d);
+        for (i, (user, password)) in [("ann", "plain"), ("", "no name"), ("a,b", "q\"uote\"\""), ("\u{FC}ser \u{1F511}", " spaces "), ("\"", "=1+1,'x")].into_iter().enumerate() {
+            p.save(&format!("https://site{i}.example"), user, &secret(password), true, 7).unwrap();
+        }
+        p.save("http://127.0.0.1:81", "here", &secret("x"), true, 7).unwrap();
+        let text = crate::csv::render(p.logins()).unwrap();
+        assert!(text.text().starts_with("name,url,username,password,note\r\nsite0.example,https://site0.example/,ann,plain,\r\n"));
+        let found = crate::csv::read(text.text().as_bytes()).unwrap();
+        let mut q = Passwords::new(&e);
+        assert_eq!(q.import(&found.entries, false, 8), Ok(Compared { new: 6, same: 0, different: 0 }));
+        for l in p.logins() {
+            assert_eq!(open(&q, &l.site, &l.user), open(&p, &l.site, &l.user), "{}", l.site);
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(&e).unwrap();
+    }
+
+    /// Prints how long a file with as many logins as Crisp keeps takes.
+    #[test]
+    fn a_large_file_is_imported_quickly() {
+        let d = folder("large");
+        let text: String = std::iter::once("name,url,username,password,note\r\n".to_string()).chain((0..MAX_LOGINS).map(|i| format!("s,https://site{i}.example/login,user{i}@mail.example,\"pass,{i}\",\r\n"))).collect();
+        let t = std::time::Instant::now();
+        let found = crate::csv::read(text.as_bytes()).unwrap();
+        let read = t.elapsed();
+        let mut p = Passwords::new(&d);
+        assert_eq!(p.import(&found.entries, false, 1).unwrap().new, MAX_LOGINS);
+        let all = t.elapsed();
+        let out = crate::csv::render(p.logins()).unwrap();
+        println!("{MAX_LOGINS} logins: file read in {read:?}, imported in {all:?}, exported in {:?}; {} bytes", t.elapsed() - all, std::fs::metadata(d.join(FILE)).unwrap().len());
+        assert_eq!(crate::csv::read(out.text().as_bytes()).unwrap().entries.len(), MAX_LOGINS);
+        assert!(all < Duration::from_secs(30));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

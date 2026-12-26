@@ -174,13 +174,16 @@ try {
   }
   $bin = if (Test-Path "$private\passwords.bin") { (Get-Item "$private\passwords.bin").Length } else { 0 }
   Check 'no password is readable on disk' ($bin -gt 0 -and $found -eq 0) "$($files.Count) files searched, $found with one; passwords.bin $bin bytes"
+  # Windows' own question before showing one may come up on the user's screen, so it is turned off here
+  # (import-shell.ps1 checks it with the test build).
+  [IO.File]::AppendAllText("$private\settings.txt", "ask-before-showing-passwords=no`n")
   Start-Crisp $Exe 'about:blank' $profile
   Command 140; $w = Window 'CrispPasswords' $null 5
   [U]::SetText([U]::GetDlgItem($w, 328), 'ann'); Key ([U]::GetDlgItem($w, 320)) 0x24; Start-Sleep -Milliseconds 200
   Press 322 $w; $box = Window 'CrispAsk' 'Saved password' 5
   $shown = "$([U]::Text([U]::GetDlgItem($box, 340)))/$([U]::Text([U]::GetDlgItem($box, 341)))"
   Check 'kept after a restart, and shown on request' ($shown -eq 'ann/thirdpass3') $shown
-  if ($box -ne [IntPtr]::Zero) { Shot $box 'passwords-shell-show'; Press 2 $box }
+  if ($box -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 400; Shot $box 'passwords-shell-show'; Press 2 $box }
   [U]::PostMessage($main, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
   Check 'closes cleanly' ($clean -and $p.WaitForExit(10000) -and $p.ExitCode -eq 0) "exit code $(if ($p.HasExited) { $p.ExitCode })"
 } finally {

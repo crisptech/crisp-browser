@@ -128,6 +128,8 @@ try {
   Visit 'https://ann.shared.test/login' 'login ann.shared.test'; $said = Wait { Bar } 5
   Check 'a well-known host does not vouch for the sites of its users' ($said -eq (& $ask 'ann.shared.test')) "'$said'"
   Press 143; Wait { -not (Bar) } 3 | Out-Null
+  # The bar goes away first, then the file is written through to the disk.
+  Wait { Test-Path "$private\known-sites.txt" } 4 | Out-Null
   $kept = if (Test-Path "$private\known-sites.txt") { (Get-Content "$private\known-sites.txt") -join ',' } else { 'no file' }
   Check 'I know it is remembered' ($kept -eq 'ann.shared.test') $kept
 

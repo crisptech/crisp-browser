@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-25 with WebKit commit 68717c460 (0.23.4):
+All of these checks passed again on 2026-12-25 with WebKit commit 68717c460 (0.24.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -33,7 +33,7 @@ All of these checks passed again on 2026-12-25 with WebKit commit 68717c460 (0.2
 | Downloaded files | Never opened by Crisp. Each is marked as coming from the internet before its first byte arrives, so Windows can warn before running it (not on FAT or exFAT disks, which cannot hold the mark). Incomplete files are deleted. The network process can only write to the one file the browser process created for it (`trial\downloads-shell.ps1`, 29 of 29). A file from a site on the list of dangerous ones asks first. **Gap:** the files themselves are not checked against a list of known malware, beyond what your antivirus does. | Marked, and checked with Safe Browsing |
 | Uploaded files | Only the files you pick, never their folder. The browser process opens each one for reading and hands it to the network process, which still cannot open your files itself. A page cannot open the file window without a click, and a file that changed after you picked it is not sent (`trial\upload-shell.ps1`, 26 of 26; on 0.16.0 picked files never reached the page). | Picked files only |
 | Bookmarks and history | Kept on this PC only, in a `Private` folder of the profile that the sandboxed network process can neither read nor write (`crisp-guard probe --dir`; it can in the rest of the profile). History is encrypted with Windows DPAPI for your account. Bookmarks are a plain HTML file, so other programs running as you can read them. Address bar suggestions come from these two files only: nothing you type is sent anywhere until you press Enter (`trial\library-shell.ps1`, 21 of 21; 3 of 21 on 0.16.0, all of them checks that pass when the feature is missing). | Kept on the PC; synced through Brave's servers if you turn Brave Sync on |
-| Saved passwords | Kept on this PC only, in `Private\passwords.bin`, encrypted with Windows DPAPI for your account, sites and user names included; each password is encrypted once more by itself and opened only to be filled in, shown or compared. Offered only after you sign in, and only on HTTPS pages (and servers on this PC). Filled in only after you click, and only on the exact site it was saved for: same host name and port. The page's own scripts cannot see or reach the part of Crisp that fills the form. In 20 seconds of pressing "Fill in" while two sites kept replacing each other, the right one got its password and the other never did (`trial\passwords-shell.ps1`, 31 of 31). **Gaps:** as with cookies, other programs running as you can ask Windows to open the file. Windows does not ask for your PIN or password before Crisp shows one. A script a hostile page managed to run on the right site can read what you fill in there, as in other browsers. No one outside Crisp Tech has checked this code. | Encrypted; synced if you turn Brave Sync on |
+| Saved passwords | Kept on this PC only, in `Private\passwords.bin`, encrypted with Windows DPAPI for your account, sites and user names included; each password is encrypted once more by itself and opened only to be filled in, shown or compared. Offered only after you sign in, and only on HTTPS pages (and servers on this PC). Filled in only after you click, and only on the exact site it was saved for: same host name and port. The page's own scripts cannot see or reach the part of Crisp that fills the form. In 20 seconds of pressing "Fill in" while two sites kept replacing each other, the right one got its password and the other never did (`trial\passwords-shell.ps1`, 31 of 31). Since 0.24.0 Windows asks who is there before Crisp shows a password or exports them (`trial\import-shell.ps1`, 25 of 25). **Gaps:** as with cookies, other programs running as you can ask Windows to open the file; the question does not stop them. Someone at your unlocked PC can still have a password filled in on its site. The checks answer the question with a stand-in. Windows' real one was tried by hand once, on 2026-12-25, with a Windows password: Cancel, a wrong one, then the right one. A PIN has not been tried (this PC has none). A script a hostile page managed to run on the right site can read what you fill in there, as in other browsers. No one outside Crisp Tech has checked this code. | Encrypted; synced if you turn Brave Sync on |
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". | Yes |
 | Plain HTTP on HTTPS pages | **Blocked, or asked first.** Of 33 ways a page can ask for a part (scripts, styles, pictures, video, frames, sockets, workers and more) none got through over plain HTTP, whether asked for directly, through a redirect or from nested frames; pictures, video and sound are tried over HTTPS instead. Data that a page sends while you leave it, and requests a page waits for (synchronous XMLHttpRequest), no longer follow a redirect to plain HTTP (4 of 4 kinds did in 0.18.0). A form or a download that would go over plain HTTP asks first, with "Do not send" or "Do not save" chosen (0.18.0 never asked). `trial\mixed-shell.ps1`, 33 of 33. **Gap:** on a page that is not secure itself, a file that passes a plain site inside a frame, or from a link that says "download", is not asked about when a secure site delivers it. Nor is a form that puts what you typed into the address (a search, for example) when the secure site it went to sends you on to a plain one. | Not measured |
 | Phishing and malware warnings | **On this PC, with gaps.** Crisp looks every page and frame up in a list of 870,079 dangerous names it carries, and shows a warning instead of opening one (`trial\sites-shell.ps1`, 41 of 41). It also notes when a site that is not among the million best-known asks for a password. Nobody is told which sites you visit. **Gaps:** phishing sites last hours to days, and the list is only as new as your last update. Of the sites CERT Polska reported in one day, that day's list had 96.8% and the list of the day before 0.9%; for the rest there is only the note. Pictures and scripts that a good page loads from a dangerous site are not checked. See "Dangerous sites" below. | Yes, with Safe Browsing, renewed all the time |
@@ -73,7 +73,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.23.4: 119 files, 107.1 MB zipped, 226.0 MB unpacked): `crisp.exe`,
+- Contents (0.24.0: 119 files, 107.2 MB zipped, 226.1 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -82,7 +82,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,722 places in 0.23.4), so the zip does not carry the builder's
+  path of the same length (3,722 places in 0.24.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -504,10 +504,22 @@ the site's sign-in form, the bar offers to fill it in: click "Fill in" or press 
 logins a menu asks which. Nothing is filled in or sent by itself. After you change a password, the bar offers
 to replace the saved one. The Passwords window (Menu, then Passwords) searches, shows, changes and deletes
 them, and lists the sites you said never to ask about; deleting such a line makes Crisp ask again.
+
+Before Crisp shows a password, Windows asks who is there: your Windows password, or a PIN where the PC has one. Crisp does not keep
+what you type; Windows checks it. If your account has no password, leave the field empty and press OK. After a yes, more passwords can be shown for a minute
+while the Passwords window is open. Untick "Ask Windows who is there before showing a password" to turn this off (it asks one last time). This is for someone else
+at your unlocked PC. It does not stop a program that runs as you, and "Fill in" works without the question.
+
+Import and export: "Import..." in the Passwords window reads the passwords file (CSV) that other browsers and password managers write. In Brave, Chrome
+and Edge it is in the password settings, in Firefox in the menu of its Passwords page. Bitwarden's and KeePassXC's CSV files work too. Crisp finds the
+columns by their names in the first line. It leaves out logins for apps, for sites without encryption (http) and lines without a password, and says how
+many. Notes and one-time codes stay in the file. When Crisp has a login already with another password, it asks once for all of them which to keep; "Keep mine" is
+chosen. Such a file can be read by everyone who gets hold of it, so Crisp offers to delete it afterwards. "Export..." writes the same kind of file,
+after Windows has asked who is there.
+
+If you move to a new PC or Windows account, the saved passwords do not come along by themselves: export them first, import them there, and delete the file.
 What it does not do yet:
 
-- Import passwords from another browser, or export them. If you move to a new PC or Windows account, saved
-  passwords do not come along, so keep another copy of the ones you need.
 - Sign-in forms inside a frame from another address, or built from closed-off page components (archive.org).
 - User names typed on one page and the password on the next: the bar leaves the name for you to fill in.
 - Sign-in windows that close themselves at once take the offer to save with them.
@@ -673,7 +685,7 @@ Security checks (the results feed the "Security status" table above):
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors, and
   `-NormalPriority` helps when other programs are busy: at low priority the checks then fail for want of processor time). They are muted through
   Windows' volume mixer, which remembers that for the copy tested. `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (39 runs in four lanes side by side, about 6
+- `trial\check-all.ps1` runs all of these that way (42 runs in four lanes side by side, about 7
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -722,8 +734,12 @@ Security checks (the results feed the "Security status" table above):
   85 seconds), with made-up logins and local pages. Some of those pages try to get a password they should not:
   another port, a frame, a sandboxed page, a page without encryption, one that replaces the functions a
   script needs, one that sends its form by itself, and two sites that keep replacing each other. It searches every file of the profile for the
-  passwords it typed. `trial\passwords-sites.ps1` fills made-up logins into 14 real sign-in pages (1 minute;
+  passwords it typed. It turns off Windows' question before a password is shown. `trial\passwords-sites.ps1` fills made-up logins into 14 real sign-in pages (1 minute;
   needs the `automation` build).
+- `trial\import-shell.ps1`: importing and exporting passwords, and the question before one is shown (25 checks, about 40 seconds), with
+  made-up logins and files: other and damaged files, what is left out, a login that is there already, deleting the file and when not to, every answer to
+  the question, and a second profile that takes the exported file and fills one in. Windows' real question wants your own password, so the
+  script never opens it: the test build takes the answer from a file. Releases have no such switch, and the script checks that.
 - `trial\sites-shell.ps1`: the warning in place of dangerous sites and the note at the password box (41 checks,
   about a minute in two halves side by side): 11 ways to get to a dangerous site, none of which may send it a request, the way
   back and the way on, frames, a file, a reused password, three ways for a page to try out passwords, and what is remembered. The sites and lists are made up, and it
@@ -1138,8 +1154,8 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    (done for the network process), revocation checks (done, from a list on the PC), warnings about dangerous sites (done, the same way), and a way to ship security updates
    (built: signed updates on request; 0.9.0 is the first release that can receive one).
    Passwords are kept by Crisp itself since 0.18.0, encrypted with Windows DPAPI. This stops someone
-   copying your profile to another PC or account; it does not stop malware running as you. Next come import,
-   and asking Windows for your PIN before a password is shown. Later you can choose where they live:
+   copying your profile to another PC or account; it does not stop malware running as you. Import, export and
+   Windows' question before a password is shown came with 0.24.0. Later you can choose where they live:
    - **Built in:** as now.
    - **Project Faraday:** the offline password vault, with a master password (Argon2id),
      auto-lock and one-time codes. You download the integration yourself, with its file name,

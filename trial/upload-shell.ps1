@@ -35,7 +35,9 @@ function Choose($dialog, $names) {
   $edit = [U]::Under($dialog, 'Edit')
   [U]::SetText($edit, $dir)
   [U]::PostMessage($dialog, 0x0111, [IntPtr]1, [IntPtr]::Zero) | Out-Null
-  Start-Sleep -Milliseconds 700
+  # Windows empties the box when it has opened the folder; a name typed before that is lost.
+  Wait { [U]::Text($edit) -ne $dir } 4 | Out-Null
+  Start-Sleep -Milliseconds 400
   [U]::SetText($edit, $names)
   [U]::PostMessage($dialog, 0x0111, [IntPtr]1, [IntPtr]::Zero) | Out-Null
 }
@@ -151,6 +153,7 @@ try {
   $d = Window 'CrispAsk' $null 5
   [U]::PostMessage($d, 0x0111, [IntPtr]2, [IntPtr]::Zero) | Out-Null
   $g = Has 'prompt'
+  Wait { (Title) -match 'null' } 4 | Out-Null
   Check 'prompt cancelled' ($d -ne [IntPtr]::Zero -and $g -and $null -eq $g.prompt -and (Title) -match 'null') (Title)
   $alive = -not $p.HasExited
   [U]::PostMessage($main, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null

@@ -32,6 +32,7 @@ mod automation;
 mod blocking;
 mod bookmarks;
 mod browser;
+mod csv;
 mod dashboard;
 mod downloads;
 mod filedialog;
@@ -57,6 +58,7 @@ mod tabs;
 mod theme;
 mod update;
 mod upload;
+mod verify;
 mod webkit;
 mod win32;
 
