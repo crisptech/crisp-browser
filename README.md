@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-26 with WebKit commit 68717c460 (0.25.0):
+All of these checks passed again on 2026-12-27 with WebKit commit 68717c460 (0.25.1):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -75,7 +75,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.25.0: 119 files, 107.2 MB zipped, 226.1 MB unpacked): `crisp.exe`,
+- Contents (0.25.1: 119 files, 107.2 MB zipped, 226.1 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -84,7 +84,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,722 places in 0.25.0), so the zip does not carry the builder's
+  path of the same length (3,722 places in 0.25.1), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -573,8 +573,8 @@ VP9 or VP8 and Opus, for example) play inside the page sandbox, decoded on the g
 when it can. VP9, AV1 and HEVC use the free or paid decoders Windows installs from the
 Microsoft Store when they are present (most Windows 10 and 11 PCs have VP9). YouTube and
 other sites that stream through Media Source Extensions play H.264 video with AAC sound
-(fragmented MP4, decoded by the processor inside the page sandbox). A 1080p video in full screen ran at 61 frames per second; scaled down in
-the window it takes a whole processor core and pages draw only about 40 times per second meanwhile (0.24.0: the same). Not yet for video: VP9,
+(fragmented MP4, decoded by the processor inside the page sandbox). A page with a 1080p video draws 61 times per second in
+full screen, and also when the video is scaled down in the window while other programs keep the PC busy (0.25.0 then: 29). Not yet for video: VP9,
 AV1 and Opus through Media Source (YouTube offers H.264 instead), and playback speeds other than
 1x with sound (they play silently).
 
@@ -725,7 +725,7 @@ Security checks (the results feed the "Security status" table above):
   (`python trial\engine-hooks.py on`, build, test, `off`, build again). The first plays a frame that was taken over and tries to draw over the page
   and over other frames; the second draws for a screen at 125% or 150%. `trial\loss-shell.ps1 -Folder <folder>` needs it too: the GPU process
   ends itself at an exact tile, painting or picture, twice in a row, and the page has to come back whole (24 points used, about 4 seconds each). One of about 170 pages
-  stayed empty in the tests for 0.25.0; it could not be repeated in 144 more, and the cause is not known.
+  stayed empty in the tests for 0.25.0; it could not be repeated in 168 more, and the cause is not known.
   Never ship an engine with the hooks in it.
 - `trial\drop-shell.ps1`: what Crisp says when a connection fails (10 checks, about 10 seconds): a local server hangs up
   in four ways and refuses or offers outdated encryption in four others.
@@ -810,6 +810,9 @@ Security checks (the results feed the "Security status" table above):
   and `colors-a.mp4`, AAC), appends it in 4 KB pieces and starts it with `play()`; the same
   frames are checked, and `MediaSource.isTypeSupported` must say yes for H.264 and AAC and no
   for H.266.
+- `trial\scaled-video-shell.ps1`: plays a 1080p video in a 1200 pixel wide box and in its own size, and compares the processor time of
+  the drawing process: scaling may take at most 1.4 times as long, and the page has to go on drawing (3 checks, about 25 seconds;
+  0.25.0 takes 2.0 times as long and passes 2).
 - `trial\audio-shell.ps1`: plays the test clip's 440 Hz tone at volume 0.001 (about -78 dB, not
   audible) and reads Windows' per-application audio meter: the sound must reach the browser
   process at the volume the page set, and the page process must have no audio session (about
@@ -1104,6 +1107,11 @@ other page asked, it stopped, and that page waited for ever: after a page's wind
 
 0054 takes a timer that is started again while it is already due out of the list of due ones. It stayed in the other list with a date
 of never, held up timers behind it, and was not taken out of the list when it was destroyed.
+
+0055 draws pictures and videos that are shown at less than three quarters of their size in two passes, columns and then rows, several
+pixels at a time. Cairo worked out every source pixel under its filter again for every pixel it drew. The filter is the same: 20 ms
+became 2.3 ms for a 1080p picture drawn 1244 pixels wide, and no value differs by more than 2 of 255. Enlarged, rotated and flipped
+pictures and PDF files still go through cairo.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows

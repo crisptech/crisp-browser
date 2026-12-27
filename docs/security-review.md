@@ -10,9 +10,9 @@ Found something? Report it privately: [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| Version | [0.25.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.25.0), tag `v0.25.0` |
-| Zip | `crisp-0.25.0-win64.zip`, SHA-256 `84fbd2954d449b801f88f8a993441acf48e544788d5b07adad44e43d1ed2cd01` |
-| Engine | WebKit commit `68717c460405b4499a2c9317aa4be7b2ded8bb80` (2026-12-24) with the 54 patches in `patches/webkit/` |
+| Version | [0.25.1](https://github.com/crisptech/crisp-browser/releases/tag/v0.25.1), tag `v0.25.1` |
+| Zip | `crisp-0.25.1-win64.zip`, SHA-256 `0a9129d8ec8076c74e5cd6ff4dc2db215c6eed9a4171d965a5e712698c1963ba` |
+| Engine | WebKit commit `68717c460405b4499a2c9317aa4be7b2ded8bb80` (2026-12-24) with the 55 patches in `patches/webkit/` |
 | Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
 | System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
 
@@ -103,12 +103,13 @@ page, a local HTML file).
 | What a frame's process may send to the window | 0042 | `UIProcess/RemotePageDrawingAreaProxy.cpp`, `UIProcess/WebFrameProxy.cpp` |
 | Which site's data a page process gets | 0049 | `NetworkProcess/NetworkConnectionToWebProcess.cpp`, `NetworkProcess/NetworkResourceLoader.cpp`, `NetworkProcess/curl/NetworkDataTaskCurl.cpp`, `NetworkProcess/storage/NetworkStorageManager.cpp` |
 | Full screen: who may have it, and what ends it | 0052 | `UIProcess/win/PageClientImpl.cpp`, `UIProcess/API/C/WKPage.cpp`, `crates/crisp-shell/src/fullscreen.rs` and `page_wants_full_screen` in `browser.rs` |
+| Pictures drawn smaller, in the GPU process, with positions and sizes that come from a page process | 0055 | `platform/graphics/cairo/CairoImageScaler.h` in `Source/WebCore` |
 | Memory for the JIT, Control Flow Guard | 0012, 0011 | `wtf/win/OSAllocatorWin.cpp` in `Source/WTF`, `OptionsMSVC.cmake` in `Source/cmake` |
 | Access to the profile folder | none | `crates/crisp-shell/src/lowlabel.rs` |
 
 **Tests**
 
-| Test | Result with 0.25.0 |
+| Test | Result with 0.25.1 |
 |---|---|
 | `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
@@ -169,6 +170,8 @@ page, a local HTML file).
   downloads, service workers or web sockets.
 - WebKit's own messages from page to browser process: which ones does the Windows port check less than others?
 - Can a page process reach another page's data through the GPU process, now that all tabs share one graphics context?
+- New in 0.25.1: `drawScaledImage` works on memory with sizes a page process chooses. We ran it with 60,000 hostile positions and sizes (not numbers,
+  endless, huge) under AddressSanitizer, and nothing was read or written outside. Which combination did we miss?
 
 ## 2. Files
 
@@ -193,7 +196,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.25.0 |
+| Test | Result with 0.25.1 |
 |---|---|
 | `trial\file-shell.ps1` | 6 of 6 |
 | `trial\file-shell.ps1 -Part ask` (needs the test hooks, see below) | 8 of 8 (0.23.3: 7) |
@@ -242,7 +245,7 @@ The second one asks the browser process for a private file in the name of every 
 
 **Tests**
 
-| Test | Result with 0.25.0 |
+| Test | Result with 0.25.1 |
 |---|---|
 | `trial\passwords-shell.ps1` | 31 of 31 |
 | `trial\import-shell.ps1` (with a stand-in for Windows' answer, in the test build only) | 25 of 25 |
@@ -294,7 +297,7 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 **Tests**
 
-| Test | Result with 0.25.0 |
+| Test | Result with 0.25.1 |
 |---|---|
 | `trial\update-shell.ps1` | 17 of 17 |
 | `trial\package-shell.ps1` | 9 of 9 |
@@ -323,7 +326,7 @@ the same button fetches; `crisp-known.bin` changes only with Crisp.
 
 **Tests**
 
-| Test | Result with 0.25.0 |
+| Test | Result with 0.25.1 |
 |---|---|
 | `trial\revoked-shell.ps1` | 8 of 8 |
 | `trial\sites-shell.ps1` | 41 of 41 |

@@ -1,12 +1,12 @@
 {
-    "date":  "2026-12-26T14:50:03",
+    "date":  "2026-12-27T01:19:08",
     "passed":  20,
     "total":  20,
     "measured":  {
-                     "pdfMs":  3230,
+                     "pdfMs":  2232,
                      "pdfBytes":  66976,
                      "pages":  6,
-                     "printMs":  7848,
+                     "printMs":  16868,
                      "jobBytes":  12020150
                  },
     "checks":  {

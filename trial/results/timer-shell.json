@@ -15,13 +15,13 @@
     "ms":  {
                "frame":  0,
                "word":  1,
-               "message":  0.02,
-               "short":  6.4,
+               "message":  0.03,
+               "short":  6.36,
                "ten":  12,
                "fifty":  52,
                "early":  0,
                "busy":  12,
-               "textRate":  60,
-               "animationRate":  59
+               "textRate":  61,
+               "animationRate":  61
            }
 }

@@ -1,0 +1,21 @@
+{
+    "checks":  {
+                   "the page goes on drawing while a 1080p video is scaled":  true,
+                   "both videos play":  true,
+                   "scaling costs little":  true
+               },
+    "scaled":  {
+                   "frames":  61,
+                   "latePerThousand":  0,
+                   "moving":  true,
+                   "drawingSecondsPerMinute":  25.7,
+                   "allSecondsPerMinute":  45.9
+               },
+    "ownSize":  {
+                    "frames":  61,
+                    "latePerThousand":  0,
+                    "moving":  true,
+                    "drawingSecondsPerMinute":  25.7,
+                    "allSecondsPerMinute":  42
+                }
+}

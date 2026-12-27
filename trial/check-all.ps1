@@ -22,7 +22,7 @@ $lanes = @(
         @('session-closed', 'session-shell', '-Part closed', $counted), @('session-crash', 'session-shell', '-Part crash', $counted),
         @('security', 'security-shell', '', '(?m)^score: (9\d|100) of 100')),
     @(  @('upload', 'upload-shell', '', $counted), @('library', 'library-shell', '', $counted), @('page', 'page-shell', '', $counted), @('sites-password', 'sites-shell', '-Part password', $counted), @('net', 'net-shell', '', $counted), @('drop', 'drop-shell', '', $counted), @('save', 'save-shell', '', $counted), @('timer', 'timer-shell', '', $counted),
-        @('tabs', 'tabs-shell', '', $counted), @('repaint', 'repaint-shell', '', $counted), @('video', 'video-shell', '', '(?s)(\d+) of \1 videos played.*Media Source[^\n]*frames drawn: RBR'),
+        @('tabs', 'tabs-shell', '', $counted), @('repaint', 'repaint-shell', '', $counted), @('scaled-video', 'scaled-video-shell', '', $counted), @('video', 'video-shell', '', '(?s)(\d+) of \1 videos played.*Media Source[^\n]*frames drawn: RBR'),
         @('audio', 'audio-shell', '', $passLine), @('audio-many', 'audio-shell', '-Clip many', $passLine), @('gpu', 'gpu-shell', '', $counted), @('smoke', 'smoke-shell', '', 'score (9\d|100)/100')),
     @(  @('revoked', 'revoked-shell', '', $counted), @('mixed-parts', 'mixed-shell', '-Part parts', $counted), @('sites-danger', 'sites-shell', '-Part danger', $counted), @('probe-page', 'probe-shell', '', 'this process: 7 of 7 blocked'),
         @('probe-gpu', 'probe-shell', '-Process gpu', 'this process: 7 of 7 blocked'), @('probe-network', 'probe-shell', '-Process network', 'this process: 6 of 7 blocked'),

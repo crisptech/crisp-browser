@@ -160,7 +160,13 @@ function Open-Dash([IntPtr]$main) {
 }
 function Tab-Count([IntPtr]$main) { [int][U]::SendMessageW([U]::FindWindowExW($main, [IntPtr]::Zero, 'SysTabControl32', [NullString]::Value), 0x1304, [IntPtr]::Zero, [IntPtr]::Zero) }
 function Get-UpdateText($dash) { [U]::Text([U]::GetDlgItem($dash, 219)) }
-function Press($dash) { [U]::SendMessageW($dash, 0x0111, [IntPtr]218, [U]::GetDlgItem($dash, 218)) | Out-Null }
+# The new text comes with a message of its own, a moment after the press. Until then the answer to the press before still stands there.
+function Press($dash) {
+  $was = Get-UpdateText $dash
+  [U]::SendMessageW($dash, 0x0111, [IntPtr]218, [U]::GetDlgItem($dash, 218)) | Out-Null
+  $t0 = Get-Date
+  while ((Get-UpdateText $dash) -ceq $was -and ((Get-Date) - $t0).TotalSeconds -lt 2) { Start-Sleep -Milliseconds 10 }
+}
 function Wait-Text($dash, [string]$pattern, [int]$seconds) {
   $t0 = Get-Date
   do { $t = Get-UpdateText $dash; if ($t -match $pattern) { break }; Start-Sleep -Milliseconds 100 } while (((Get-Date) - $t0).TotalSeconds -lt $seconds)

@@ -1,0 +1,299 @@
+diff --git a/Source/WebCore/platform/graphics/cairo/CairoImageScaler.h b/Source/WebCore/platform/graphics/cairo/CairoImageScaler.h
+new file mode 100644
+index 0000000000..187267cdf2
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/cairo/CairoImageScaler.h
+@@ -0,0 +1,257 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++// Draws a scaled image the way cairo does with CAIRO_FILTER_GOOD and CAIRO_EXTEND_PAD, but in two passes (columns, then
++// rows) and several pixels at a time. Cairo's own loop works out every source pixel under the filter again for every
++// pixel it draws, one by one: 20 ms for each picture of a 1080p video that is shown in a smaller window. Down to 3/4 of the
++// size, and for enlarging, cairo has a fast way of its own.
++
++#if CPU(X86_64)
++
++#include <algorithm>
++#include <cairo.h>
++#include <cmath>
++#include <cstdint>
++#include <emmintrin.h>
++#include <wtf/Vector.h>
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace WebCore {
++namespace Cairo {
++
++// Which source pixels make up each destination pixel along one axis, and how much of each. The number of pixels is even.
++struct ScalerAxis {
++    ScalerAxis(double step, double origin, int start, int length, int sourceLength)
++    {
++        // The same box filter as cairo's: linear down to 3/4 of the size, then as wide as the pixels it stands for.
++        double width = step < 1 / 0.75 ? 1 : step;
++        int used = static_cast<int>(std::ceil(width + 1));
++        count = (used + 1) & ~1;
++        first.grow(length);
++        weights.fill(0, static_cast<size_t>(length) * count);
++        for (int i = 0; i < length; ++i) {
++            double center = step * (start + i + 0.5) + origin;
++            double left = std::ceil(center - used / 2.0 - 0.5);
++            first[i] = static_cast<int>(std::clamp<double>(left, -count, sourceLength));
++            int16_t* out = weights.mutableSpan().data() + static_cast<size_t>(i) * count;
++            double total = 0;
++            for (int j = 0; j < used; ++j)
++                total += weight(left + j + 0.5 - center, width);
++            int left16384 = 16384;
++            for (int j = 0; j < used; ++j) {
++                out[j] = static_cast<int16_t>(std::lround(weight(left + j + 0.5 - center, width) / total * 16384));
++                left16384 -= out[j];
++            }
++            out[used / 2] += left16384;
++        }
++    }
++
++    static double weight(double distance, double width)
++    {
++        return std::max(0.0, std::min(std::min(width, 1.0), (width + 1) / 2 - std::abs(distance)));
++    }
++
++    int count { 0 };
++    Vector<int> first;
++    Vector<int16_t> weights; // 16384 is 1.
++};
++
++// One row of the result before the horizontal pass: 7 bits of fraction, so that it stays positive in 16 bits.
++inline void scaleColumns(const uint8_t* source, int stride, int width, int height, const ScalerAxis& axis, int row, int16_t* out)
++{
++    const int16_t* weights = axis.weights.span().data() + static_cast<size_t>(row) * axis.count;
++    const __m128i zero = _mm_setzero_si128();
++    int channels = width * 4;
++    bool started = false;
++    for (int tap = 0; tap < axis.count; ++tap) {
++        if (!weights[tap])
++            continue;
++        const uint8_t* in = source + static_cast<ptrdiff_t>(std::clamp(axis.first[row] + tap, 0, height - 1)) * stride;
++        unsigned weight = std::min(weights[tap] * 4, 65535);
++        const __m128i factor = _mm_set1_epi16(static_cast<short>(weight));
++        int i = 0;
++        for (; i + 16 <= channels; i += 16) {
++            __m128i pixels = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + i));
++            __m128i low = _mm_srli_epi16(_mm_mulhi_epu16(_mm_unpacklo_epi8(zero, pixels), factor), 1);
++            __m128i high = _mm_srli_epi16(_mm_mulhi_epu16(_mm_unpackhi_epi8(zero, pixels), factor), 1);
++            if (started) {
++                low = _mm_add_epi16(low, _mm_loadu_si128(reinterpret_cast<const __m128i*>(out + i)));
++                high = _mm_add_epi16(high, _mm_loadu_si128(reinterpret_cast<const __m128i*>(out + i + 8)));
++            }
++            _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i), low);
++            _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i + 8), high);
++        }
++        for (; i < channels; ++i) {
++            int value = static_cast<int>(((in[i] << 8) * static_cast<uint64_t>(weight)) >> 17);
++            out[i] = static_cast<int16_t>(started ? out[i] + value : value);
++        }
++        started = true;
++    }
++}
++
++template<int fixedPairs>
++inline void scaleRow(const int16_t* in, const ScalerAxis& axis, int width, __m128i opaque, uint32_t* out)
++{
++    const int pairs = fixedPairs ? fixedPairs : axis.count / 2;
++    const int* first = axis.first.span().data();
++    const int16_t* weights = axis.weights.span().data();
++    const __m128i half = _mm_set1_epi32(1 << 20);
++    auto pixel = [&](int x) {
++        const __m128i* pixels = reinterpret_cast<const __m128i*>(in + static_cast<ptrdiff_t>(first[x]) * 4);
++        const int16_t* own = weights + static_cast<size_t>(x) * pairs * 2;
++        __m128i sum = half;
++        for (int pair = 0; pair < pairs; ++pair) {
++            __m128i two = _mm_loadu_si128(pixels + pair);
++            int both;
++            memcpy(&both, own + pair * 2, sizeof(both));
++            sum = _mm_add_epi32(sum, _mm_madd_epi16(_mm_unpacklo_epi16(two, _mm_srli_si128(two, 8)), _mm_set1_epi32(both)));
++        }
++        return _mm_srai_epi32(sum, 21);
++    };
++    int x = 0;
++    for (; x + 4 <= width; x += 4) {
++        __m128i four = _mm_packus_epi16(_mm_packs_epi32(pixel(x), pixel(x + 1)), _mm_packs_epi32(pixel(x + 2), pixel(x + 3)));
++        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + x), _mm_or_si128(four, opaque));
++    }
++    for (; x < width; ++x) {
++        __m128i one = _mm_packs_epi32(pixel(x), _mm_setzero_si128());
++        out[x] = static_cast<uint32_t>(_mm_cvtsi128_si32(_mm_or_si128(_mm_packus_epi16(one, one), opaque)));
++    }
++}
++
++// Paints `part` of the source into the rectangle x, y, width, height. A place p inside that rectangle shows the source at
++// p * scale + padding, counted from the corner of `part`. False: nothing was drawn, cairo has to do it.
++inline bool drawScaledImage(cairo_t* cr, cairo_surface_t* source, const cairo_rectangle_int_t& part, double x, double y, double width, double height, double scaleX, double scaleY, double paddingX, double paddingY, double alpha)
++{
++    // Smaller pictures cost little either way.
++    constexpr double smallestArea = 4096;
++    constexpr double cairoIsFastBelow = 1 / 0.75;
++
++    auto isPlain = [](cairo_surface_t* surface) {
++        double scaleX, scaleY;
++        cairo_surface_get_device_scale(surface, &scaleX, &scaleY);
++        return cairo_surface_get_type(surface) == CAIRO_SURFACE_TYPE_IMAGE && scaleX == 1 && scaleY == 1;
++    };
++    double offsetX, offsetY;
++    cairo_surface_t* target = cairo_get_group_target(cr);
++    if (!isPlain(target) || !isPlain(source))
++        return false;
++    cairo_surface_get_device_offset(target, &offsetX, &offsetY);
++    if (offsetX != std::floor(offsetX) || offsetY != std::floor(offsetY))
++        return false;
++    cairo_surface_get_device_offset(source, &offsetX, &offsetY);
++    auto format = cairo_image_surface_get_format(source);
++    if (offsetX || offsetY || (format != CAIRO_FORMAT_ARGB32 && format != CAIRO_FORMAT_RGB24))
++        return false;
++    if (part.x < 0 || part.y < 0 || part.width <= 0 || part.height <= 0 || part.x > cairo_image_surface_get_width(source) - part.width || part.y > cairo_image_surface_get_height(source) - part.height)
++        return false;
++
++    cairo_matrix_t matrix;
++    cairo_get_matrix(cr, &matrix);
++    if (matrix.xy || matrix.yx || !(matrix.xx > 0) || !(matrix.yy > 0))
++        return false;
++    // From device pixels to source pixels.
++    double stepX = scaleX / matrix.xx;
++    double stepY = scaleY / matrix.yy;
++    if (!(stepX > 1.0 / 256) || !(stepY > 1.0 / 256) || !(stepX <= 16) || !(stepY <= 16) || (stepX < cairoIsFastBelow && stepY < cairoIsFastBelow))
++        return false;
++    double originX = paddingX - scaleX * (matrix.x0 / matrix.xx + x);
++    double originY = paddingY - scaleY * (matrix.y0 / matrix.yy + y);
++    // The numbers come from the page process. One that is not a number would end up as a place far outside the picture.
++    if (!(std::abs(originX) < 1e9) || !(std::abs(originY) < 1e9))
++        return false;
++
++    cairo_save(cr);
++    cairo_rectangle(cr, x, y, width, height);
++    cairo_clip(cr);
++    cairo_identity_matrix(cr);
++    double left, top, right, bottom;
++    cairo_clip_extents(cr, &left, &top, &right, &bottom);
++    left = std::floor(left);
++    top = std::floor(top);
++    right = std::ceil(right);
++    bottom = std::ceil(bottom);
++    // A clip that is no area of pixels, or one that is not limited by the surface.
++    if (!((right - left) * (bottom - top) >= smallestArea) || right - left > 32767 || bottom - top > 32767 || std::abs(left) > 1e6 || std::abs(top) > 1e6) {
++        cairo_restore(cr);
++        return false;
++    }
++    int columns = static_cast<int>(right - left);
++    int rows = static_cast<int>(bottom - top);
++
++    cairo_surface_t* result = cairo_image_surface_create(format, columns, rows);
++    if (cairo_surface_status(result) != CAIRO_STATUS_SUCCESS) {
++        cairo_surface_destroy(result);
++        cairo_restore(cr);
++        return false;
++    }
++    cairo_surface_flush(source);
++    cairo_surface_flush(result);
++    int sourceStride = cairo_image_surface_get_stride(source);
++    const uint8_t* pixels = cairo_image_surface_get_data(source) + static_cast<ptrdiff_t>(part.y) * sourceStride + static_cast<ptrdiff_t>(part.x) * 4;
++    int resultStride = cairo_image_surface_get_stride(result);
++    uint8_t* out = cairo_image_surface_get_data(result);
++
++    ScalerAxis across(stepX, originX, static_cast<int>(left), columns, part.width);
++    ScalerAxis down(stepY, originY, static_cast<int>(top), rows, part.height);
++    // The first and the last pixel of the row go on past its ends, as far as `first` and the filter can reach.
++    size_t before = across.count;
++    size_t after = 2 * across.count;
++    Vector<int16_t> line((before + part.width + after) * 4);
++    int16_t* row = line.mutableSpan().data() + before * 4;
++    const __m128i opaque = _mm_set1_epi32(format == CAIRO_FORMAT_RGB24 ? static_cast<int>(0xFF000000) : 0);
++    for (int i = 0; i < rows; ++i) {
++        scaleColumns(pixels, sourceStride, part.width, part.height, down, i, row);
++        for (size_t j = 0; j < before; ++j)
++            memcpy(line.mutableSpan().data() + j * 4, row, 8);
++        for (size_t j = 0; j < after; ++j)
++            memcpy(row + (part.width + j) * 4, row + (part.width - 1) * 4, 8);
++        auto* target = reinterpret_cast<uint32_t*>(out + static_cast<ptrdiff_t>(i) * resultStride);
++        if (across.count == 2)
++            scaleRow<1>(row, across, columns, opaque, target);
++        else if (across.count == 4)
++            scaleRow<2>(row, across, columns, opaque, target);
++        else
++            scaleRow<0>(row, across, columns, opaque, target);
++    }
++    cairo_surface_mark_dirty(result);
++
++    cairo_set_source_surface(cr, result, left, top);
++    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
++    cairo_paint_with_alpha(cr, std::clamp(alpha, 0.0, 1.0));
++    cairo_restore(cr);
++    cairo_surface_destroy(result);
++    return true;
++}
++
++} // namespace Cairo
++} // namespace WebCore
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++#endif // CPU(X86_64)
+diff --git a/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp b/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp
+index 0c7cfd3412..25ea36d90a 100644
+--- a/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp
++++ b/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp
+@@ -35,6 +35,7 @@
+ 
+ #if USE(CAIRO)
+ 
++#include "CairoImageScaler.h"
+ #include "CairoUniquePtr.h"
+ #include "CairoUtilities.h"
+ #include "DrawErrorUnderline.h"
+@@ -970,8 +971,9 @@ void drawSurface(GraphicsContextCairo& platformContext, cairo_surface_t* surface
+     if (didUseWidthAsHeight)
+         surfaceSize =  surfaceSize.transposedSize();
+     bool differentSize = srcRect.size() != surfaceSize;
++    IntRect subsurfaceRect { { }, surfaceSize };
+     if (srcRect.x() || srcRect.y() || differentSize) {
+-        IntRect subsurfaceRect = calculateSubsurfaceRect(destRect, srcRect, surfaceSize, padding);
++        subsurfaceRect = calculateSubsurfaceRect(destRect, srcRect, surfaceSize, padding);
+         // We use a subsurface here so that we don't end up sampling outside the originalSrcRect rectangle.
+         // See https://bugs.webkit.org/show_bug.cgi?id=58309
+         patternSurface = adoptRef(cairo_surface_create_for_rectangle(surface, subsurfaceRect.x(),
+@@ -1027,6 +1029,12 @@ void drawSurface(GraphicsContextCairo& platformContext, cairo_surface_t* surface
+     }
+ 
+     auto* cr = platformContext.cr();
++#if CPU(X86_64)
++    if (!didUseWidthAsHeight && cairo_pattern_get_filter(pattern.get()) == CAIRO_FILTER_GOOD
++        && drawScaledImage(cr, surface, { subsurfaceRect.x(), subsurfaceRect.y(), subsurfaceRect.width(), subsurfaceRect.height() },
++            destRect.x(), destRect.y(), destRect.width(), destRect.height(), scaleX, scaleY, padding.width(), padding.height(), globalAlpha))
++        return;
++#endif
+     cairo_save(cr);
+     drawPatternToCairoContext(cr, pattern.get(), destRect, globalAlpha);
+     cairo_restore(cr);

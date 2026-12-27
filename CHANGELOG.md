@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.1 - 2026-12-27
+
+- A 1080p video shown smaller in the window no longer keeps a processor core busy. The process that draws takes 23 seconds of processor
+  time per minute instead of 56, and on a busy PC the page goes on drawing 61 times per second instead of 29. Large pictures that a page
+  shows at less than three quarters of their size are drawn about 8 times as fast too. The picture stays the same: no colour value in a screenshot differs by
+  more than 1 of 255 (`trial\scaled-video-shell.ps1`).
+
 ## 0.25.0 - 2026-12-26
 
 - Full screen: videos and pages that ask for it after a click fill the screen, and F11 does it for any page. Crisp says at the top whose
