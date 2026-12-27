@@ -56,6 +56,7 @@ pub fn open(owner: HWND, title: &str, kinds: &[Kind], several: bool) -> Vec<Path
 #[allow(clippy::too_many_arguments)]
 fn show(function: &'static str, owner: HWND, title: &str, kinds: &[Kind], folder: Option<&Path>, name: &str, flags: u32, room: usize, kind: &mut u32, ending: &str) -> Option<Vec<u16>> {
     com_ready();
+    crate::browser::leave_full_screen();
     let f = system_function("comdlg32.dll", function)?;
     let mut file = vec![0u16; room];
     for (to, c) in file.iter_mut().zip(name.encode_utf16()) {

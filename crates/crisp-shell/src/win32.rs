@@ -315,6 +315,7 @@ pub const VK_F3: u16 = 0x72;
 pub const VK_F4: u16 = 0x73;
 pub const VK_F5: u16 = 0x74;
 pub const VK_F6: u16 = 0x75;
+pub const VK_F11: u16 = 0x7A;
 pub const VK_CONTROL: i32 = 0x11;
 pub const VK_SHIFT: i32 = 0x10;
 pub const VK_MENU: i32 = 0x12;
@@ -326,6 +327,7 @@ pub const IDOK: i32 = 1;
 pub const MF_STRING: u32 = 0;
 pub const MF_SEPARATOR: u32 = 0x800;
 pub const MF_GRAYED: u32 = 0x1;
+pub const MF_CHECKED: u32 = 0x8;
 
 /// Per-monitor DPI awareness v2.
 pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
@@ -491,6 +493,7 @@ pub const WM_LBUTTONDOWN: u32 = 0x0201;
 pub const WM_CAPTURECHANGED: u32 = 0x0215;
 pub const WM_THEMECHANGED: u32 = 0x031A;
 pub const WM_SYSCOLORCHANGE: u32 = 0x0015;
+pub const WM_DISPLAYCHANGE: u32 = 0x007E;
 pub const WM_CTLCOLOREDIT: u32 = 0x0133;
 pub const WM_CTLCOLORLISTBOX: u32 = 0x0134;
 pub const WM_CTLCOLORBTN: u32 = 0x0135;
@@ -581,6 +584,8 @@ unsafe extern "system" {
     pub fn SetCapture(h: HWND) -> HWND;
     pub fn ReleaseCapture() -> i32;
     pub fn IsZoomed(h: HWND) -> i32;
+    pub fn GetWindowPlacement(h: HWND, p: *mut WINDOWPLACEMENT) -> i32;
+    pub fn SetWindowPlacement(h: HWND, p: *const WINDOWPLACEMENT) -> i32;
     pub fn IsWindowEnabled(h: HWND) -> i32;
     pub fn IsWindowVisible(h: HWND) -> i32;
     pub fn GetSystemMetricsForDpi(index: i32, dpi: u32) -> i32;
@@ -633,6 +638,20 @@ pub const PHYSICALWIDTH: i32 = 110;
 pub const PHYSICALHEIGHT: i32 = 111;
 pub const PHYSICALOFFSETX: i32 = 112;
 pub const PHYSICALOFFSETY: i32 = 113;
+
+/// Where a window is, and where it goes back to when it is not maximized any more.
+#[repr(C)]
+#[derive(Default)]
+pub struct WINDOWPLACEMENT {
+    pub length: u32,
+    pub flags: u32,
+    pub showCmd: u32,
+    pub ptMinPosition: [i32; 2],
+    pub ptMaxPosition: [i32; 2],
+    pub rcNormalPosition: RECT,
+}
+
+const _: () = assert!(size_of::<WINDOWPLACEMENT>() == 44);
 
 #[repr(C)]
 pub struct DOCINFOW {

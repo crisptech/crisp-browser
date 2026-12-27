@@ -3,15 +3,15 @@
 # settle, then the 17 oldest tabs closed so 3 stay live. Throwaway profile in trial\profiles.
 # About 4 minutes. Writes results\ram-shell.json.
 # -RamCap MB passes --ram-cap (0 keeps every tab awake, as before tab sleeping) and writes
-# results\ram-shell-cap<MB>.json; without it the browser's default cap applies.
-param([int]$Settle = 20, [int]$LoadWait = 6, [int]$RamCap = -1)
+# results\ram-shell-cap<MB>.json; without it the browser's default cap applies. -Exe and -Out measure another version and name its file.
+param([int]$Settle = 20, [int]$LoadWait = 6, [int]$RamCap = -1, [string]$Exe = '', [string]$Out = '')
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'window.ps1')
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
-$exe = Join-Path $repo 'target\release\crisp.exe'
-$profile = Join-Path $root "profiles\shell-ram-$(Get-Date -Format yyyyMMddHHmmss)"
+if (-not $Exe) { $Exe = Join-Path $repo 'target\release\crisp.exe' }
+$profile = Join-Path $root "profiles\shell-ram-$(Get-Date -Format yyyyMMddHHmmss)-$PID"
 New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp" | Out-Null
 
 # Same list and order as run-ram.js.
@@ -49,7 +49,7 @@ $main = $p.MainWindowHandle
 
 $steps = @()
 function Get-TreeRam($label) {
-  $tmp = Join-Path $env:TEMP "ram-shell-$label.json"
+  $tmp = Join-Path $env:TEMP "ram-shell-$PID-$label.json"
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'measure-ram.ps1') -RootPid $p.Id -SettleSeconds $Settle -OutJson $tmp | Out-Null
   $m = Get-Content $tmp -Raw | ConvertFrom-Json
   Remove-Item $tmp
@@ -77,6 +77,6 @@ for ($i = 0; $i -lt 17; $i++) { Command $main 106; Start-Sleep -Milliseconds 300
 Get-TreeRam '20 open, 3 live'
 
 taskkill /PID $p.Id /T /F | Out-Null
-$out = Join-Path $root $(if ($RamCap -ge 0) { "results\ram-shell-cap$RamCap.json" } else { 'results\ram-shell.json' })
+$out = Join-Path $root $(if ($Out) { "results\$Out" } elseif ($RamCap -ge 0) { "results\ram-shell-cap$RamCap.json" } else { 'results\ram-shell.json' })
 [pscustomobject]@{ engine = 'crisp-shell (WebKit Cairo build)'; when = (Get-Date).ToString('o'); ramCapMB = $(if ($RamCap -ge 0) { $RamCap } else { 'default 1000' }); settleSeconds = $Settle; urls = $urls; steps = $steps } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $out
 "wrote $out"

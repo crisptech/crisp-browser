@@ -9,10 +9,12 @@
 use crate::address;
 use crate::ask::{self, Field, notice};
 use crate::blocking::{self, Built};
+use crate::cleardata::{self, Left};
 use crate::dashboard;
 use crate::downloads;
 use crate::filename::{self, Answer};
 use crate::frame;
+use crate::fullscreen;
 use crate::history;
 use crate::keys::{self, Action};
 use crate::library::{self, View};
@@ -21,6 +23,7 @@ use crate::passwords::{self, Secret};
 use crate::print::{self, Printed, Turn};
 use crate::savepage;
 use crate::security::{self, Connection};
+use crate::session::{End, Keeper, Session};
 use crate::settings;
 use crate::sleep;
 use crate::store;
@@ -57,8 +60,15 @@ const RULES_COMPILE: usize = 2;
 const TIMER_SLEEP: usize = 1;
 const TIMER_DOWNLOADS: usize = 2;
 const TIMER_HISTORY: usize = 3;
+const TIMER_NOTE: usize = 4;
+const TIMER_TABS: usize = 5;
+const TIMER_CLEAR: usize = 6;
 /// How long history waits before it is written, so browsing does not write after every page.
 const HISTORY_DELAY_MS: u32 = 20_000;
+/// How long the list of open tabs waits. A crash loses what changed in this time.
+const TABS_DELAY_MS: u32 = 5_000;
+/// Closed tabs that can be opened again.
+const MAX_CLOSED: usize = 10;
 /// A page that changes its own address (a map being dragged) leaves one entry per this long.
 const SAME_PAGE: Duration = Duration::from_secs(10);
 /// wParam: the tab whose right-click menu was used; lParam: one of menu::tag's own entries.
@@ -73,6 +83,10 @@ const WM_PASSWORDS: u32 = WM_APP + 14;
 const WM_DANGER: u32 = WM_APP + 15;
 /// What dashboard::weak says has changed.
 const WM_WEAK: u32 = WM_APP + 16;
+/// The page of the tab in wParam wants the whole screen; lParam: its question (+1), to be answered once.
+const WM_FULL_SCREEN: u32 = WM_APP + 17;
+/// The page of the tab in wParam gave the screen back, or is gone.
+const WM_FULL_SCREEN_OVER: u32 = WM_APP + 18;
 const BLANK: &str = "about:blank";
 const TIME_TO_READ: Duration = Duration::from_secs(3);
 /// Finds sign-in forms and fills them. The page's own scripts cannot reach its world.
@@ -118,6 +132,10 @@ const ID_LOGIN_CLOSE: u16 = 145;
 const ID_PRINT: u16 = 146;
 const ID_SAVE_PDF: u16 = 147;
 const ID_SAVE_PAGE: u16 = 148;
+const ID_REOPEN_TAB: u16 = 149;
+const ID_FULL_SCREEN: u16 = 150;
+const ID_DELETE_DATA: u16 = 151;
+const ID_TABS_AT_START: u16 = 152;
 /// The themes, in the order of the menu.
 const ID_THEMES: u16 = 134;
 const THEMES: [(theme::Choice, &str); 3] = [(theme::Choice::System, "Match Windows"), (theme::Choice::Light, "Light"), (theme::Choice::Dark, "Dark")];
@@ -266,6 +284,43 @@ struct Offer {
 }
 
 impl Tab {
+    fn new(id: usize) -> Self {
+        Tab {
+            id,
+            view: std::ptr::null(),
+            page: std::ptr::null(),
+            hwnd: null_mut(),
+            title: String::new(),
+            url: String::new(),
+            progress: 0.0,
+            loading: false,
+            can_back: false,
+            can_forward: false,
+            error: false,
+            error_pending: false,
+            asleep: false,
+            session: std::ptr::null(),
+            left_at: Instant::now(),
+            opener: None,
+            zoom: 100,
+            from_click: false,
+            committed: false,
+            no_downloads: false,
+            visited: String::new(),
+            moved_at: None,
+            fresh: false,
+            has_files: false,
+            new: false,
+            new_pending: false,
+            form: None,
+            offer: None,
+            passwords_posted: false,
+            danger: None,
+            blocked_part: None,
+            stranger: None,
+        }
+    }
+
     fn is_new(&self) -> bool {
         self.new || self.new_pending
     }
@@ -312,6 +367,17 @@ enum Login {
     Stranger,
     /// A password of another site was typed on one that Crisp does not know.
     Reused,
+    /// Tabs were open when Crisp ended without being closed.
+    Tabs,
+}
+
+/// A tab the user closed. The session has what Back and Forward lead to; it stays in memory.
+struct Closed {
+    session: Ref,
+    url: String,
+    title: String,
+    zoom: u32,
+    at: usize,
 }
 
 /// The bar above the status bar, hidden until Ctrl+F.
@@ -372,6 +438,16 @@ struct App {
     wheel: i32,
     /// History will be written when its timer runs out.
     saving: bool,
+    /// The same for the list of open tabs.
+    saving_tabs: bool,
+    /// Newest last.
+    closed: Vec<Closed>,
+    /// Writes down the open tabs. None when another Crisp with this profile does that.
+    keeper: Option<Keeper>,
+    /// Tabs that a Crisp which was not closed had open, until the user says what to do with them.
+    last_time: Option<Session>,
+    /// A restart for an update is on its way, and the file is ready for it.
+    restarting: bool,
 }
 
 /// Ad blocking state. Until the rule list is attached, tabs wait to load so no page is
@@ -492,6 +568,11 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 offered_key: (0, 0),
                 wheel: 0,
                 saving: false,
+                saving_tabs: false,
+                closed: Vec::new(),
+                keeper: None,
+                last_time: None,
+                restarting: false,
             })
         });
         // Show the window first so it appears while WebKit starts up.
@@ -528,10 +609,14 @@ pub fn run(api: Api, opts: Options) -> i32 {
         if ram_cap_mb > 0 {
             SetTimer(hwnd, TIMER_SLEEP, sleep::CHECK_INTERVAL_MS, std::ptr::null());
         }
-        open_tab(None, None, opts.url.as_deref(), true);
-        if opts.url.is_none() {
+        let shown = open_last_tabs(&opts.profile, saved.reopen_tabs);
+        if opts.url.is_some() || !shown {
+            open_tab(None, None, opts.url.as_deref(), true);
+        }
+        if opts.url.is_none() && !shown {
             focus_address();
         }
+        show_login_bar();
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
@@ -690,6 +775,7 @@ fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
         wk.release(feature);
         // Without it the Tab key passes over links.
         (wk.WKPreferencesSetTabsToLinks)(preferences, true);
+        (wk.WKPreferencesSetFullScreenEnabled)(preferences, true);
         // Frames of other sites store things per page they are on, and only while Crisp runs (kWKBlockThirdPartyStorage).
         (wk.WKPreferencesSetStorageBlockingPolicy)(preferences, 1);
         (context, preferences, store)
@@ -711,54 +797,9 @@ fn open_tab(config: Option<Ref>, opener: Option<usize>, url: Option<&str>, activ
         return std::ptr::null();
     };
     let index = with_app(|a| {
-        let tab = Tab {
-            id,
-            view,
-            page,
-            hwnd,
-            title: String::new(),
-            url: url.unwrap_or("").to_string(),
-            progress: 0.0,
-            loading: false,
-            can_back: false,
-            can_forward: false,
-            error: false,
-            error_pending: false,
-            asleep: false,
-            session: std::ptr::null(),
-            left_at: Instant::now(),
-            opener,
-            zoom: 100,
-            from_click: false,
-            committed: false,
-            no_downloads: false,
-            visited: String::new(),
-            moved_at: None,
-            fresh: false,
-            has_files: false,
-            new: false,
-            new_pending: false,
-            form: None,
-            offer: None,
-            passwords_posted: false,
-            danger: None,
-            blocked_part: None,
-            stranger: None,
-        };
         // Opened in the background; select_tab below hides the old view and shows this one.
-        let at = a.tabs.open(tab, false);
-        let label = wide(address::tab_label("", url.unwrap_or("")));
-        let item = TCITEMW {
-            mask: TCIF_TEXT,
-            dwState: 0,
-            dwStateMask: 0,
-            pszText: label.as_ptr(),
-            cchTextMax: 0,
-            iImage: 0,
-            lParam: 0,
-        };
-        // SAFETY: item and label outlive the synchronous SendMessage.
-        unsafe { SendMessageW(a.c.tabs, TCM_INSERTITEMW, at, &item as *const _ as isize) };
+        let at = a.tabs.open(Tab { view, page, hwnd, url: url.unwrap_or("").to_string(), opener, ..Tab::new(id) }, false);
+        add_label(a, at);
         at
     });
     if let Some(u) = url {
@@ -777,7 +818,320 @@ fn open_tab(config: Option<Ref>, opener: Option<usize>, url: Option<&str>, activ
     if activate && let Some(i) = index {
         select_tab(i);
     }
+    tabs_changed();
     page
+}
+
+/// Adds the label of tab `i` to the tab strip.
+fn add_label(a: &App, i: usize) {
+    let Some(t) = a.tabs.get(i) else { return };
+    let label = wide(address::tab_label(&t.title, &t.url));
+    let item = TCITEMW { mask: TCIF_TEXT, dwState: 0, dwStateMask: 0, pszText: label.as_ptr(), cchTextMax: 0, iImage: 0, lParam: 0 };
+    // SAFETY: live tab strip; item and label outlive the synchronous SendMessage.
+    unsafe { SendMessageW(a.c.tabs, TCM_INSERTITEMW, i, &item as *const _ as isize) };
+}
+
+/// Adds a tab that is asleep, at place `at` or the end. Choosing it loads it. Takes over `session`.
+fn add_asleep(at: usize, url: String, title: String, zoom: u32, session: Ref) -> Option<usize> {
+    with_app(|a| {
+        a.next_id += 1;
+        let tab = Tab { url, title, zoom, session, asleep: true, ..Tab::new(a.next_id - 1) };
+        let i = a.tabs.insert(at, tab);
+        add_label(a, i);
+        i
+    })
+}
+
+// The tabs that come back (session.rs).
+
+/// The open tabs, with those the user has not decided about yet.
+fn open_session(a: &App) -> Session {
+    let tab = |t: &Tab| (t.url.clone(), t.title.clone(), t.zoom);
+    let last = a.last_time.iter().flat_map(|s| &s.tabs).map(|t| (t.url.clone(), t.title.clone(), t.zoom));
+    let before = last.clone().count();
+    Session::new(last.chain(a.tabs.iter().map(tab)), before + a.tabs.active())
+}
+
+/// Something about the open tabs changed: they are written down a little later.
+fn tabs_changed() {
+    if with_app(|a| a.keeper.is_some() && !std::mem::replace(&mut a.saving_tabs, true)) == Some(true) {
+        // SAFETY: our own live window.
+        unsafe { SetTimer(main_hwnd(), TIMER_TABS, TABS_DELAY_MS, std::ptr::null()) };
+    }
+}
+
+/// Writes down the open tabs, or nothing when history is off. A failure is not shown: it is tried again at
+/// the next change.
+pub fn save_tabs() {
+    let keep = library::keeps();
+    with_app(|a| {
+        a.saving_tabs = false;
+        // SAFETY: our own live window.
+        unsafe { KillTimer(a.hwnd, TIMER_TABS) };
+        if a.restarting {
+            return;
+        }
+        let s = open_session(a);
+        if let Some(k) = a.keeper.as_mut() {
+            let _ = if keep && !s.tabs.is_empty() { k.save(s) } else { k.forget() };
+        }
+    });
+}
+
+/// Writes the file for the restart after an update, also when history is off: the new Crisp deletes it as
+/// soon as it has read it.
+fn save_tabs_for_restart() -> bool {
+    with_app(|a| {
+        let s = Session { end: End::Restart, ..open_session(a) };
+        a.restarting = a.keeper.as_mut().is_some_and(|k| k.save(s).is_ok());
+        a.restarting
+    }) == Some(true)
+}
+
+/// Crisp closes: only tabs that will be opened or asked about at the next start stay written down.
+fn save_tabs_at_end() {
+    let keep = library::keeps();
+    with_app(|a| {
+        let reopen = settings::load(&a.profile).reopen_tabs;
+        let open = Session { end: End::Closed, ..open_session(a) };
+        let waiting = a.last_time.take().map(|s| Session { end: End::Running, ..s });
+        let s = if reopen { Some(open) } else { waiting };
+        if let Some(k) = a.keeper.as_mut().filter(|_| !a.restarting) {
+            let _ = match s.filter(|s| keep && !s.tabs.is_empty()) {
+                Some(s) => k.save(s),
+                None => k.forget(),
+            };
+        }
+    });
+}
+
+/// At the start: opens the tabs from last time, or remembers to ask about them. Returns whether one is shown.
+fn open_last_tabs(profile: &std::path::Path, reopen: bool) -> bool {
+    let mut keeper = Keeper::new(&store::dir(profile));
+    let found = keeper.as_mut().and_then(Keeper::take);
+    with_app(|a| a.keeper = keeper);
+    let Some(s) = found else { return false };
+    if s.end == End::Running && !reopen {
+        with_app(|a| a.last_time = Some(s));
+        return false;
+    }
+    open_tabs(s)
+}
+
+/// Opens tabs from an earlier run after those that are open, all asleep but the one that was shown.
+fn open_tabs(s: Session) -> bool {
+    let first = with_app(|a| a.tabs.iter().count()).unwrap_or(0);
+    for t in s.tabs {
+        add_asleep(usize::MAX, t.url, t.title, t.zoom, std::ptr::null());
+    }
+    select_tab(first + s.active);
+    tabs_changed();
+    true
+}
+
+/// The answer to the question about them. An empty tab makes room.
+fn open_last_time(open: bool) {
+    let Some(s) = with_app(|a| a.last_time.take()).flatten() else { return };
+    if open {
+        let empty = with_app(|a| (a.tabs.iter().count() == 1).then(|| a.tabs.iter().find(|t| t.is_new() && t.offer.is_none()).map(|t| t.id))).flatten().flatten();
+        open_tabs(s);
+        if let Some(i) = empty.and_then(|id| with_app(|a| a.tabs.position(|t| t.id == id))).flatten() {
+            close_tab(i, false);
+        }
+    }
+    save_tabs();
+    show_login_bar();
+}
+
+/// Ctrl+Shift+T: the tab closed last comes back where it was.
+fn reopen_tab() {
+    let Some(c) = with_app(|a| a.closed.pop()).flatten() else { return };
+    if let Some(i) = add_asleep(c.at, c.url, c.title, c.zoom, c.session) {
+        select_tab(i);
+    }
+    tabs_changed();
+}
+
+/// History was deleted: the closed tabs go too, and the list of open ones until something changes.
+pub fn forget_closed_tabs() -> std::io::Result<()> {
+    let (closed, done) = with_app(|a| {
+        a.last_time = None;
+        let now = open_session(a);
+        (std::mem::take(&mut a.closed), a.keeper.as_mut().map_or(Ok(()), |k| k.forget_until_changed(now)))
+    })
+    .unwrap_or((Vec::new(), Ok(())));
+    closed.into_iter().for_each(|c| wk().release(c.session));
+    show_login_bar();
+    done
+}
+
+fn toggle_tabs_at_start() {
+    let profile = profile();
+    let mut s = settings::load(&profile);
+    s.reopen_tabs = !s.reopen_tabs;
+    if let Err(e) = settings::save(&profile, &s) {
+        notice(main_hwnd(), &format!("The choice could not be saved: {e}"));
+    }
+}
+
+// Full screen (fullscreen.rs).
+
+/// A page asks for the whole screen, which WebKit allows only after a click or a key.
+unsafe extern "C" fn on_full_screen(_page: Ref, listener: Ref, info: *const c_void) {
+    // SAFETY: listener is live for this callback; the message takes over the reference made here.
+    unsafe {
+        let ours = (wk().WKRetain)(listener);
+        if PostMessageW(main_hwnd(), WM_FULL_SCREEN, info as usize, ours as isize) == 0 {
+            answer_full_screen(ours, false);
+        }
+    }
+}
+
+/// Without this callback WebKit would call it off.
+unsafe extern "C" fn on_full_screen_began(_page: Ref, _from: webkit::Rect, _to: webkit::Rect, _info: *const c_void) {}
+
+unsafe extern "C" fn on_full_screen_over(_page: Ref, info: *const c_void) {
+    // SAFETY: posting to our own window; the tab id travels in wParam.
+    unsafe { PostMessageW(main_hwnd(), WM_FULL_SCREEN_OVER, info as usize, 0) };
+}
+
+unsafe extern "C" fn on_full_screen_ending(_page: Ref, _from: webkit::Rect, _to: webkit::Rect, listener: Ref, _info: *const c_void) {
+    // SAFETY: listener is live for this callback. There is no animation to wait for.
+    unsafe { (wk().WKCompletionListenerComplete)(listener, std::ptr::null()) };
+}
+
+/// Answers and drops the page's question.
+fn answer_full_screen(listener: Ref, yes: bool) {
+    let wk = wk();
+    // SAFETY: listener is ours (+1) and was not answered yet.
+    unsafe {
+        let answer = (wk.WKBooleanCreate)(yes);
+        (wk.WKCompletionListenerComplete)(listener, answer);
+        wk.release(answer);
+    }
+    wk.release(listener);
+}
+
+/// The host to name in the note over a page: none for Crisp's own pages and local files.
+fn note_host(id: usize) -> String {
+    let page = with_tab(id, |t| (!t.is_new()).then_some(t.page)).flatten().filter(|p| !p.is_null());
+    // SAFETY: page belongs to a live tab.
+    let url = page.map(|p| wk().take_url(unsafe { (wk().WKPageCopyCommittedURL)(p) })).unwrap_or_default();
+    if url.starts_with("http") { security::host_of(&url) } else { String::new() }
+}
+
+/// Not for a page in the background, under a box, or that Crisp warns about: the warning would be covered.
+fn page_wants_full_screen(id: usize, listener: Ref) {
+    let ok = with_app(|a| {
+        // SAFETY: plain query.
+        let free = unsafe { IsWindowEnabled(a.hwnd) } != 0;
+        free && a.tabs.get(a.tabs.active()).is_some_and(|t| t.id == id) && !matches!(a.login, Some(Login::Danger | Login::Stranger | Login::Reused))
+    }) == Some(true);
+    let ok = ok && full_screen(Some(id), &note_host(id));
+    answer_full_screen(listener, ok);
+}
+
+fn full_screen(page: Option<usize>, host: &str) -> bool {
+    let Some((hwnd, scale)) = with_app(|a| (a.hwnd, a.scale)) else { return false };
+    suggest::hide();
+    if !fullscreen::enter(hwnd, page, host, scale) {
+        return false;
+    }
+    layout();
+    // SAFETY: our own live window; the view is the one of the shown tab.
+    unsafe {
+        SetTimer(hwnd, TIMER_NOTE, fullscreen::NOTE_MS, std::ptr::null());
+        if let Some((_, view)) = active_page() {
+            SetFocus(view);
+        }
+    }
+    true
+}
+
+/// F11.
+fn toggle_full_screen() {
+    if fullscreen::is_on() {
+        return leave_full_screen();
+    }
+    if let Some(id) = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.id)).flatten() {
+        full_screen(None, &note_host(id));
+    }
+}
+
+/// Ends it, whoever asked for it, and tells the page. Does nothing when it is off.
+pub fn leave_full_screen() {
+    if !fullscreen::is_on() {
+        return;
+    }
+    let hwnd = main_hwnd();
+    // SAFETY: our own live window.
+    unsafe { KillTimer(hwnd, TIMER_NOTE) };
+    let page = fullscreen::leave(hwnd).and_then(|id| with_tab(id, |t| t.page)).filter(|p| !p.is_null());
+    if let Some(p) = page {
+        // SAFETY: page belongs to a live tab.
+        unsafe { (wk().WKPageRequestExitFullScreen)(p) };
+    }
+    layout();
+    update_chrome();
+}
+
+/// The page has given the screen back. With F11 the window stays as it is.
+fn full_screen_over(id: usize) {
+    if fullscreen::page_left(id) {
+        leave_full_screen();
+    } else if fullscreen::is_on() {
+        layout();
+    }
+}
+
+/// Another page is shown. A full screen that belonged to the last one ends; with F11 the note names the new one.
+fn full_screen_page_changed(id: usize) {
+    if fullscreen::page() == Some(id) {
+        leave_full_screen();
+    } else if fullscreen::is_on() && with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.id)).flatten() == Some(id) {
+        full_screen(None, &note_host(id));
+    }
+}
+
+/// The mouse at the top of the screen brings the note back.
+fn mouse_in_full_screen(msg: &MSG) {
+    const TOP: i32 = 3;
+    let y = (msg.lParam >> 16) as i16 as i32;
+    if y >= TOP || !fullscreen::is_on() || !active_page().is_some_and(|(_, view)| view == msg.hwnd) {
+        return;
+    }
+    if let Some((hwnd, scale)) = with_app(|a| (a.hwnd, a.scale))
+        && fullscreen::show_note_again(hwnd, scale)
+    {
+        // SAFETY: our own live window.
+        unsafe { SetTimer(hwnd, TIMER_NOTE, fullscreen::NOTE_MS, std::ptr::null()) };
+    }
+}
+
+// "Delete browsing data" (cleardata.rs).
+
+fn delete_data() {
+    let Some(_turn) = Turn::take() else { return };
+    let Some(what) = cleardata::ask() else { return };
+    let (hwnd, store, ids, active) = match with_app(|a| (a.hwnd, a.store, a.tabs.iter().map(|t| t.id).collect::<Vec<_>>(), a.tabs.active())) {
+        Some(x) => x,
+        None => return,
+    };
+    let mut left = Left::Nothing;
+    if what.sites || what.copies {
+        close_find();
+        ids.into_iter().for_each(put_to_sleep);
+        // Boxes wait for messages; this one makes them look at the clock.
+        // SAFETY: our own live window.
+        unsafe { SetTimer(hwnd, TIMER_CLEAR, 50, std::ptr::null()) };
+        left = cleardata::delete(store, what);
+        // SAFETY: as above.
+        unsafe { KillTimer(hwnd, TIMER_CLEAR) };
+    }
+    let history = if what.history { library::clear_history().and(forget_closed_tabs()).err().map(|e| e.to_string()) } else { None };
+    show_only(active);
+    new_tab_pages_changed();
+    notice(hwnd, &cleardata::report(what, left, history.as_deref()));
 }
 
 /// Creates a hidden view, page and window for tab `id`, with WebKit's configuration for a
@@ -819,16 +1173,17 @@ fn create_view(config: Option<Ref>, id: usize) -> Option<(Ref, Ref, HWND)> {
 /// Puts background tab `id` to sleep: saves its history, then closes its view, which ends its
 /// page process. Does nothing to the active tab or one already asleep.
 fn sleep_tab(id: usize) {
+    if with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.id)).flatten() != Some(id) {
+        put_to_sleep(id);
+    }
+}
+
+/// The same, also for the tab that is shown: the caller wakes it again.
+fn put_to_sleep(id: usize) {
     let wk = wk();
-    let Some((view, page, hwnd)) = with_app(|a| {
-        let i = a.tabs.position(|t| t.id == id)?;
-        let t = a.tabs.get(i)?;
-        if i == a.tabs.active() || t.asleep {
-            return None;
-        }
-        let t = a.tabs.get_mut(i)?;
+    let Some((view, page, hwnd)) = with_tab(id, |t| {
         t.form = None;
-        Some((t.view, t.page, t.hwnd))
+        (!t.asleep).then_some((t.view, t.page, t.hwnd))
     })
     .flatten() else {
         return;
@@ -877,7 +1232,16 @@ fn wake_tab(i: usize) {
     if url.is_empty() {
         show_new_tab_page(id);
     } else if session.is_null() {
-        load(page, &url);
+        // At the start the filter lists may not be ready yet.
+        let wait = with_app(|a| {
+            if !a.block.ready {
+                a.block.pending.push((id, url.clone()));
+            }
+            !a.block.ready
+        });
+        if wait == Some(false) {
+            load(page, &url);
+        }
     } else {
         // SAFETY: page is live; WebKit copies the session state, then ours is dropped.
         unsafe { (wk.WKPageRestoreFromSessionState)(page, session) };
@@ -1175,8 +1539,14 @@ unsafe fn install_clients(page: Ref, id: usize) {
         client_info: id as *const c_void,
         slots: [std::ptr::null(), on_menu_item as *const c_void, std::ptr::null(), on_menu as *const c_void],
     };
+    let full_screen = webkit::FullScreenClientV0 {
+        version: 0,
+        client_info: id as *const c_void,
+        slots: [on_full_screen as *const c_void, on_full_screen_began as *const c_void, on_full_screen_over as *const c_void, on_full_screen_ending as *const c_void],
+    };
     // SAFETY: the structs match WebKit's layouts (tested in webkit.rs) and are copied.
     unsafe {
+        (wk.WKPageSetFullScreenClientForTesting)(page, &full_screen as *const _ as *const c_void);
         (wk.WKPageSetPageStateClient)(page, &state as *const _ as *const c_void);
         (wk.WKPageSetPageUIClient)(page, &ui as *const _ as *const c_void);
         (wk.WKPageSetPageNavigationClient)(page, &nav as *const _ as *const c_void);
@@ -1233,6 +1603,7 @@ unsafe extern "C" fn on_decide_action(page: Ref, action: Ref, listener: Ref, _us
 
 /// Shows the warning in place of the dangerous site a tab was about to open.
 fn show_danger(id: usize) {
+    leave_full_screen();
     let Some((page, url)) = with_tab(id, |t| {
         let url = t.danger.as_ref()?.url.clone();
         t.error_pending = !t.page.is_null();
@@ -1503,6 +1874,9 @@ fn find(backwards: bool) {
 
 /// Shows the find bar with its text selected.
 fn open_find() {
+    if fullscreen::page().is_some() {
+        leave_full_screen();
+    }
     let Some(bar) = with_app(|a| {
         a.finding = true;
         a.c.find
@@ -1769,11 +2143,18 @@ fn show_login_bar() {
                 set_text(bar.close, "Close");
                 Some(Login::Fill)
             }
-            _ => stranger.map(|s| {
-                set_text(bar.label, &format!("Crisp does not know {}. Is that the site you want to give a password to?", s.host));
+            _ if stranger.is_some() => {
+                set_text(bar.label, &format!("Crisp does not know {}. Is that the site you want to give a password to?", stranger?.host));
                 set_text(bar.action, "I know it");
                 set_text(bar.close, "Close");
-                Login::Stranger
+                Some(Login::Stranger)
+            }
+            _ => a.last_time.as_ref().map(|s| {
+                let n = s.tabs.len();
+                set_text(bar.label, &if n == 1 { "Open the tab from last time?".to_string() } else { format!("Open the {n} tabs from last time?") });
+                set_text(bar.action, "Open");
+                set_text(bar.close, "No");
+                Login::Tabs
             }),
         };
         if now == Some(Login::Stranger) && let Some(s) = t.stranger.as_mut() {
@@ -1783,9 +2164,12 @@ fn show_login_bar() {
         if other {
             a.login_since = Instant::now();
         }
-        Some((other || now.is_some() && window_text(bar.label) != before, t.hwnd))
+        Some((other || now.is_some() && window_text(bar.label) != before, t.hwnd, now.is_some()))
     });
-    if let Some(Some((true, view))) = changed {
+    if let Some(Some((true, view, bar))) = changed {
+        if bar {
+            leave_full_screen();
+        }
         layout();
         // What is hidden now must not keep the keyboard.
         // SAFETY: plain queries, live windows.
@@ -1815,6 +2199,7 @@ fn login_action() {
         Some(Login::Danger) => leave_danger(false),
         Some(Login::Stranger) => know_stranger(),
         Some(Login::Reused) => leave_page(),
+        Some(Login::Tabs) => open_last_time(true),
         None => {}
     }
 }
@@ -1850,6 +2235,9 @@ fn save_offer() {
 
 /// The bar's Close or Not now.
 fn dismiss_login() {
+    if with_app(|a| a.login).flatten() == Some(Login::Tabs) {
+        return open_last_time(false);
+    }
     with_app(|a| {
         let (i, login) = (a.tabs.active(), a.login);
         let Some(t) = a.tabs.get_mut(i) else { return };
@@ -1965,12 +2353,16 @@ fn zoom(up: Option<bool>) {
 
 /// The Menu button's list. Choosing an entry sends its WM_COMMAND, as a button would.
 fn show_menu(by_keyboard: bool) {
+    leave_full_screen();
     const TPM_RIGHTALIGN: u32 = 8;
     const THEME: u16 = u16::MAX;
-    let Some((hwnd, button, new)) = with_app(|a| (a.hwnd, a.c.menu, a.tabs.get(a.tabs.active()).is_some_and(Tab::is_new))) else { return };
+    let Some((hwnd, button, new, closed)) = with_app(|a| (a.hwnd, a.c.menu, a.tabs.get(a.tabs.active()).is_some_and(Tab::is_new), !a.closed.is_empty())) else { return };
+    let (reopen, keeps) = (settings::load(&profile()).reopen_tabs, library::keeps());
     let entries = [
         (ID_NEW_TAB, "New tab\tCtrl+T"),
         (ID_CLOSE_TAB, "Close tab\tCtrl+W"),
+        (ID_REOPEN_TAB, "Reopen closed tab\tCtrl+Shift+T"),
+        (ID_TABS_AT_START, "Open the tabs from last time at every start"),
         (0, ""),
         (ID_FIND, "Find in page...\tCtrl+F"),
         (ID_PRINT, "Print...\tCtrl+P"),
@@ -1980,13 +2372,16 @@ fn show_menu(by_keyboard: bool) {
         (ID_ZOOM_IN, "Zoom in\tCtrl++"),
         (ID_ZOOM_OUT, "Zoom out\tCtrl+-"),
         (ID_ZOOM_RESET, "Actual size\tCtrl+0"),
+        (ID_FULL_SCREEN, "Full screen\tF11"),
         (0, ""),
         (ID_BOOKMARK_PAGE, "Bookmark this page...\tCtrl+D"),
         (ID_BOOKMARKS, "Bookmarks\tCtrl+Shift+O"),
         (ID_HISTORY, "History\tCtrl+H"),
         (ID_DOWNLOADS, "Downloads\tCtrl+J"),
         (ID_PASSWORDS, "Passwords"),
+        (0, ""),
         (ID_PRIVACY, "Privacy dashboard\tCtrl+Shift+D"),
+        (ID_DELETE_DATA, "Delete browsing data...\tCtrl+Shift+Del"),
         (0, ""),
         (THEME, "Theme"),
         (0, ""),
@@ -2009,6 +2404,10 @@ fn show_menu(by_keyboard: bool) {
                 // The menu takes over the list of themes and destroys it.
                 THEME => (MF_POPUP, themes as usize),
                 ID_RELOAD | ID_PRINT | ID_SAVE_PAGE | ID_SAVE_PDF if new => (MF_GRAYED, id as usize),
+                ID_REOPEN_TAB if !closed => (MF_GRAYED, id as usize),
+                // Without history nothing is written down that could be opened.
+                ID_TABS_AT_START if !keeps => (MF_GRAYED, id as usize),
+                ID_TABS_AT_START if reopen => (MF_CHECKED, id as usize),
                 _ => (MF_STRING, id as usize),
             };
             AppendMenuW(m, flags, id, text.as_ptr());
@@ -2024,12 +2423,14 @@ fn show_menu(by_keyboard: bool) {
 }
 
 fn open_downloads() {
+    leave_full_screen();
     if let Some(scale) = with_app(|a| a.scale) {
         downloads::open(scale);
     }
 }
 
 fn open_library(view: View) {
+    leave_full_screen();
     if let Some(scale) = with_app(|a| a.scale) {
         library::open(view, scale);
     }
@@ -2151,6 +2552,9 @@ unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, in
     // SAFETY: posting to our own window; the tab id travels in wParam.
     unsafe {
         PostMessageW(main_hwnd(), WM_TAB_STATE, id, STATE_CHANGED);
+        if fullscreen::is_on() {
+            PostMessageW(main_hwnd(), WM_FULL_SCREEN_OVER, id, 1);
+        }
         if replaced {
             PostMessageW(main_hwnd(), WM_NEW_TAB_PAGE, id, 0);
         }
@@ -2227,7 +2631,7 @@ unsafe extern "C" fn on_confirm(_page: Ref, text: Ref, _frame: Ref, origin: Ref,
 
 unsafe extern "C" fn on_prompt(_page: Ref, text: Ref, default: Ref, _frame: Ref, origin: Ref, listener: Ref, _info: *const c_void) {
     let wk = wk();
-    let answer = ask::ask(main_hwnd(), &format!("Question from {}", site_of(origin)), &wk.read_string(text), &[Field { label: "", value: &wk.read_string(default), choices: None }]);
+    let answer = ask::ask(main_hwnd(), &format!("Question from {}", site_of(origin)), &wk.read_string(text), &[Field::text("", &wk.read_string(default))]);
     let answer = answer.map_or(std::ptr::null(), |a| wk.string(&a[0]));
     // SAFETY: listener is live for this callback; a null string means Cancel.
     unsafe { (wk.WKPageRunJavaScriptPromptResultListenerCall)(listener, answer) };
@@ -2304,6 +2708,7 @@ fn active_page() -> Option<(Ref, HWND)> {
 
 fn select_tab(i: usize) {
     let wk = wk();
+    leave_full_screen();
     close_find();
     wake_tab(i);
     let Some((old, new)) = with_app(|a| {
@@ -2355,8 +2760,10 @@ fn show_address() {
     show_login_bar();
 }
 
-fn close_tab(i: usize) {
+/// `keep`: the user closed it, so it can be opened again.
+fn close_tab(i: usize, keep: bool) {
     let wk = wk();
+    leave_full_screen();
     if with_app(|a| a.tabs.active()) == Some(i) {
         close_find();
     }
@@ -2369,14 +2776,31 @@ fn close_tab(i: usize) {
     .flatten() else {
         return;
     };
-    // SAFETY: destroying the view window closes its page (WebView::closeInternal); then
-    // our reference to the view is dropped. A sleeping tab only has its saved history.
-    if tab.asleep {
-        wk.release(tab.session);
+    let keep = keep && !tab.url.is_empty() && !tab.is_new();
+    // SAFETY: as in put_to_sleep. Destroying the view window closes its page (WebView::closeInternal);
+    // then our reference to the view is dropped. A sleeping tab only has its saved history.
+    let session = unsafe {
+        if tab.asleep {
+            tab.session
+        } else {
+            let session = if keep { (wk.WKPageCopySessionState)(tab.page, std::ptr::without_provenance::<c_void>(1), std::ptr::null()) } else { std::ptr::null() };
+            DestroyWindow(tab.hwnd);
+            wk.release(tab.view);
+            session
+        }
+    };
+    let gone = if keep {
+        with_app(|a| {
+            a.closed.push(Closed { session, url: tab.url.clone(), title: tab.title.clone(), zoom: tab.zoom, at: i });
+            (a.closed.len() > MAX_CLOSED).then(|| a.closed.remove(0).session)
+        })
+        .flatten()
+        .unwrap_or(std::ptr::null())
     } else {
-        unsafe { DestroyWindow(tab.hwnd) };
-        wk.release(tab.view);
-    }
+        session
+    };
+    wk.release(gone);
+    tabs_changed();
     if now_empty {
         // SAFETY: closing the main window ends the message loop.
         unsafe { PostMessageW(main_hwnd(), WM_CLOSE, 0, 0) };
@@ -2425,6 +2849,13 @@ fn layout() {
             GetWindowRect(a.c.status, &mut sb);
             let status_h = sb.bottom - sb.top;
             let (w, h) = (rc.right, rc.bottom);
+            // Over the whole screen: only the page, and with F11 the bars that were opened.
+            let (full, bars) = (fullscreen::is_on(), fullscreen::page().is_none());
+            let c = &a.c;
+            for hw in [c.back, c.forward, c.reload, c.address, c.go, c.new_tab, c.close_tab, c.privacy, c.menu, c.tabs, c.status] {
+                ShowWindow(hw, if full { SW_HIDE } else { SW_SHOW });
+            }
+            let status_h = if full { 0 } else { status_h };
             let (pad, bh, top) = (px(3.0), px(24.0), rc.top + px(4.0));
             let mut x = pad;
             for (hw, width) in [(a.c.back, 52.0), (a.c.forward, 62.0), (a.c.reload, 58.0)] {
@@ -2445,9 +2876,10 @@ fn layout() {
             let known = SendMessageW(a.c.tabs, TCM_GETITEMRECT, 0, &mut tab as *mut _ as isize) != 0;
             let tabs_h = if known { tab.bottom + px(3.0) } else { px(24.0) };
             MoveWindow(a.c.tabs, 0, tabs_y, w, tabs_h, 1);
-            let view_y = tabs_y + tabs_h;
-            let find_h = if a.finding { bh + 2 * pad } else { 0 };
-            let login_h = if a.login.is_some() { bh + 2 * pad } else { 0 };
+            let view_y = if full { 0 } else { tabs_y + tabs_h };
+            let (finding, asking) = (a.finding && bars, a.login.is_some() && bars);
+            let find_h = if finding { bh + 2 * pad } else { 0 };
+            let login_h = if asking { bh + 2 * pad } else { 0 };
             let view_h = (h - view_y - status_h - find_h - login_h).max(0);
             // The text of the login bar takes what the rest leaves.
             let y = view_y + view_h + pad;
@@ -2457,7 +2889,7 @@ fn layout() {
             let widest = ask::text_size(a.hwnd, a.font, &window_text(b.label), i32::MAX / 2).0 + px(4.0);
             let label_w = widest.min(w - rest - 2 * pad).max(px(40.0));
             for (hw, width, on, drop) in [(b.label, label_w, true, px(5.0)), (b.user, px(166.0), save, 0), (b.action, px(64.0), true, 0), (b.never, px(122.0), save || other, 0), (b.close, px(64.0), a.login != Some(Login::Danger), 0)] {
-                let on = on && a.login.is_some();
+                let on = on && asking;
                 let at = if hw == b.close { x.max(w - width - pad) } else { x };
                 MoveWindow(hw, at, y + drop, width, bh - drop, 1);
                 ShowWindow(hw, if on { SW_SHOW } else { SW_HIDE });
@@ -2473,7 +2905,7 @@ fn layout() {
                 // Close stands at the far end, away from the buttons used over and over.
                 let at = if hw == b.close { x.max(w - px(width) - pad) } else { x };
                 MoveWindow(hw, at, y + drop, px(width), bh - drop, 1);
-                ShowWindow(hw, if a.finding { SW_SHOW } else { SW_HIDE });
+                ShowWindow(hw, if finding { SW_SHOW } else { SW_HIDE });
                 x += px(width) + pad;
             }
             if let Some(t) = a.tabs.get(a.tabs.active()) {
@@ -2601,6 +3033,7 @@ fn refresh_tab(id: usize, toggled_loading: bool) {
     if active == Some(true) {
         update_chrome();
     }
+    tabs_changed();
 }
 
 /// Puts what tab `id` shows into history when it is new there, and its title when that arrives.
@@ -2691,6 +3124,7 @@ fn automation_request(r: crate::automation::Request) {
 }
 
 fn focus_address() {
+    leave_full_screen();
     with_app(|a| {
         // SAFETY: the address box is a live child.
         unsafe {
@@ -2786,11 +3220,12 @@ fn new_blank_tab() {
 
 fn close_active() {
     if let Some(i) = with_app(|a| a.tabs.active()) {
-        close_tab(i);
+        close_tab(i, true);
     }
 }
 
 fn open_dashboard() {
+    leave_full_screen();
     if let Some((scale, cap)) = with_app(|a| (a.scale, a.ram_cap >> 20)) {
         dashboard::open(main_hwnd(), scale, cap);
     }
@@ -2857,7 +3292,7 @@ fn handle_key(msg: &MSG) -> bool {
         // SAFETY: hit outlives the synchronous SendMessage.
         let i = unsafe { SendMessageW(tabs_ctl, TCM_HITTEST, 0, &mut hit as *mut _ as isize) };
         if i >= 0 {
-            close_tab(i as usize);
+            close_tab(i as usize, true);
         }
         return true;
     }
@@ -2870,7 +3305,16 @@ fn handle_key(msg: &MSG) -> bool {
     if msg.message == WM_MOUSEWHEEL {
         return zoom_with_wheel(msg);
     }
+    if msg.message == WM_MOUSEMOVE {
+        mouse_in_full_screen(msg);
+        return false;
+    }
     let vk = msg.wParam as u16;
+    // Before anything else and before the page: this must always work.
+    if msg.message == WM_KEYDOWN && vk == VK_ESCAPE && fullscreen::is_on() {
+        leave_full_screen();
+        return true;
+    }
     let ctrl = key_down(VK_CONTROL);
     let shift = key_down(VK_SHIFT);
     if msg.message == WM_SYSKEYDOWN && vk == VK_F10 && !shift {
@@ -2967,6 +3411,9 @@ fn handle_key(msg: &MSG) -> bool {
         Action::Print => print_page(),
         Action::SavePage => save_page(false),
         Action::NewTab => new_blank_tab(),
+        Action::ReopenTab => reopen_tab(),
+        Action::FullScreen => toggle_full_screen(),
+        Action::DeleteData => delete_data(),
         Action::CloseTab => close_active(),
         Action::FocusAddress => focus_address(),
         Action::Reload => reload(),
@@ -3051,6 +3498,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ID_PRINT => print_page(),
             ID_SAVE_PDF => save_page(true),
             ID_SAVE_PAGE => save_page(false),
+            ID_REOPEN_TAB => reopen_tab(),
+            ID_FULL_SCREEN => toggle_full_screen(),
+            ID_DELETE_DATA => delete_data(),
+            ID_TABS_AT_START => toggle_tabs_at_start(),
             id => {
                 if let Some(&(choice, _)) = id.checked_sub(ID_THEMES).and_then(|i| THEMES.get(i as usize)) {
                     choose_theme(choice);
@@ -3076,6 +3527,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TIMER if wp == TIMER_SLEEP => check_memory(),
         WM_TIMER if wp == TIMER_DOWNLOADS => downloads_changed(),
         WM_TIMER if wp == TIMER_HISTORY => save_history(),
+        WM_TIMER if wp == TIMER_TABS => save_tabs(),
+        WM_TIMER if wp == TIMER_NOTE => {
+            // SAFETY: our own live window.
+            unsafe { KillTimer(hwnd, TIMER_NOTE) };
+            fullscreen::hide_note();
+        }
+        WM_FULL_SCREEN => page_wants_full_screen(wp, lp as Ref),
+        WM_FULL_SCREEN_OVER if lp == 1 => full_screen_page_changed(wp),
+        WM_FULL_SCREEN_OVER => full_screen_over(wp),
+        // Another screen size, or a screen less.
+        WM_DISPLAYCHANGE => leave_full_screen(),
         downloads::WM_DOWNLOADS => downloads_changed(),
         WM_MENU_ITEM => menu_item(wp, lp as u32),
         WM_TAKE_FOCUS => move_focus(None, wp == 1),
@@ -3090,7 +3552,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_TAB_CLOSE => {
             if let Some(i) = with_app(|a| a.tabs.position(|t| t.id == wp)).flatten() {
-                close_tab(i);
+                close_tab(i, false);
             }
         }
         WM_RULES_BUILT => {
@@ -3118,12 +3580,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         crate::update::WM_RESTART if !downloads::may_close() => {}
         crate::update::WM_RESTART => {
             let page = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.url.clone())).flatten();
-            match crate::update::apply_now().and_then(|_| crate::update::restart(page.as_deref())) {
+            // The new Crisp opens all tabs from the file, or at least this page.
+            let restart = |_| crate::update::restart(page.filter(|_| !save_tabs_for_restart()).as_deref());
+            match crate::update::apply_now().and_then(restart) {
                 // SAFETY: our own live window; the new browser waits for this process to end.
                 Ok(()) => unsafe {
                     DestroyWindow(hwnd);
                 },
                 Err(e) => {
+                    with_app(|a| a.restarting = false);
+                    save_tabs();
                     notice(hwnd, &e);
                 }
             }
@@ -3157,6 +3623,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_ENDSESSION if wp != 0 => {
             downloads::stop_all();
             save_history();
+            save_tabs();
         }
         WM_DESTROY => {
             // Answered while WebKit is still there.
@@ -3164,6 +3631,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             downloads::stop_all();
             downloads::close();
             save_history();
+            save_tabs_at_end();
             library::close_all();
             dashboard::close();
             // An update that was downloaded and checked goes in as the old browser closes (after

@@ -20,6 +20,8 @@ struct Frame {
     /// The button the mouse went down on, and whether it is still over it.
     pressed: Option<(isize, bool)>,
     scale: f64,
+    /// No title bar and no frame: the window covers the screen (fullscreen.rs).
+    bare: bool,
 }
 
 thread_local! {
@@ -36,12 +38,17 @@ fn scale_of(h: HWND) -> f64 {
 }
 
 fn height(h: HWND) -> i32 {
-    title_height(scale_of(h))
+    if with(h, |f| f.bare) == Some(true) { 0 } else { title_height(scale_of(h)) }
+}
+
+/// Takes the title bar and the frame away, or gives them back. The caller moves the window right after.
+pub fn set_bare(h: HWND, bare: bool) {
+    with(h, |f| f.bare = bare);
 }
 
 /// Gives a new window the title bar and Crisp's colours. Its controls must exist already.
 pub fn install(h: HWND) {
-    FRAMES.with(|v| v.borrow_mut().push(Frame { hwnd: h, active: false, pressed: None, scale: scale_of(h) }));
+    FRAMES.with(|v| v.borrow_mut().push(Frame { hwnd: h, active: false, pressed: None, scale: scale_of(h), bare: false }));
     theme::window(h);
     theme::controls(h);
     // SAFETY: live window; makes Windows ask for the frame's size again.
@@ -127,6 +134,8 @@ pub fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     // SAFETY: lParam is what each message documents; all windows are live.
     unsafe {
         match msg {
+            WM_NCCALCSIZE if me.bare => Some(0),
+            WM_NCHITTEST if me.bare => Some(HTCLIENT),
             WM_NCCALCSIZE if wp != 0 => {
                 let p = &mut *(lp as *mut NCCALCSIZE_PARAMS);
                 let top = p.rgrc[0].top;

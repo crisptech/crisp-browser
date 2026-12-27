@@ -1,7 +1,8 @@
 //! Settings the user changes in the browser, kept in `settings.txt` in the profile's private folder
 //! (store.rs) as one `key=value` per line: the RAM cap, the folder for downloads, whether to ask
-//! where each one goes, whether to keep history, whether Windows asks before a password is shown, the theme and the dates of the signed files seen. A command-line option wins over the file for
-//! that run and does not change it.
+//! where each one goes, whether to keep history, whether Windows asks before a password is shown, whether every
+//! start opens the tabs from last time, the theme and the dates of the signed files seen. A command-line
+//! option wins over the file for that run and does not change it.
 
 use crate::store;
 use crate::theme;
@@ -22,6 +23,8 @@ pub struct Settings {
     pub no_history: bool,
     /// Saved passwords are shown without Windows asking first.
     pub show_without_asking: bool,
+    /// Every start opens the tabs that were open when Crisp was closed.
+    pub reopen_tabs: bool,
     /// Colours of Crisp's own windows, and what pages are told.
     pub theme: theme::Choice,
     /// The newest dates seen on the signed files of updates (update.rs).
@@ -43,6 +46,7 @@ pub fn parse(text: &str) -> Settings {
             "download-without-asking" => s.download_without_asking = value == "yes",
             "keep-history" => s.no_history = value == "no",
             "ask-before-showing-passwords" => s.show_without_asking = value == "no",
+            "open-tabs-from-last-time" => s.reopen_tabs = value == "yes",
             "theme" => s.theme = theme::Choice::parse(value),
             other => {
                 if let Some(i) = SEEN_KEYS.iter().position(|k| *k == other) {
@@ -70,6 +74,9 @@ pub fn render(s: &Settings) -> String {
     }
     if s.show_without_asking {
         out.push_str("ask-before-showing-passwords=no\n");
+    }
+    if s.reopen_tabs {
+        out.push_str("open-tabs-from-last-time=yes\n");
     }
     if s.theme != theme::Choice::default() {
         out.push_str(&format!("theme={}\n", s.theme.key()));
@@ -113,7 +120,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let s = Settings { ram_cap_mb: Some(750), download_folder: Some(PathBuf::from(r"C:\My = files\new")), download_without_asking: true, no_history: true, show_without_asking: true, theme: theme::Choice::Dark, seen: [1_797_379_200, 0, 7] };
+        let s = Settings { ram_cap_mb: Some(750), download_folder: Some(PathBuf::from(r"C:\My = files\new")), download_without_asking: true, no_history: true, show_without_asking: true, reopen_tabs: true, theme: theme::Choice::Dark, seen: [1_797_379_200, 0, 7] };
         assert_eq!(parse(&render(&s)), s);
         assert_eq!(parse(&render(&Settings::default())), Settings::default());
     }
@@ -127,6 +134,7 @@ mod tests {
         assert_eq!(parse("download-folder=somewhere").download_folder, None, "only full paths");
         assert!(!parse("download-without-asking=maybe").download_without_asking, "asking is the default");
         assert!(!parse("ask-before-showing-passwords=perhaps").show_without_asking, "asking is the default");
+        assert!(!parse("open-tabs-from-last-time=maybe").reopen_tabs, "off is the default");
         assert!(!parse("keep-history=yes").no_history && parse("keep-history=no").no_history);
     }
 

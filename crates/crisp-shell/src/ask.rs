@@ -21,6 +21,21 @@ pub struct Field<'a> {
     pub label: &'a str,
     pub value: &'a str,
     pub choices: Option<&'a [String]>,
+    /// A box to tick, with the label beside it. `value` is TICKED or empty.
+    pub tick: bool,
+}
+
+/// The text of a ticked box.
+pub const TICKED: &str = "yes";
+
+impl<'a> Field<'a> {
+    pub fn text(label: &'a str, value: &'a str) -> Self {
+        Field { label, value, choices: None, tick: false }
+    }
+
+    pub fn tick(label: &'a str, on: bool) -> Self {
+        Field { label, value: if on { TICKED } else { "" }, choices: None, tick: true }
+    }
 }
 
 struct Open {
@@ -71,6 +86,11 @@ pub fn page_box(title: &str, text: &str, question: bool) -> bool {
 /// Shows fields to fill in. None means Cancel.
 pub fn ask(owner: HWND, title: &str, message: &str, fields: &[Field]) -> Option<Vec<String>> {
     show(owner, title, message, fields, &["OK", "Cancel"], 0)
+}
+
+/// The same for something that cannot be taken back: the keyboard starts on `no`, which Enter chooses.
+pub fn ask_first(owner: HWND, title: &str, message: &str, fields: &[Field], yes: &str, no: &str) -> Option<Vec<String>> {
+    show(owner, title, message, fields, &[yes, no], 1)
 }
 
 /// Shows the box and waits. The first button gives the texts of the fields, the second None.
@@ -170,9 +190,11 @@ impl Shown {
     }
 }
 
-/// Shows the box. `owner` and the browser window take no input meanwhile. Without fields the keyboard
-/// starts on button number `focus`.
+/// Shows the box. `owner` and the browser window take no input meanwhile. Without fields to type in, the
+/// keyboard starts on button number `focus`.
 fn open(owner: HWND, title: &str, message: &str, fields: &[Field], labels: &[&str], focus: usize) -> Option<Shown> {
+    // A page that covers the screen could draw a box like this one.
+    crate::browser::leave_full_screen();
     // SAFETY: Win32 window creation with NUL-terminated strings; every handle used is alive until
     // DestroyWindow below, and the font until the window that uses it is gone.
     unsafe {
@@ -215,9 +237,16 @@ fn open(owner: HWND, title: &str, message: &str, fields: &[Field], labels: &[&st
             child("STATIC", &message, SS_LEFT | SS_NOPREFIX | SS_EDITCONTROL, 0, ID_MESSAGE, [pad, y, width - 2 * pad, h]);
             y += h + px(10.0);
         }
-        let label_w = if fields.iter().any(|f| !f.label.is_empty()) { px(56.0) } else { 0 };
+        let label_w = if fields.iter().any(|f| !f.label.is_empty() && !f.tick) { px(56.0) } else { 0 };
         let mut edits = Vec::new();
         for (i, f) in fields.iter().enumerate() {
+            if f.tick {
+                let e = child("BUTTON", f.label, WS_TABSTOP | BS_AUTOCHECKBOX, 0, ID_FIRST_FIELD + i as u16, [pad, y, width - 2 * pad, row]);
+                SendMessageW(e, BM_SETCHECK, (f.value == TICKED) as usize, 0);
+                edits.push(e);
+                y += row + px(2.0);
+                continue;
+            }
             if label_w > 0 {
                 child("STATIC", f.label, SS_LEFT, 0, 0, [pad, y + px(4.0), label_w, row - px(4.0)]);
             }
@@ -271,7 +300,7 @@ fn open(owner: HWND, title: &str, message: &str, fields: &[Field], labels: &[&st
         SetWindowPos(hwnd, null_mut(), left, top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         frame::fit(hwnd);
 
-        let first = edits.first().copied();
+        let first = edits.first().copied().filter(|_| !fields[0].tick);
         OPEN.with(|o| o.borrow_mut().push(Open { hwnd, fields: edits, answer: None }));
         // EnableWindow says whether the window took no input already; then it stays that way.
         let mut disabled = vec![owner];
@@ -317,7 +346,14 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     match msg {
         WM_COMMAND if (wp >> 16) as u16 == BN_CLICKED && wp as u16 == IDOK_COMMAND => {
             let fields = with(h, |o| o.fields.clone()).unwrap_or_default();
-            let texts = fields.into_iter().map(window_text).collect();
+            let text = |h: HWND| {
+                if class_name(h) != "Button" {
+                    return window_text(h);
+                }
+                // SAFETY: a live checkbox of the box.
+                if unsafe { SendMessageW(h, BM_GETCHECK, 0, 0) } == 1 { TICKED.to_string() } else { String::new() }
+            };
+            let texts = fields.into_iter().map(text).collect();
             with(h, |o| o.answer = Some(Some(texts)));
         }
         WM_COMMAND if (wp >> 16) as u16 == BN_CLICKED && wp as i32 == IDCANCEL => {

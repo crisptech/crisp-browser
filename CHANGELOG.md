@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.25.0 - 2026-12-26
+
+- Full screen: videos and pages that ask for it after a click fill the screen, and F11 does it for any page. Crisp says at the top whose
+  page it is, in a window the page cannot cover, and Esc always ends it, even when the page wants to keep the key
+  (`trial\fullscreen-shell.ps1`: 18 of 18 checks; 0.24.0 has none of this).
+- Ctrl+Shift+T brings back the last 10 tabs you closed, with Back and Forward.
+- "Restart now" after an update brings back all your tabs, before only the one you were looking at. After a crash Crisp asks whether to open
+  the tabs from last time. "Open the tabs from last time at every start" in the Menu does it always; it is off at first. Tabs that come back load only
+  when you choose them, so 20 tabs start one page process instead of 20 (`trial\session-shell.ps1`: 15 of 15). Back and Forward do not survive a restart.
+- Delete browsing data (Ctrl+Shift+Del): cookies and site data, stored copies of pages, and, if you tick it, history and closed tabs.
+  Before, the only way was to delete the profile folder by hand. Nothing of it is left in the page or in the profile's files afterwards
+  (`trial\clear-shell.ps1`: 10 of 10). Bookmarks, saved passwords, settings and downloaded files stay.
+- Fixed: after a window that a page had opened was closed, animations in that page could stay frozen for good (`trial\timer-shell.ps1`: 0 of 30
+  rounds, in 0.24.0 one within 19). The page's clock stopped while the page was still waiting for it.
+- Speed and memory are the same as before: the window opens after 77 ms against 79 (medians of 30 starts), a Wikipedia article takes 7.8 s of
+  processor time per minute against 7.9, and closing 8 of 10 tabs frees just as much memory although Crisp remembers them. A 1080p video in full screen runs
+  at 61 frames per second with 0 to 3 late frames in 1,000.
+
 ## 0.24.0 - 2026-12-25
 
 - Import passwords: "Import..." in the Passwords window reads the passwords file (CSV) that Brave, Chrome, Edge, Firefox, Bitwarden and KeePassXC

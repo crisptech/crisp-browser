@@ -1,0 +1,12 @@
+{
+    "date":  "2026-12-26T14:57:07",
+    "passed":  5,
+    "total":  5,
+    "checks":  {
+                   "a closed tab comes back where it was":  true,
+                   "with what Back leads to":  true,
+                   "a new tab page is not worth reopening":  true,
+                   "the last 10 of 12 come back":  true,
+                   "Clear history forgets closed tabs and the file":  true
+               }
+}

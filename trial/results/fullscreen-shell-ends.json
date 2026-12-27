@@ -1,0 +1,16 @@
+{
+    "date":  "2026-12-26T14:52:41",
+    "passed":  9,
+    "total":  9,
+    "checks":  {
+                   "a message of the page ends it first":  true,
+                   "so does the next page":  true,
+                   "and a window the page opens":  true,
+                   "and a new tab, History, the dashboard, the find bar and the menu":  true,
+                   "F11 fills the screen with any page":  true,
+                   "and names the next site too":  true,
+                   "F11 again ends it":  true,
+                   "one Esc ends both":  true,
+                   "the password bar ends it":  true
+               }
+}

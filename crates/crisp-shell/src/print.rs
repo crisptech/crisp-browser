@@ -277,6 +277,7 @@ fn choose_printer() -> Option<(HDC, Option<(usize, usize)>)> {
     /// The printer makes the copies.
     const USEDEVMODECOPIESANDCOLLATE: u32 = 0x4_0000;
     const HIDEPRINTTOFILE: u32 = 0x10_0000;
+    crate::browser::leave_full_screen();
     let f = system_function("comdlg32.dll", "PrintDlgW\0")?;
     let (mode, names) = CHOSEN.get();
     // SAFETY: an all-zero PRINTDLGW is valid; the handles are null or what this function gave before.

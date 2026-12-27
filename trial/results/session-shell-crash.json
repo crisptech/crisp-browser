@@ -1,0 +1,13 @@
+{
+    "date":  "2026-12-26T14:55:32",
+    "passed":  6,
+    "total":  6,
+    "checks":  {
+                   "the open tabs are written down, and cannot be read":  true,
+                   "after a crash Crisp asks, and opens nothing by itself":  true,
+                   "Open brings them back, and loads only the one that was shown":  true,
+                   "a second Crisp leaves the file of the first alone":  true,
+                   "a question without an answer is asked again":  true,
+                   "No, and closing Crisp, leave nothing":  true
+               }
+}

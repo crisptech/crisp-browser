@@ -1,0 +1,192 @@
+diff --git a/Source/WebCore/platform/network/curl/CookieJarDB.cpp b/Source/WebCore/platform/network/curl/CookieJarDB.cpp
+index 6e5a5387cc..c4854c1e1a 100644
+--- a/Source/WebCore/platform/network/curl/CookieJarDB.cpp
++++ b/Source/WebCore/platform/network/curl/CookieJarDB.cpp
+@@ -928,7 +928,11 @@ bool CookieJarDB::deleteAllCookies()
+     if (!isEnabled() || !m_database.isOpen())
+         return false;
+ 
+-    return executeSQLStatement(m_database.prepareStatement(DELETE_ALL_COOKIE_SQL)).has_value();
++    if (!executeSQLStatement(m_database.prepareStatement(DELETE_ALL_COOKIE_SQL)))
++        return false;
++    // Names and sites of the cookies are still in the write-ahead log: fold it into the database, where
++    // secure_delete zeroed them, and empty it.
++    return isOnMemory() || executeSQLStatement(m_database.prepareStatement("PRAGMA wal_checkpoint(TRUNCATE);"_s)).has_value();
+ }
+ 
+ std::expected<void, CookieJarDB::DatabaseError> CookieJarDB::createPrepareStatement(ASCIILiteral sql)
+diff --git a/Source/WebKit/NetworkProcess/curl/NetworkStorageSessionCurl.cpp b/Source/WebKit/NetworkProcess/curl/NetworkStorageSessionCurl.cpp
+index 6f93da32cd..f95a15a6c9 100644
+--- a/Source/WebKit/NetworkProcess/curl/NetworkStorageSessionCurl.cpp
++++ b/Source/WebKit/NetworkProcess/curl/NetworkStorageSessionCurl.cpp
+@@ -199,9 +199,11 @@ void NetworkStorageSession::deleteAllCookies(CompletionHandler<void()>&& complet
+     completionHandler();
+ }
+ 
+-void NetworkStorageSession::deleteAllCookiesModifiedSince(WallTime, CompletionHandler<void()>&& completionHandler)
++void NetworkStorageSession::deleteAllCookiesModifiedSince(WallTime since, CompletionHandler<void()>&& completionHandler)
+ {
+-    // FIXME: Not yet implemented
++    // FIXME: The database does not know when a cookie was made, so only all of them can go.
++    if (since <= WallTime())
++        cookieDatabase().deleteAllCookies();
+     completionHandler();
+ }
+ 
+diff --git a/Source/WebKit/UIProcess/API/C/WKPage.cpp b/Source/WebKit/UIProcess/API/C/WKPage.cpp
+index 2929415b7e..e3782dbe37 100644
+--- a/Source/WebKit/UIProcess/API/C/WKPage.cpp
++++ b/Source/WebKit/UIProcess/API/C/WKPage.cpp
+@@ -78,9 +78,11 @@
+ #include "RunJavaScriptParameters.h"
+ #include "UserMediaPermissionRequestProxy.h"
+ #include "WKAPICast.h"
++#include "WKNumber.h"
+ #include "WKPagePolicyClientInternal.h"
+ #include "WKPageRenderingProgressEventsInternal.h"
+ #include "WKPluginInformation.h"
++#include "WKType.h"
+ #include "WebBackForwardCache.h"
+ #include "WebBackForwardList.h"
+ #include "WebFormClient.h"
+@@ -1204,15 +1206,22 @@ void WKPageSetFullScreenClientForTesting(WKPageRef pageRef, const WKPageFullScre
+         }
+ 
+     private:
+-        void closeFullScreenManager() override { }
+-        bool isFullScreen() override { return false; }
++        // Also comes without the page asking: its process ended, or the frame that is full screen went away.
++        void closeFullScreenManager() override
++        {
++            if (std::exchange(m_isFullScreen, false) && m_client.exitFullScreen)
++                m_client.exitFullScreen(toAPI(protect(page()).get()), m_client.base.clientInfo);
++        }
++        bool isFullScreen() override { return m_isFullScreen; }
+ 
+         void enterFullScreen(WebCore::FloatSize, CompletionHandler<void(bool)>&& completionHandler) override
+         {
+             if (!m_client.willEnterFullScreen)
+                 return completionHandler(false);
+-            m_client.willEnterFullScreen(toAPI(protect(page()).get()), toAPI(API::CompletionListener::create([completionHandler = WTF::move(completionHandler)] (WKTypeRef) mutable {
+-                completionHandler(true);
++            m_client.willEnterFullScreen(toAPI(protect(page()).get()), toAPI(API::CompletionListener::create([this, checkedThis = CheckedPtr { this }, completionHandler = WTF::move(completionHandler)] (WKTypeRef result) mutable {
++                // The application says no with a WKBoolean that is false.
++                m_isFullScreen = !result || WKGetTypeID(result) != WKBooleanGetTypeID() || WKBooleanGetValue(static_cast<WKBooleanRef>(result));
++                completionHandler(m_isFullScreen);
+             }).ptr()), m_client.base.clientInfo);
+         }
+ 
+@@ -1226,6 +1235,7 @@ void WKPageSetFullScreenClientForTesting(WKPageRef pageRef, const WKPageFullScre
+ 
+         void exitFullScreen(CompletionHandler<void()>&& completionHandler) override
+         {
++            m_isFullScreen = false;
+             if (!m_client.exitFullScreen)
+                 return completionHandler();
+             m_client.exitFullScreen(toAPI(protect(page()).get()), m_client.base.clientInfo);
+@@ -1248,6 +1258,7 @@ void WKPageSetFullScreenClientForTesting(WKPageRef pageRef, const WKPageFullScre
+         WebPageProxy* page() const { return m_page; }
+ 
+         WeakPtr<WebPageProxy> m_page;
++        bool m_isFullScreen { false };
+     };
+     [[maybe_unused]] FullScreenClientForTesting::WTFDidOverrideDeleteForCheckedPtr makeGCCHappy { 0 };
+ 
+diff --git a/Source/WebKit/UIProcess/API/C/WKWebsiteDataStoreRef.cpp b/Source/WebKit/UIProcess/API/C/WKWebsiteDataStoreRef.cpp
+index f02eed3b98..13231ab82f 100644
+--- a/Source/WebKit/UIProcess/API/C/WKWebsiteDataStoreRef.cpp
++++ b/Source/WebKit/UIProcess/API/C/WKWebsiteDataStoreRef.cpp
+@@ -852,6 +852,42 @@ void WKWebsiteDataStoreClearLocalNetworkAccessPermissionsForTesting(WKWebsiteDat
+     completionHandler(context);
+ }
+ 
++void WKWebsiteDataStoreRemoveAllData(WKWebsiteDataStoreRef dataStoreRef, bool siteData, bool caches, void* context, WKWebsiteDataStoreRemoveAllDataCallback callback)
++{
++    using WebKit::WebsiteDataType;
++    OptionSet<WebsiteDataType> dataTypes;
++    if (siteData) {
++        dataTypes.add({
++            WebsiteDataType::Cookies,
++            WebsiteDataType::SessionStorage,
++            WebsiteDataType::LocalStorage,
++            WebsiteDataType::IndexedDBDatabases,
++            WebsiteDataType::MediaKeys,
++            WebsiteDataType::HSTSCache,
++            WebsiteDataType::SearchFieldRecentSearches,
++            WebsiteDataType::ResourceLoadStatistics,
++            WebsiteDataType::Credentials,
++            WebsiteDataType::ServiceWorkerRegistrations,
++            WebsiteDataType::DOMCache,
++            WebsiteDataType::DeviceIdHashSalt,
++            WebsiteDataType::PrivateClickMeasurements,
++            WebsiteDataType::FileSystem,
++            WebsiteDataType::BackgroundFetchStorage,
++            WebsiteDataType::EnhancedSecurityRecord,
++            WebsiteDataType::IsolatedSiteRecord,
++        });
++    }
++    if (caches)
++        dataTypes.add({ WebsiteDataType::DiskCache, WebsiteDataType::MemoryCache });
++
++    Ref store = *WebKit::toImpl(dataStoreRef);
++    store->removeData(dataTypes, -WallTime::infinity(), [store, dataTypes, context, callback] {
++        store->fetchData(dataTypes, { }, [context, callback](Vector<WebKit::WebsiteDataRecord>&& records) {
++            callback(records.size(), context);
++        });
++    });
++}
++
+ void WKWebsiteDataStoreFlushNetworkProcessIPC(WKWebsiteDataStoreRef dataStore, void* context, WKWebsiteDataStoreFlushNetworkProcessIPCCallback callback)
+ {
+     if (RefPtr networkProcess = protect(WebKit::toImpl(dataStore))->networkProcess()) {
+diff --git a/Source/WebKit/UIProcess/API/C/WKWebsiteDataStoreRef.h b/Source/WebKit/UIProcess/API/C/WKWebsiteDataStoreRef.h
+index 97014a3212..d4cd8dc42c 100644
+--- a/Source/WebKit/UIProcess/API/C/WKWebsiteDataStoreRef.h
++++ b/Source/WebKit/UIProcess/API/C/WKWebsiteDataStoreRef.h
+@@ -239,6 +239,11 @@ WK_EXPORT void WKWebsiteDataStoreRevokeLocalNetworkAccessPermissionsForTesting(W
+ typedef void (*WKWebsiteDataStoreClearLocalNetworkAccessPermissionsForTestingFunction)(void* functionContext);
+ WK_EXPORT void WKWebsiteDataStoreClearLocalNetworkAccessPermissionsForTesting(WKWebsiteDataStoreRef dataStoreRef, void* context, WKWebsiteDataStoreClearLocalNetworkAccessPermissionsForTestingFunction completionHandler);
+ 
++// Deletes what websites stored (cookies included) and/or the copies of what they sent, for all sites and all time.
++// Then WebKit looks again: remainingSites is the number of sites that still have something.
++typedef void (*WKWebsiteDataStoreRemoveAllDataCallback)(uint64_t remainingSites, void* context);
++WK_EXPORT void WKWebsiteDataStoreRemoveAllData(WKWebsiteDataStoreRef dataStoreRef, bool siteData, bool caches, void* context, WKWebsiteDataStoreRemoveAllDataCallback callback);
++
+ typedef void (*WKWebsiteDataStoreFlushNetworkProcessIPCCallback)(void* context);
+ WK_EXPORT void WKWebsiteDataStoreFlushNetworkProcessIPC(WKWebsiteDataStoreRef dataStore, void* context, WKWebsiteDataStoreFlushNetworkProcessIPCCallback callback);
+ 
+diff --git a/Source/WebKit/UIProcess/win/PageClientImpl.cpp b/Source/WebKit/UIProcess/win/PageClientImpl.cpp
+index 628afecd68..b5d79fa3b7 100644
+--- a/Source/WebKit/UIProcess/win/PageClientImpl.cpp
++++ b/Source/WebKit/UIProcess/win/PageClientImpl.cpp
+@@ -304,11 +304,15 @@ void PageClientImpl::didCommitLoadForMainFrame(const String& /* mimeType */, boo
+ #if ENABLE(FULLSCREEN_API)
+ WebFullScreenManagerProxyClient& PageClientImpl::fullScreenManagerProxyClient()
+ {
++    // The application owns the window, so it does the work (WKPageSetFullScreenClientForTesting).
++    if (m_fullScreenClient)
++        return *m_fullScreenClient;
+     return *this;
+ }
+ 
+-void PageClientImpl::setFullScreenClientForTesting(std::unique_ptr<WebFullScreenManagerProxyClient>&&)
++void PageClientImpl::setFullScreenClientForTesting(std::unique_ptr<WebFullScreenManagerProxyClient>&& client)
+ {
++    m_fullScreenClient = WTF::move(client);
+ }
+ 
+ void PageClientImpl::closeFullScreenManager()
+diff --git a/Source/WebKit/UIProcess/win/PageClientImpl.h b/Source/WebKit/UIProcess/win/PageClientImpl.h
+index addbaeb436..8a342d43f0 100644
+--- a/Source/WebKit/UIProcess/win/PageClientImpl.h
++++ b/Source/WebKit/UIProcess/win/PageClientImpl.h
+@@ -167,6 +167,9 @@ private:
+     DefaultUndoController m_undoController;
+ 
+     WebView& m_view;
++#if ENABLE(FULLSCREEN_API)
++    std::unique_ptr<WebFullScreenManagerProxyClient> m_fullScreenClient;
++#endif
+ };
+ 
+ } // namespace WebKit

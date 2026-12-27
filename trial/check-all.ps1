@@ -19,6 +19,7 @@ $passLine = '(?m)^PASS'
 $lanes = @(
     @(  @('theme', 'theme-shell', '', $counted), @('downloads', 'downloads-shell', '', $counted), @('sleep', 'sleep-shell', '', $counted), @('mixed-asks', 'mixed-shell', '-Part asks', $counted),
         @('print', 'print-shell', '', $counted), @('mitigations', 'mitigations-shell', '', '(?m)^WebKitNetworkProcess\.exe\s+True\s+True\s+True\s+True\s+True'),
+        @('session-closed', 'session-shell', '-Part closed', $counted), @('session-crash', 'session-shell', '-Part crash', $counted),
         @('security', 'security-shell', '', '(?m)^score: (9\d|100) of 100')),
     @(  @('upload', 'upload-shell', '', $counted), @('library', 'library-shell', '', $counted), @('page', 'page-shell', '', $counted), @('sites-password', 'sites-shell', '-Part password', $counted), @('net', 'net-shell', '', $counted), @('drop', 'drop-shell', '', $counted), @('save', 'save-shell', '', $counted), @('timer', 'timer-shell', '', $counted),
         @('tabs', 'tabs-shell', '', $counted), @('repaint', 'repaint-shell', '', $counted), @('video', 'video-shell', '', '(?s)(\d+) of \1 videos played.*Media Source[^\n]*frames drawn: RBR'),
@@ -26,8 +27,10 @@ $lanes = @(
     @(  @('revoked', 'revoked-shell', '', $counted), @('mixed-parts', 'mixed-shell', '-Part parts', $counted), @('sites-danger', 'sites-shell', '-Part danger', $counted), @('probe-page', 'probe-shell', '', 'this process: 7 of 7 blocked'),
         @('probe-gpu', 'probe-shell', '-Process gpu', 'this process: 7 of 7 blocked'), @('probe-network', 'probe-shell', '-Process network', 'this process: 6 of 7 blocked'),
         @('file', 'file-shell', '', $counted), @('block', 'block-shell', '', $passLine), @('blur', 'blur-shell', '', $passLine), @('frames-draw', 'frames-shell', '-Part draw', $counted),
+        @('fullscreen-page', 'fullscreen-shell', '-Part page', $counted), @('session-many', 'session-shell', '-Part many', $counted),
         @('cookie', 'cookie-shell', '', 'on disk: no; read back after restart: yes')),
     @(  @('passwords', 'passwords-shell', '', $counted), @('import', 'import-shell', '', $counted), @('dashboard', 'dashboard-shell', '', $counted), @('tls', 'tls-shell', '', '(?m)^(\d+) of \1 as expected'), @('update', 'update-shell', '', $counted), @('frames-change', 'frames-shell', '-Part change', $counted), @('apart', 'apart-shell', '-Part open', $counted),
+        @('fullscreen-ends', 'fullscreen-shell', '-Part ends', $counted), @('clear', 'clear-shell', '', $counted),
         @('cross-cookies', 'cross-shell', '-Part cookies', $counted), @('guards', 'guards-shell', '', $counted))
 )
 if ($Package) { $lanes[3] += , @('package', 'package-shell', '', $counted) }

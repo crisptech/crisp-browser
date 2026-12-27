@@ -158,6 +158,7 @@ function Open-Dash([IntPtr]$main) {
   }
   [IntPtr]::Zero
 }
+function Tab-Count([IntPtr]$main) { [int][U]::SendMessageW([U]::FindWindowExW($main, [IntPtr]::Zero, 'SysTabControl32', [NullString]::Value), 0x1304, [IntPtr]::Zero, [IntPtr]::Zero) }
 function Get-UpdateText($dash) { [U]::Text([U]::GetDlgItem($dash, 219)) }
 function Press($dash) { [U]::SendMessageW($dash, 0x0111, [IntPtr]218, [U]::GetDlgItem($dash, 218)) | Out-Null }
 function Wait-Text($dash, [string]$pattern, [int]$seconds) {
@@ -274,7 +275,14 @@ try {
     -not (Test-Path "$app\.old") -and (Test-Path "$app\.update\ready")
   $facts.zipRequests = @((Requests) -match '\.zip$').Count
 
-  # 6. Restart into the new version.
+  # 6. Restart into the new version, with two more tabs that must come back.
+  Set-Content -Encoding ascii "$work\srv\two.html" '<!doctype html><title>Another tab</title><p>page</p>'
+  foreach ($page in 'two', 'page') {
+    [U]::SendMessageW($p.MainWindowHandle, 0x0111, [IntPtr]105, [IntPtr]::Zero) | Out-Null; Start-Sleep -Milliseconds 800
+    [U]::SendMessageW([U]::GetDlgItem($p.MainWindowHandle, 110), 0x000C, [IntPtr]::Zero, (New-Object Text.StringBuilder "$base/$page.html")) | Out-Null
+    [U]::SendMessageW($p.MainWindowHandle, 0x0111, [IntPtr]104, [IntPtr]::Zero) | Out-Null; Start-Sleep -Milliseconds 1200
+  }
+  $facts.tabsBefore = Tab-Count $p.MainWindowHandle
   $t0 = Get-Date
   Press $dash
   $p.WaitForExit(20000) | Out-Null
@@ -295,6 +303,8 @@ try {
       $facts.statusNow = [U]::Text([U]::FindWindowExW($new.MainWindowHandle, [IntPtr]::Zero, 'msctls_statusbar32', [NullString]::Value))
       $facts.processesNow = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) } |
         ForEach-Object { "$($_.Name) $($_.ProcessId) of $($_.ParentProcessId), started $([int]($_.CreationDate - $t0).TotalMilliseconds) ms, cpu $([int](($_.KernelModeTime + $_.UserModeTime) / 10000)) ms, $($_.ThreadCount) threads, $([IO.Path]::GetDirectoryName($_.ExecutablePath).Substring($app.Length))" }) }
+    $facts.tabsAfter = Tab-Count $new.MainWindowHandle
+    $checks.all_tabs_come_back = $facts.tabsBefore -eq 3 -and $facts.tabsAfter -eq 3
     $dash2 = Open-Dash $new.MainWindowHandle
     Start-Sleep -Milliseconds 300
     $facts.newText = Get-UpdateText $dash2

@@ -1,0 +1,16 @@
+diff --git a/Source/WTF/wtf/win/RunLoopWin.cpp b/Source/WTF/wtf/win/RunLoopWin.cpp
+index 72843c0a03..c414e38f53 100644
+--- a/Source/WTF/wtf/win/RunLoopWin.cpp
++++ b/Source/WTF/wtf/win/RunLoopWin.cpp
+@@ -319,6 +319,11 @@ void RunLoop::TimerBase::start(Seconds interval, bool repeat)
+         m_runLoop->m_timers.removeFirstMatching([&] (TimerBase* t) -> bool {
+             return this == t;
+         });
++        // It may be due already and wait for its message. Fired from there it would leave its new entry in m_timers with a
++        // date of never: that holds up the timers behind it, and stop() would not take it out before the timer is destroyed.
++        m_runLoop->m_timersToFire.removeAllMatching([&] (TimerBase* t) -> bool {
++            return this == t;
++        });
+     }
+ 
+     m_isRepeating = repeat;

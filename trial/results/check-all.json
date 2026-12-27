@@ -1,14 +1,14 @@
 {
-    "date":  "2026-12-25T22:35:22",
-    "minutes":  7.9,
-    "passed":  43,
-    "total":  43,
-    "speed":  "JavaScript 69 ms, DOM 191 ms",
+    "date":  "2026-12-26T14:54:39",
+    "minutes":  8.8,
+    "passed":  49,
+    "total":  49,
+    "speed":  "JavaScript 62 ms, DOM 174 ms",
     "checks":  [
                    {
                        "name":  "apart",
                        "pass":  true,
-                       "seconds":  14
+                       "seconds":  13
                    },
                    {
                        "name":  "audio",
@@ -18,47 +18,52 @@
                    {
                        "name":  "audio-many",
                        "pass":  true,
-                       "seconds":  7
+                       "seconds":  9
                    },
                    {
                        "name":  "block",
                        "pass":  true,
-                       "seconds":  8
+                       "seconds":  6
                    },
                    {
                        "name":  "blur",
                        "pass":  true,
-                       "seconds":  23
+                       "seconds":  22
+                   },
+                   {
+                       "name":  "clear",
+                       "pass":  true,
+                       "seconds":  24
                    },
                    {
                        "name":  "cookie",
                        "pass":  true,
-                       "seconds":  13
+                       "seconds":  10
                    },
                    {
                        "name":  "cross-cookies",
                        "pass":  true,
-                       "seconds":  8
+                       "seconds":  26
                    },
                    {
                        "name":  "dashboard",
                        "pass":  true,
-                       "seconds":  98
+                       "seconds":  95
                    },
                    {
                        "name":  "downloads",
                        "pass":  true,
-                       "seconds":  84
+                       "seconds":  85
                    },
                    {
                        "name":  "drop",
                        "pass":  true,
-                       "seconds":  11
+                       "seconds":  12
                    },
                    {
                        "name":  "file",
                        "pass":  true,
-                       "seconds":  8
+                       "seconds":  10
                    },
                    {
                        "name":  "frames-change",
@@ -68,67 +73,77 @@
                    {
                        "name":  "frames-draw",
                        "pass":  true,
-                       "seconds":  54
+                       "seconds":  49
+                   },
+                   {
+                       "name":  "fullscreen-ends",
+                       "pass":  true,
+                       "seconds":  25
+                   },
+                   {
+                       "name":  "fullscreen-page",
+                       "pass":  true,
+                       "seconds":  19
                    },
                    {
                        "name":  "gpu",
                        "pass":  true,
-                       "seconds":  2
+                       "seconds":  4
                    },
                    {
                        "name":  "guards",
                        "pass":  true,
-                       "seconds":  7
+                       "seconds":  15
                    },
                    {
                        "name":  "import",
                        "pass":  true,
-                       "seconds":  37
+                       "seconds":  42
                    },
                    {
                        "name":  "library",
                        "pass":  true,
-                       "seconds":  15
+                       "seconds":  18
                    },
                    {
                        "name":  "mitigations",
                        "pass":  true,
-                       "seconds":  36
+                       "seconds":  11
                    },
                    {
                        "name":  "mixed-asks",
                        "pass":  true,
-                       "seconds":  42
+                       "seconds":  45
                    },
                    {
                        "name":  "mixed-parts",
                        "pass":  true,
-                       "seconds":  41
+                       "seconds":  44
                    },
                    {
                        "name":  "net",
                        "pass":  true,
-                       "seconds":  5
+                       "seconds":  4
                    },
                    {
                        "name":  "package",
                        "pass":  true,
-                       "seconds":  40
+                       "seconds":  39
                    },
                    {
                        "name":  "page",
                        "pass":  true,
-                       "seconds":  32
+                       "seconds":  33
                    },
                    {
                        "name":  "passwords",
                        "pass":  true,
-                       "seconds":  72
+                       "seconds":  74
                    },
                    {
                        "name":  "print",
                        "pass":  true,
-                       "seconds":  36
+                       "seconds":  34
                    },
                    {
                        "name":  "probe-gpu",
@@ -148,12 +163,12 @@
                    {
                        "name":  "repaint",
                        "pass":  true,
-                       "seconds":  38
+                       "seconds":  41
                    },
                    {
                        "name":  "revoked",
                        "pass":  true,
-                       "seconds":  28
+                       "seconds":  30
                    },
                    {
                        "name":  "save",
@@ -163,17 +178,33 @@
                    {
                        "name":  "security",
                        "pass":  true,
-                       "seconds":  10
+                       "seconds":  9
+                   },
+                   {
+                       "name":  "session-closed",
+                       "pass":  true,
+                       "seconds":  24,
+                       "rerun":  true
+                   },
+                   {
+                       "name":  "session-crash",
+                       "pass":  true,
+                       "seconds":  29
+                   },
+                   {
+                       "name":  "session-many",
+                       "pass":  true,
+                       "seconds":  31
                    },
                    {
                        "name":  "sites-danger",
                        "pass":  true,
-                       "seconds":  35
+                       "seconds":  38
                    },
                    {
                        "name":  "sites-password",
                        "pass":  true,
-                       "seconds":  70
+                       "seconds":  72
                    },
                    {
                        "name":  "sleep",
@@ -188,37 +219,37 @@
                    {
                        "name":  "tabs",
                        "pass":  true,
-                       "seconds":  45
+                       "seconds":  20
                    },
                    {
                        "name":  "theme",
                        "pass":  true,
-                       "seconds":  48
+                       "seconds":  52
                    },
                    {
                        "name":  "timer",
                        "pass":  true,
-                       "seconds":  12
+                       "seconds":  29
                    },
                    {
                        "name":  "tls",
                        "pass":  true,
-                       "seconds":  88
+                       "seconds":  37
                    },
                    {
                        "name":  "update",
                        "pass":  true,
-                       "seconds":  32
+                       "seconds":  60
                    },
                    {
                        "name":  "upload",
                        "pass":  true,
-                       "seconds":  40
+                       "seconds":  42
                    },
                    {
                        "name":  "video",
                        "pass":  true,
-                       "seconds":  13
+                       "seconds":  10
                    }
                ]
 }

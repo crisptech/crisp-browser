@@ -1,6 +1,6 @@
 //! Keyboard shortcuts and page zoom steps, kept apart from Win32 so they can be tested.
 
-use crate::win32::{VK_F3, VK_F4, VK_F5, VK_F6, VK_TAB};
+use crate::win32::{VK_DELETE, VK_F3, VK_F4, VK_F5, VK_F6, VK_F11, VK_TAB};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -13,6 +13,7 @@ pub enum Action {
     Print,
     SavePage,
     NewTab,
+    ReopenTab,
     CloseTab,
     FocusAddress,
     Reload,
@@ -24,6 +25,8 @@ pub enum Action {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    FullScreen,
+    DeleteData,
 }
 
 const OEM_PLUS: u16 = 0xBB;
@@ -46,6 +49,7 @@ pub fn shortcut(ctrl: bool, shift: bool, alt: bool, vk: u16) -> Option<Action> {
         (true, 0x4A) => Action::Downloads,           // Ctrl+J
         (true, 0x50) if !shift => Action::Print,     // Ctrl+P
         (true, 0x53) if !shift => Action::SavePage,  // Ctrl+S
+        (true, 0x54) if shift => Action::ReopenTab,  // Ctrl+Shift+T
         (true, 0x54) => Action::NewTab,              // Ctrl+T
         (true, 0x57) | (true, VK_F4) => Action::CloseTab, // Ctrl+W, Ctrl+F4
         (true, 0x4C) if shift => Action::FillPassword, // Ctrl+Shift+L
@@ -58,6 +62,8 @@ pub fn shortcut(ctrl: bool, shift: bool, alt: bool, vk: u16) -> Option<Action> {
         (true, OEM_PLUS | ADD) => Action::ZoomIn,
         (true, OEM_MINUS | SUBTRACT) => Action::ZoomOut,
         (true, 0x30 | NUMPAD0) => Action::ZoomReset, // Ctrl+0
+        (false, VK_F11) => Action::FullScreen,
+        (true, VK_DELETE) if shift => Action::DeleteData, // Ctrl+Shift+Del
         _ => return None,
     })
 }
@@ -105,6 +111,9 @@ mod tests {
         assert_eq!(s(true, false, VK_TAB), Some(Action::NextTab));
         assert_eq!(s(true, true, VK_TAB), Some(Action::PreviousTab));
         assert_eq!(s(true, false, 0x43), None, "Ctrl+C belongs to the page");
+        assert_eq!((s(true, false, 0x54), s(true, true, 0x54)), (Some(Action::NewTab), Some(Action::ReopenTab)));
+        assert_eq!((s(false, false, VK_F11), s(true, false, VK_F11)), (Some(Action::FullScreen), None));
+        assert_eq!((s(true, true, VK_DELETE), s(true, false, VK_DELETE), s(false, false, VK_DELETE)), (Some(Action::DeleteData), None, None));
     }
 
     #[test]

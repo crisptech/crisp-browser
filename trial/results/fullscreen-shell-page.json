@@ -1,0 +1,16 @@
+{
+    "date":  "2026-12-26T14:50:09",
+    "passed":  9,
+    "total":  9,
+    "checks":  {
+                   "a page cannot do it without a click":  true,
+                   "a click fills the screen":  true,
+                   "Crisp says whose page it is, above the page":  true,
+                   "the note goes, and comes back at the top of the screen":  true,
+                   "Esc ends it, and the page never sees the key":  true,
+                   "the same page can ask again":  true,
+                   "a maximized window comes back maximized":  true,
+                   "a video fills the screen":  true,
+                   "so does a frame of another site":  true
+               }
+}

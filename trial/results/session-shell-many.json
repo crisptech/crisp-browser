@@ -1,0 +1,11 @@
+{
+    "date":  "2026-12-26T14:55:50",
+    "passed":  4,
+    "total":  4,
+    "checks":  {
+                   "when chosen, every start opens the tabs of the last":  true,
+                   "20 tabs do not start 20 processes":  true,
+                   "a tab loads when it is chosen":  true,
+                   "with history off no tabs are written down":  true
+               }
+}

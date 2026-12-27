@@ -45,6 +45,17 @@ impl<T> Tabs<T> {
         at
     }
 
+    /// Puts a tab at place `i`, or at the end when there are fewer, and returns its index. The same tab stays
+    /// active.
+    pub fn insert(&mut self, i: usize, item: T) -> usize {
+        let at = i.min(self.items.len());
+        if at <= self.active && !self.items.is_empty() {
+            self.active += 1;
+        }
+        self.items.insert(at, item);
+        at
+    }
+
     /// Selects tab `i`. Returns false when it does not exist.
     pub fn select(&mut self, i: usize) -> bool {
         if i < self.items.len() {
@@ -88,6 +99,19 @@ mod tests {
         }
         t.select(active);
         t
+    }
+
+    #[test]
+    fn inserts_without_changing_the_shown_tab() {
+        let mut t = tabs(3, 1);
+        let shown = *t.get(t.active()).unwrap();
+        assert_eq!((t.insert(0, 10), t.active()), (0, 2));
+        assert_eq!((t.insert(2, 11), t.active()), (2, 3));
+        assert_eq!((t.insert(4, 12), t.active()), (4, 3));
+        assert_eq!((t.insert(99, 13), t.active()), (6, 3));
+        assert_eq!(t.get(t.active()), Some(&shown));
+        let mut empty = Tabs::new();
+        assert_eq!((empty.insert(5, 'a'), empty.active()), (0, 0));
     }
 
     #[test]

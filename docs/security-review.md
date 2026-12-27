@@ -10,9 +10,9 @@ Found something? Report it privately: [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| Version | [0.24.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.24.0), tag `v0.24.0` |
-| Zip | `crisp-0.24.0-win64.zip`, SHA-256 `d85053b3f8d658facea1fa9b5db55576ed14358b4d93f13a2dfc765b37457783` |
-| Engine | WebKit commit `68717c460405b4499a2c9317aa4be7b2ded8bb80` (2026-12-24) with the 51 patches in `patches/webkit/` |
+| Version | [0.25.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.25.0), tag `v0.25.0` |
+| Zip | `crisp-0.25.0-win64.zip`, SHA-256 `84fbd2954d449b801f88f8a993441acf48e544788d5b07adad44e43d1ed2cd01` |
+| Engine | WebKit commit `68717c460405b4499a2c9317aa4be7b2ded8bb80` (2026-12-24) with the 54 patches in `patches/webkit/` |
 | Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
 | System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
 
@@ -91,6 +91,8 @@ page, a local HTML file).
   handles out of a process that is not sandboxed.
 - A frame from another site draws only itself, and the page's contents are not in its process's memory.
 - A page process does not get another site's cookies, stored data or private pages from the network process.
+- A page gets the whole screen only after a click or a key. Crisp's note says whose page it is, in a window of the browser process above the
+  page's, and Esc is handled before the page sees it. Full screen ends before Crisp shows a message, a question or a warning.
 
 **Where**
 
@@ -100,12 +102,13 @@ page, a local HTML file).
 | Passing handles, and which peer to believe | 0013, 0014, 0024, 0025, 0047 | `Platform/IPC/win/ConnectionWin.cpp`, `Platform/IPC/win/BrokeredPeerProcesses.h` |
 | What a frame's process may send to the window | 0042 | `UIProcess/RemotePageDrawingAreaProxy.cpp`, `UIProcess/WebFrameProxy.cpp` |
 | Which site's data a page process gets | 0049 | `NetworkProcess/NetworkConnectionToWebProcess.cpp`, `NetworkProcess/NetworkResourceLoader.cpp`, `NetworkProcess/curl/NetworkDataTaskCurl.cpp`, `NetworkProcess/storage/NetworkStorageManager.cpp` |
+| Full screen: who may have it, and what ends it | 0052 | `UIProcess/win/PageClientImpl.cpp`, `UIProcess/API/C/WKPage.cpp`, `crates/crisp-shell/src/fullscreen.rs` and `page_wants_full_screen` in `browser.rs` |
 | Memory for the JIT, Control Flow Guard | 0012, 0011 | `wtf/win/OSAllocatorWin.cpp` in `Source/WTF`, `OptionsMSVC.cmake` in `Source/cmake` |
 | Access to the profile folder | none | `crates/crisp-shell/src/lowlabel.rs` |
 
 **Tests**
 
-| Test | Result with 0.24.0 |
+| Test | Result with 0.25.0 |
 |---|---|
 | `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
@@ -116,6 +119,7 @@ page, a local HTML file).
 | `trial\cross-shell.ps1`, parts `page`, `frame` and `saved` (needs the test hooks, see below) | 17, 10 and 10, all passed. With the check for hosted sites taken out, `frame` lets three private pages through |
 | `trial\mitigations-shell.ps1` | lists the protections Windows reports for each process |
 | `trial\frames-shell.ps1` | 22 of 22 |
+| `trial\fullscreen-shell.ps1` | 18 of 18 |
 | `trial\attack-shell.ps1` (needs the test hooks, see below) | 0 of 80 looks wrong; with the defences taken out, 80 and at least 51 of 80 |
 
 **Fixed in 0.23.2, and new** (we found these by reading the code for this brief; whether the fixes hold is worth the most)
@@ -189,7 +193,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.24.0 |
+| Test | Result with 0.25.0 |
 |---|---|
 | `trial\file-shell.ps1` | 6 of 6 |
 | `trial\file-shell.ps1 -Part ask` (needs the test hooks, see below) | 8 of 8 (0.23.3: 7) |
@@ -238,7 +242,7 @@ The second one asks the browser process for a private file in the name of every 
 
 **Tests**
 
-| Test | Result with 0.24.0 |
+| Test | Result with 0.25.0 |
 |---|---|
 | `trial\passwords-shell.ps1` | 31 of 31 |
 | `trial\import-shell.ps1` (with a stand-in for Windows' answer, in the test build only) | 25 of 25 |
@@ -259,6 +263,8 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
   right one. It has not been tried with a PIN or with an account that has no password.
 - "Fill in" does not ask, so someone at the unlocked PC can fill a password in on its site and read it there.
 - The settings file that turns the question off is in `Private`, where any program that runs as the user can change it.
+- The addresses and titles of the open tabs are in `Private\tabs.bin` while Crisp runs, encrypted with DPAPI like the history (`crates/crisp-shell/src/session.rs`).
+  Any program that runs as the user can read them there. With history turned off they are written only for an update's restart.
 - An exported file is plain text. Deleting it does not overwrite it on the disk.
 - A script that a hostile page got to run on the right site can read what is filled in there.
 - Cookie names and sites are not encrypted, only the values.
@@ -288,9 +294,9 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 **Tests**
 
-| Test | Result with 0.24.0 |
+| Test | Result with 0.25.0 |
 |---|---|
-| `trial\update-shell.ps1` | 16 of 16 |
+| `trial\update-shell.ps1` | 17 of 17 |
 | `trial\package-shell.ps1` | 9 of 9 |
 
 **Known gaps**
@@ -317,7 +323,7 @@ the same button fetches; `crisp-known.bin` changes only with Crisp.
 
 **Tests**
 
-| Test | Result with 0.24.0 |
+| Test | Result with 0.25.0 |
 |---|---|
 | `trial\revoked-shell.ps1` | 8 of 8 |
 | `trial\sites-shell.ps1` | 41 of 41 |

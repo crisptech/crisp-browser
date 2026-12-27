@@ -189,6 +189,21 @@ pub fn titled(url: &str, title: &str) -> bool {
     with(|d| d.keep && { d.history.set_title(url, title); d.history.needs_saving() }) == Some(true)
 }
 
+/// Whether the user wants history to be kept. The open tabs are written down only then, too.
+pub fn keeps() -> bool {
+    with(|d| d.keep) == Some(true)
+}
+
+/// Deletes all of history.
+pub fn clear_history() -> std::io::Result<()> {
+    let done = with(|d| {
+        d.familiar.clear();
+        d.history.clear()
+    });
+    refresh(View::History);
+    done.unwrap_or(Ok(()))
+}
+
 /// Writes history if it changed. A failure is not shown: it is tried again after the next page.
 pub fn save() {
     with(|d| {
@@ -290,7 +305,7 @@ fn edit(owner: HWND, old: Option<&Bookmark>, new: Bookmark) {
     let caption = if old.is_some() { "Change bookmark" } else { "Bookmark this page" };
     let folder = folder_text(&start.folder);
     let folders = with(|d| bookmarks::folders(d.bookmarks.list())).unwrap_or_default();
-    let fields = [Field { label: "&Name:", value: &start.title, choices: None }, Field { label: "&Folder:", value: &folder, choices: Some(&folders) }];
+    let fields = [Field::text("&Name:", &start.title), Field { choices: Some(&folders), ..Field::text("&Folder:", &folder) }];
     let Some(answer) = ask(owner, caption, &start.url, &fields) else { return };
     let name = bookmarks::one_line(&answer[0]);
     // Left as it was, a folder name with a slash in it stays one name.
@@ -729,7 +744,7 @@ fn edit_login(w: &Win, site: &str, user: &str) {
     let Some(old) = password(site, user) else {
         return notice(w.hwnd, "Windows cannot open this password at the moment. It was left as it is.");
     };
-    let fields = [Field { label: "&Name:", value: user, choices: None }, Field { label: "&Password:", value: old.text(), choices: None }];
+    let fields = [Field::text("&Name:", user), Field::text("&Password:", old.text())];
     let Some(answer) = ask(w.hwnd, "Saved password", &format!("{}\n\nAnyone who can see your screen can read this. OK saves what you change.", passwords::shown(site)), &fields) else { return };
     let mut answer = answer.into_iter();
     let (name, new) = (answer.next().unwrap_or_default().trim().to_string(), Secret::new(answer.next().unwrap_or_default()));
@@ -914,15 +929,14 @@ fn export(w: &Win) {
 }
 
 fn clear(w: &Win) {
-    let text = "Delete the whole history? This cannot be undone.\n\nCookies and what sites keep on this PC are not touched, so you stay signed in.";
+    let text = "Delete the whole history? This cannot be undone. Crisp also forgets the tabs you closed.\n\nCookies and what sites keep on this PC are not touched, so you stay signed in. To delete those, choose Delete browsing data in the Menu.";
     if !ask::confirm(w.hwnd, text, "Delete history", "Cancel") {
         return;
     }
-    if let Some(Err(e)) = with(|d| d.history.clear()) {
+    if let Err(e) = clear_history().and(browser::forget_closed_tabs()) {
         notice(w.hwnd, &format!("The history file could not be deleted: {e}"));
     }
     browser::new_tab_pages_changed();
-    refresh(w.view);
 }
 
 fn set_keep(w: &Win) {
@@ -937,6 +951,7 @@ fn set_keep(w: &Win) {
     if let Some(Err(e)) = saved {
         notice(w.hwnd, &format!("The choice could not be saved: {e}"));
     }
+    browser::save_tabs();
     browser::new_tab_pages_changed();
     refresh(w.view);
 }

@@ -61,9 +61,13 @@ webkit_api! {
     WKWebsiteDataStoreConfigurationSetCacheStorageDirectory: fn(Ref, Ref);
     WKWebsiteDataStoreConfigurationSetServiceWorkerRegistrationDirectory: fn(Ref, Ref);
     WKWebsiteDataStoreCreateWithConfiguration: fn(Ref) -> Ref;
+    // Patch 0052: deletes site data (cookies included), stored copies or both, for all sites. The answer is the
+    // number of sites that still have something.
+    WKWebsiteDataStoreRemoveAllData: fn(Ref, bool, bool, *const c_void, unsafe extern "C" fn(u64, *const c_void));
     WKPreferencesCreate: fn() -> Ref;
     WKPreferencesSetAcceleratedCompositingEnabled: fn(Ref, bool);
     WKPreferencesSetTabsToLinks: fn(Ref, bool);
+    WKPreferencesSetFullScreenEnabled: fn(Ref, bool);
     WKPreferencesSetStorageBlockingPolicy: fn(Ref, i32);
     WKPreferencesSetExperimentalFeatureForKey: fn(Ref, bool, Ref);
     WKPageConfigurationCreate: fn() -> Ref;
@@ -144,6 +148,10 @@ webkit_api! {
     WKPageFindString: fn(Ref, Ref, u32, u32);
     WKPageHideFindUI: fn(Ref);
     WKPageSetPageFindClient: fn(Ref, *const c_void);
+    // Full screen. Patch 0052 makes the client WebKit has for its own tests work on Windows.
+    WKPageSetFullScreenClientForTesting: fn(Ref, *const c_void);
+    WKPageRequestExitFullScreen: fn(Ref);
+    WKBooleanCreate: fn(bool) -> Ref;
     WKPageSetPageContextMenuClient: fn(Ref, *const c_void);
     WKArrayGetSize: fn(Ref) -> usize;
     WKArrayGetItemAtIndex: fn(Ref, usize) -> Ref;
@@ -414,6 +422,14 @@ pub struct ContextMenuClientV2 {
     pub slots: [*const c_void; 4],
 }
 
+/// WKPageFullScreenClientV0: the page asks, it began, it is over, it began to end (with a listener to answer).
+#[repr(C)]
+pub struct FullScreenClientV0 {
+    pub version: i32,
+    pub client_info: *const c_void,
+    pub slots: [*const c_void; 4],
+}
+
 /// WKFindOptions.
 pub mod find {
     pub const CASE_INSENSITIVE: u32 = 1;
@@ -440,6 +456,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<DownloadClientV0>(), 16 + 6 * 8);
         assert_eq!(std::mem::size_of::<FindClientV0>(), 16 + 3 * 8);
         assert_eq!(std::mem::size_of::<ContextMenuClientV2>(), 16 + 4 * 8);
+        assert_eq!(std::mem::size_of::<FullScreenClientV0>(), 16 + 4 * 8);
     }
 
     #[test]

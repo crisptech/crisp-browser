@@ -1,0 +1,18 @@
+diff --git a/Source/WebCore/platform/graphics/DisplayRefreshMonitorClient.cpp b/Source/WebCore/platform/graphics/DisplayRefreshMonitorClient.cpp
+index 95743141a6..db3ba314a3 100644
+--- a/Source/WebCore/platform/graphics/DisplayRefreshMonitorClient.cpp
++++ b/Source/WebCore/platform/graphics/DisplayRefreshMonitorClient.cpp
+@@ -55,8 +55,12 @@ void DisplayRefreshMonitorClient::fireDisplayRefreshIfNeeded(const DisplayUpdate
+     if (!m_scheduled)
+         return;
+ 
+-    if (!displayUpdate.relevantForUpdateFrequency(m_preferredFramesPerSecond))
++    if (!displayUpdate.relevantForUpdateFrequency(m_preferredFramesPerSecond)) {
++        // The monitor has forgotten that somebody waits. Without a new request it stops at the next update, and this
++        // client would wait for ever, because it takes itself for scheduled and never asks again.
++        DisplayRefreshMonitorManager::sharedManager().scheduleAnimation(*this);
+         return;
++    }
+ 
+     m_scheduled = false;
+     displayRefreshFired();

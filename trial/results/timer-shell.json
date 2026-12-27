@@ -1,5 +1,6 @@
 {
     "checks":  {
+                   "a page goes on drawing after its window was closed":  true,
                    "a frame in which nothing changes":  true,
                    "a frame in which a word changes":  true,
                    "a message the page sends itself":  true,
@@ -15,12 +16,12 @@
                "frame":  0,
                "word":  1,
                "message":  0.02,
-               "short":  6.66,
+               "short":  6.4,
                "ten":  12,
                "fifty":  52,
                "early":  0,
                "busy":  12,
                "textRate":  60,
-               "animationRate":  58
+               "animationRate":  59
            }
 }

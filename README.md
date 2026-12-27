@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-25 with WebKit commit 68717c460 (0.24.0):
+All of these checks passed again on 2026-12-26 with WebKit commit 68717c460 (0.25.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -32,14 +32,16 @@ All of these checks passed again on 2026-12-25 with WebKit commit 68717c460 (0.2
 | Revoked certificates | **Checked on this PC, with gaps.** Crisp carries a list of 8,382,100 revoked certificates and looks every site up in it, so nobody is told which sites you visit. revoked.badssl.com is refused, with no way past it (it loaded up to 0.14.0). Of 146 test sites that certificate companies keep with a revoked certificate, the list catches 121; it flags none of their 150 test sites with a good one. **Gaps:** certificates issued by Google (YouTube, Discord and Notion use them) are not covered, because Crisp never contacts Google, and the list is only as new as your last update: when we measured it on 2026-12-19, 9% of the entries were less than a week old. See "Revoked certificates" below. | Partly checked |
 | Downloaded files | Never opened by Crisp. Each is marked as coming from the internet before its first byte arrives, so Windows can warn before running it (not on FAT or exFAT disks, which cannot hold the mark). Incomplete files are deleted. The network process can only write to the one file the browser process created for it (`trial\downloads-shell.ps1`, 29 of 29). A file from a site on the list of dangerous ones asks first. **Gap:** the files themselves are not checked against a list of known malware, beyond what your antivirus does. | Marked, and checked with Safe Browsing |
 | Uploaded files | Only the files you pick, never their folder. The browser process opens each one for reading and hands it to the network process, which still cannot open your files itself. A page cannot open the file window without a click, and a file that changed after you picked it is not sent (`trial\upload-shell.ps1`, 26 of 26; on 0.16.0 picked files never reached the page). | Picked files only |
-| Bookmarks and history | Kept on this PC only, in a `Private` folder of the profile that the sandboxed network process can neither read nor write (`crisp-guard probe --dir`; it can in the rest of the profile). History is encrypted with Windows DPAPI for your account. Bookmarks are a plain HTML file, so other programs running as you can read them. Address bar suggestions come from these two files only: nothing you type is sent anywhere until you press Enter (`trial\library-shell.ps1`, 21 of 21; 3 of 21 on 0.16.0, all of them checks that pass when the feature is missing). | Kept on the PC; synced through Brave's servers if you turn Brave Sync on |
+| Bookmarks and history | Kept on this PC only, in a `Private` folder of the profile that the sandboxed network process can neither read nor write (`crisp-guard probe --dir`; it can in the rest of the profile). History is encrypted with Windows DPAPI for your account. Bookmarks are a plain HTML file, so other programs running as you can read them. The open tabs are kept there too, encrypted in the same way, so that they can come back after a crash or an update (`trial\session-shell.ps1`, 15 of 15); a normal end of Crisp deletes them unless you chose tabs at every start. Address bar suggestions come from history and bookmarks only: nothing you type is sent anywhere until you press Enter (`trial\library-shell.ps1`, 21 of 21; 3 of 21 on 0.16.0, all of them checks that pass when the feature is missing). | Kept on the PC; synced through Brave's servers if you turn Brave Sync on |
 | Saved passwords | Kept on this PC only, in `Private\passwords.bin`, encrypted with Windows DPAPI for your account, sites and user names included; each password is encrypted once more by itself and opened only to be filled in, shown or compared. Offered only after you sign in, and only on HTTPS pages (and servers on this PC). Filled in only after you click, and only on the exact site it was saved for: same host name and port. The page's own scripts cannot see or reach the part of Crisp that fills the form. In 20 seconds of pressing "Fill in" while two sites kept replacing each other, the right one got its password and the other never did (`trial\passwords-shell.ps1`, 31 of 31). Since 0.24.0 Windows asks who is there before Crisp shows a password or exports them (`trial\import-shell.ps1`, 25 of 25). **Gaps:** as with cookies, other programs running as you can ask Windows to open the file; the question does not stop them. Someone at your unlocked PC can still have a password filled in on its site. The checks answer the question with a stand-in. Windows' real one was tried by hand once, on 2026-12-25, with a Windows password: Cancel, a wrong one, then the right one. A PIN has not been tried (this PC has none). A script a hostile page managed to run on the right site can read what you fill in there, as in other browsers. No one outside Crisp Tech has checked this code. | Encrypted; synced if you turn Brave Sync on |
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". | Yes |
 | Plain HTTP on HTTPS pages | **Blocked, or asked first.** Of 33 ways a page can ask for a part (scripts, styles, pictures, video, frames, sockets, workers and more) none got through over plain HTTP, whether asked for directly, through a redirect or from nested frames; pictures, video and sound are tried over HTTPS instead. Data that a page sends while you leave it, and requests a page waits for (synchronous XMLHttpRequest), no longer follow a redirect to plain HTTP (4 of 4 kinds did in 0.18.0). A form or a download that would go over plain HTTP asks first, with "Do not send" or "Do not save" chosen (0.18.0 never asked). `trial\mixed-shell.ps1`, 33 of 33. **Gap:** on a page that is not secure itself, a file that passes a plain site inside a frame, or from a link that says "download", is not asked about when a secure site delivers it. Nor is a form that puts what you typed into the address (a search, for example) when the secure site it went to sends you on to a plain one. | Not measured |
 | Phishing and malware warnings | **On this PC, with gaps.** Crisp looks every page and frame up in a list of 870,079 dangerous names it carries, and shows a warning instead of opening one (`trial\sites-shell.ps1`, 41 of 41). It also notes when a site that is not among the million best-known asks for a password. Nobody is told which sites you visit. **Gaps:** phishing sites last hours to days, and the list is only as new as your last update. Of the sites CERT Polska reported in one day, that day's list had 96.8% and the list of the day before 0.9%; for the rest there is only the note. Pictures and scripts that a good page loads from a dangerous site are not checked. See "Dangerous sites" below. | Yes, with Safe Browsing, renewed all the time |
 | Other sites' cookies | **Blocked.** What a page loads from another site (ads, trackers, embedded players) takes no cookies along and can set none, and a frame of another site does not see what that site stored when you visited it (`trial\cross-shell.ps1 -Part cookies`, 12 of 12; 0.23.3 let all of them through except cookies marked SameSite). The price: a few embedded sign-ins, comment boxes and players do not know you. Pages you go to yourself keep their cookies, and a frame that is sent back to the site of its page is signed in there. | Blocked |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
-| Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 16 of 16 on this PC). An old update file that is sent again is noticed from 0.23.4 on, with a limit (see "Updates"). 0.9.0 is the first version with the signing key built in and the first published release; 0.8.0 and older cannot update themselves. 0.9.1 is the first update a copy can receive. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
+| Deleting what sites stored | Yes, for all sites at once: cookies, site storage, databases, service workers and stored copies of pages. Checked in the page and by searching the profile's files, with a second page that never stopped writing (`trial\clear-shell.ps1`, 10 of 10; up to 0.24.0 the only way was to delete the profile folder by hand). Not for a single site or a time span. | Yes, also for one site or the last hour |
+| Full screen | A page gets it only after a click or a key. Crisp says whose page it is in a window of its own that the page cannot cover or reach, and Esc ends it before the page sees the key (`trial\fullscreen-shell.ps1`, 18 of 18). | Similar |
+| Security updates | **From 0.9.0, when you ask.** Crisp installs a signed update when you press "Check for updates" in the privacy dashboard (see "Updates" below; `trial\update-shell.ps1`, 17 of 17 on this PC). An old update file that is sent again is noticed from 0.23.4 on, with a limit (see "Updates"). 0.9.0 is the first version with the signing key built in and the first published release; 0.8.0 and older cannot update themselves. 0.9.1 is the first update a copy can receive. WebKit is a development snapshot, as are the bundled curl 8.23.0, LibreSSL, SQLite 3.53.4 and libxml2 2.15.4; filter lists update only with Crisp. | Automatic |
 | Contact with Google | 0 connections (crisp-guard) | 0 in the same check |
 | Connections when idle | 0 in 5 minutes (engine trial, our WebKit build) | 10 servers |
 
@@ -73,7 +75,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.24.0: 119 files, 107.2 MB zipped, 226.1 MB unpacked): `crisp.exe`,
+- Contents (0.25.0: 119 files, 107.2 MB zipped, 226.1 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -82,7 +84,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,722 places in 0.24.0), so the zip does not carry the builder's
+  path of the same length (3,722 places in 0.25.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -114,8 +116,8 @@ network). Pressing the button:
    starts new page processes (a new tab, a tab waking from sleep) from the files on disk, so
    they must stay the old version while the old browser runs. Then the old files move to
    `.old` and the new ones in; if a move fails, every move is undone and the old version stays.
-   Filter lists you added to `filters\` stay. "Restart now" starts the new version on the page
-   you were looking at; it waits for the old one to close, then deletes `.old`.
+   Filter lists you added to `filters\` stay. "Restart now" starts the new version with all
+   your tabs (up to 0.24.0 only the one you were looking at); it waits for the old one to close, then deletes `.old`.
 
 When Crisp is already the newest version, the same button then asks github.com for the newest lists
 of revoked certificates and of dangerous sites (`crisp-revoked.txt`, `crisp-dangerous.txt` and their
@@ -130,14 +132,14 @@ a file has no date, a date in the future, or was signed more than 30 days ago, C
 this is the newest version. **Limit:** someone who can answer for github.com and sends a file that is less than 30 days old, but not older
 than the one Crisp saw last, is not noticed.
 
-Checked by `trial\update-shell.ps1` (16 of 16, about 1 minute, on an unpacked zip with a
+Checked by `trial\update-shell.ps1` (17 of 17, about 1 minute, on an unpacked zip with a
 throwaway test key and a server on 127.0.0.1): the zip's crisp.exe carries the key in
 `update-key.pub` and shows the button (not pressed); nothing is
 requested before the button; a changed update file, a zip with one byte changed and a signed
 zip with a `../` entry are all refused with the files unchanged; the real update (96.7 MB)
 checks in 117 ms and downloads, checks and unpacks in 1.1 s without touching the running
 copy's files; "Restart now" puts it in, keeps a user's filter list and starts the new version
-in 0.66 s on the same page, which then removes the old files; a second update goes in when
+in 0.5 s with the same three tabs, and it then removes the old files; a second update goes in when
 Crisp is simply closed; older lists are not offered, a changed one is refused without keeping the
 other from being checked, and newer ones go in and are used after the restart. A test against github.com itself
 (`cargo test -p crisp-shell -- --ignored`, 1.9 s) fetches the published release's update file
@@ -444,12 +446,31 @@ Keyboard: Tab goes through a page's links and fields, then the toolbar buttons a
 back to the page; Shift+Tab goes the other way. F10 or Alt+M opens the Menu. In Crisp's other windows,
 Alt and an underlined letter goes to that button or field.
 
-Keys: Ctrl+T new tab, Ctrl+W or Ctrl+F4 close tab, Ctrl+Tab and Ctrl+Shift+Tab switch tabs,
+Full screen: a video or page that asks for it after a click gets the whole screen, and F11 gives it to any page. Esc or F11 ends it. A page
+that fills the screen could draw a browser of its own, so Crisp says at the top whose page it is, in a window that the page cannot
+reach ("example.com is full screen. Press Esc to leave."). The note goes after five seconds and comes back when the mouse goes to the top
+of the screen. Esc works even when the page wants to keep the key. Full screen also ends when Crisp has something to say or
+ask, and when another tab, page or window opens.
+
+Tabs that come back: Ctrl+Shift+T (or "Reopen closed tab" in the Menu) brings back the last 10 tabs you closed, with Back and
+Forward. "Restart now" after an update brings back all tabs. After a crash Crisp asks first: "Open the 5 tabs from last time?". It never
+does that by itself, so a page that crashes Crisp cannot do it again and again. "Open the tabs from last time at every start" in
+the Menu is off at first. The tabs are kept in the `Private` folder, encrypted for your Windows account, and load only when you
+choose them. Back and Forward do not survive a restart. With history turned off nothing is written, except for the moment
+of an update's restart.
+
+Delete browsing data (Ctrl+Shift+Del, or in the Menu): cookies and site data (you will be signed out everywhere), stored copies of pages
+and pictures, and, if you tick it, history and closed tabs. It goes for all sites and cannot be undone. Every page is closed
+first and the one you see is loaded again, because an open page could write its data straight back; text you typed there is lost. Crisp
+says "Deleted" only after it has looked whether something is left. Bookmarks, saved passwords, settings and downloaded files stay.
+There is no "last hour" and no single site yet.
+
+Keys: Ctrl+T new tab, Ctrl+W or Ctrl+F4 close tab, Ctrl+Shift+T reopen closed tab, Ctrl+Tab and Ctrl+Shift+Tab switch tabs, F11 full screen,
 Ctrl+L, Alt+D or F6 address bar, Enter go, Esc undo typing, F5 or Ctrl+R reload,
 Alt+Left and Alt+Right back and forward, Ctrl+Shift+L fill in the saved password, Ctrl+F find, F3 and Shift+F3 (or Ctrl+G and
 Ctrl+Shift+G) next and previous match, Ctrl and plus, minus or the mouse wheel zoom, Ctrl+0
 actual size, Ctrl+D bookmark this page, Ctrl+Shift+O bookmarks, Ctrl+H history, Ctrl+J
-downloads, Ctrl+P print, Ctrl+S save the page, Ctrl+Shift+D privacy dashboard. The Menu button lists most of them.
+downloads, Ctrl+P print, Ctrl+S save the page, Ctrl+Shift+D privacy dashboard, Ctrl+Shift+Del delete browsing data. The Menu button lists most of them.
 
 Forms and files without encryption: when a secure (HTTPS) page is about to send what you typed over plain HTTP,
 or a file comes over plain HTTP, Crisp asks first. "Do not send" and "Do not save" are chosen, so Enter is the
@@ -494,7 +515,7 @@ same format.
 
 History: the History window (Ctrl+H) lists the pages you opened, newest first, to search, open or
 delete. It keeps 90 days and at most 10,000 pages. A page that changes its own address while you use
-it (a map you drag) leaves one entry. "Clear history..." deletes it; cookies and site data stay, so you
+it (a map you drag) leaves one entry. "Clear history..." deletes it and forgets the tabs you closed; cookies and site data stay, so you
 stay signed in. Untick "Keep history on this PC" and no page is kept.
 
 Passwords: after you sign in to a site, a bar at the bottom offers to save the password. You can correct
@@ -552,9 +573,10 @@ VP9 or VP8 and Opus, for example) play inside the page sandbox, decoded on the g
 when it can. VP9, AV1 and HEVC use the free or paid decoders Windows installs from the
 Microsoft Store when they are present (most Windows 10 and 11 PCs have VP9). YouTube and
 other sites that stream through Media Source Extensions play H.264 video with AAC sound
-(fragmented MP4, decoded by the processor inside the page sandbox). Not yet for video: VP9,
-AV1 and Opus through Media Source (YouTube offers H.264 instead), playback speeds other than
-1x with sound (they play silently), and full screen.
+(fragmented MP4, decoded by the processor inside the page sandbox). A 1080p video in full screen ran at 61 frames per second; scaled down in
+the window it takes a whole processor core and pages draw only about 40 times per second meanwhile (0.24.0: the same). Not yet for video: VP9,
+AV1 and Opus through Media Source (YouTube offers H.264 instead), and playback speeds other than
+1x with sound (they play silently).
 
 Not yet: folder uploads, element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
 started from the dashboard (run `crisp-guard idle` for now).
@@ -702,7 +724,8 @@ Security checks (the results feed the "Security status" table above):
 - `trial\attack-shell.ps1` and `trial\frames-shell.ps1 -Dpi 120|144` need an engine built with test hooks
   (`python trial\engine-hooks.py on`, build, test, `off`, build again). The first plays a frame that was taken over and tries to draw over the page
   and over other frames; the second draws for a screen at 125% or 150%. `trial\loss-shell.ps1 -Folder <folder>` needs it too: the GPU process
-  ends itself at an exact tile, painting or picture, twice in a row, and the page has to come back whole (24 points used, about 4 seconds each).
+  ends itself at an exact tile, painting or picture, twice in a row, and the page has to come back whole (24 points used, about 4 seconds each). One of about 170 pages
+  stayed empty in the tests for 0.25.0; it could not be repeated in 144 more, and the cause is not known.
   Never ship an engine with the hooks in it.
 - `trial\drop-shell.ps1`: what Crisp says when a connection fails (10 checks, about 10 seconds): a local server hangs up
   in four ways and refuses or offers outdated encryption in four others.
@@ -715,6 +738,12 @@ Security checks (the results feed the "Security status" table above):
   two files read and sent in every way a page can, an empty file, the file types a page asks for, a
   form, Cancel, a file changed after it was picked, and a page that tries to open the file window
   without a click. Files only come from a temporary folder.
+- `trial\fullscreen-shell.ps1`: full screen for pages, videos, frames of other sites and F11, what ends it, and that the window comes back
+  as it was (18 checks, about 30 seconds in two halves side by side).
+- `trial\session-shell.ps1`: closed tabs, the question after a crash, every start when that is chosen, and history turned off (15 checks,
+  about 30 seconds in three parts side by side). The restart after an update is in `trial\update-shell.ps1`.
+- `trial\clear-shell.ps1`: a page stores something of every kind, and after "Delete browsing data" neither the page nor a search of the
+  profile's files finds any of it, though another page never stops writing (10 checks, about 35 seconds).
 - `trial\library-shell.ps1`: bookmarks, history and address bar suggestions (21 checks, about 15
   seconds), with a made-up bookmarks file to import, and whether the network process can open the
   private folder.
@@ -788,7 +817,8 @@ Security checks (the results feed the "Security status" table above):
   Media Source, from `trial\media\colors-v.mp4` and `colors-a.mp4` appended by the page; `-Clip many`
   opens and closes ten muted videos next to the tone, which must stay as quiet as it is.
 - `trial\timer-shell.ps1`: whether timers and messages in a page arrive on time, and whether a page that keeps
-  changing stays at about 60 frames per second (10 checks, about 10 seconds; 0.19.0 passes 3).
+  changing stays at about 60 frames per second and goes on drawing after a window it opened was closed (11 checks, about 40 seconds;
+  0.19.0 passes 3 of the first 10).
 - `trial\speedometer.ps1`: Speedometer 3.1 from browserbench.org in Crisp or Brave, with the time spent in scripts
   and after them (about 40 seconds). Needs the `automation` build. See [docs/perf/0.20.0-speed.md](docs/perf/0.20.0-speed.md).
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
@@ -1065,6 +1095,15 @@ with a site's cookies waits until the process that asked is replaced by the site
 0050 ends the access to a local file's drive when the tab leaves the file. It is worked out each time a file is asked for.
 
 0051 takes out the part that opened a port for WebKit's remote inspector when an environment variable asked for it.
+
+0052 gives the Windows port full screen: the engine asks the browser, which owns the window. It also makes deleting all cookies work: the
+curl port did nothing and reported success.
+
+0053 keeps pages drawing. The clock that tells pages when to draw forgot one that draws at half speed, as pages behind other windows do. When no
+other page asked, it stopped, and that page waited for ever: after a page's window was closed, the page behind it could stay frozen.
+
+0054 takes a timer that is started again while it is already due out of the list of due ones. It stayed in the other list with a date
+of never, held up timers behind it, and was not taken out of the list when it was destroyed.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows

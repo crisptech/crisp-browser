@@ -1,0 +1,17 @@
+{
+    "date":  "2026-12-26T14:53:05",
+    "passed":  10,
+    "total":  10,
+    "checks":  {
+                   "the page stored something of every kind":  true,
+                   "asks what to delete, and warns":  true,
+                   "Enter means Cancel, and nothing is deleted":  true,
+                   "deletes it and says so":  true,
+                   "the page finds nothing afterwards, though another one never stopped writing":  true,
+                   "nothing of it is left on the disk":  true,
+                   "passwords, bookmarks and settings are as they were":  true,
+                   "history stays unless it is ticked":  true,
+                   "history alone":  true,
+                   "still gone after a restart":  true
+               }
+}
