@@ -139,7 +139,7 @@ index 3330b2559d..db32bb3aef 100644
  #endif
  
 diff --git a/Source/WebKit/Platform/IPC/StreamServerConnection.cpp b/Source/WebKit/Platform/IPC/StreamServerConnection.cpp
-index e96faaf65f..1df77559ed 100644
+index a8545cab08..50a34324fe 100644
 --- a/Source/WebKit/Platform/IPC/StreamServerConnection.cpp
 +++ b/Source/WebKit/Platform/IPC/StreamServerConnection.cpp
 @@ -43,7 +43,11 @@ RefPtr<StreamServerConnection> StreamServerConnection::tryCreate(Handle&& handle
@@ -156,7 +156,7 @@ index e96faaf65f..1df77559ed 100644
  #if ENABLE(IPC_TESTING_API)
      if (params.ignoreInvalidMessageForTesting)
 diff --git a/Source/WebKit/Platform/IPC/StreamServerConnection.h b/Source/WebKit/Platform/IPC/StreamServerConnection.h
-index 3f30a82968..7e319222d9 100644
+index e84f83215c..826f197144 100644
 --- a/Source/WebKit/Platform/IPC/StreamServerConnection.h
 +++ b/Source/WebKit/Platform/IPC/StreamServerConnection.h
 @@ -62,6 +62,10 @@ struct StreamServerConnectionParameters {

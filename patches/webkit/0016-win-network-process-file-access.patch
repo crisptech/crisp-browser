@@ -1,8 +1,8 @@
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index 06d14e05c8..2c4921e077 100644
+index c64b4539b5..5f58fe80bf 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-@@ -1575,6 +1575,26 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
+@@ -1579,6 +1579,26 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
      return false;
  }
  
@@ -95,7 +95,7 @@ index caed22ded1..5467694e1c 100644
      m_redirectResponse = redirectResponse;
      if (!m_firstResponseURL.isValid())
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
-index a2ba4f80da..29c1c8baa6 100644
+index 0fcc84a9c3..5fe98f0051 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
 @@ -2378,11 +2378,47 @@ static std::optional<URL> storageClassBaseURL(const URL& url)

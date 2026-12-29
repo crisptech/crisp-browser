@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.25.2 - 2026-12-28
+
+- Newer WebKit: the engine that shows web pages is now from 2026-12-28, 141 changes newer than the one in 0.25.1. The titles of two sound
+  like security. One is about a check Crisp relies on too: the process that keeps your cookies now turns away a page process that asks for
+  cookies with an invalid address. The sandbox checks give the same results as before. Speed is the same:
+  Speedometer 3.1, both versions at the same moment in 8 rounds, gives 1.006 times the score of 0.25.1 on average (0.95 to 1.06).
+- It is the third WebKit update in a row that is at most a day old, so one more of the six conditions for removing the warning about real
+  accounts is met. The one that is left: someone outside Crisp Tech has to look for holes.
+- The list of revoked certificates is new, from 2026-12-28: 8,364,380 certificates, before 8,382,100. It catches 121 of 145 test
+  sites with a revoked certificate and none of 149 with a good one.
+- The list of dangerous sites is new, from 2026-12-28: 867,757 names, before 870,079. Such sites come and go, so the number can fall.
+- For developers: `trial\fonts-shell.ps1` checks that fonts with many weights in one file are measured and drawn as a page asks (11 checks;
+  all its numbers are the same in 0.25.1). All 55 patches still apply; the content of 54 did not change.
+  The site list no longer clicks on a video that plays by itself: YouTube now pauses it then, in 0.25.1 as well. With that,
+  29 of the 30 sites show their real page; PayPal asks automated browsers to prove that they are human.
+
 ## 0.25.1 - 2026-12-27
 
 - A 1080p video shown smaller in the window no longer keeps a processor core busy. The process that draws takes 23 seconds of processor

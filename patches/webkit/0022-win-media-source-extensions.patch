@@ -3538,7 +3538,7 @@ index e0903afff7..0673d98ede 100644
      return factories;
  }
 diff --git a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
-index 5b0a63e767..819282de0e 100644
+index feab4d5d48..f4c1e935cf 100644
 --- a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
 +++ b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
 @@ -3330,6 +3330,7 @@ enum class WebCore::MediaPlayerMediaEngineIdentifier : uint8_t {

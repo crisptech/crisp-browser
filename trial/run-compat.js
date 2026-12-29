@@ -79,7 +79,10 @@ async function runSite(d, site, shotDir) {
       if (c.clickFirst) {
         // Some players (YouTube) only attach a stream after a real click on their button.
         await poll(async () => ({ ok: await d.eval(tab, probes.selector(c.clickFirst)) }), CHECK_TIMEOUT);
-        try { await d.click(tab, c.clickFirst); r.clicked = true; } catch (e) { r.clickError = String(e.message || e).slice(0, 150); }
+        // On a video that already plays by itself the button is hidden, and a click on it pauses the video.
+        const now = await d.eval(tab, probes.videoState());
+        if (now.found && !now.paused && now.t > 0) r.playsByItself = true;
+        else try { await d.click(tab, c.clickFirst); r.clicked = true; } catch (e) { r.clickError = String(e.message || e).slice(0, 150); }
       }
       const start = await poll(async () => {
         const s = await d.eval(tab, probes.videoStart());

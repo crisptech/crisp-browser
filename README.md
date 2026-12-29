@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-27 with WebKit commit 68717c460 (0.25.1):
+All of these checks passed again on 2026-12-28 with WebKit commit 3e4efe55b (0.25.2):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -29,14 +29,14 @@ All of these checks passed again on 2026-12-27 with WebKit commit 68717c460 (0.2
 | crisp-guard score | 96 of 100 with a 5-minute idle test (sandbox 30/30, protections 16.25/20, idle traffic 20/20, Google contact 15/15, memory 15/15; `trial\results\guard-idle-crisp-blankpage.json`), against 86 in 0.11.0 (GPU process not sandboxed) and 76 in 0.9.0 (network process not sandboxed either). Without the idle test: 95, against 83 in 0.11.0, 70 in 0.9.0, 58 in 0.2.0 and 50 in 0.1.0. | 66 of 100 (idle traffic 0/20) |
 | Broken HTTPS refused | 8 of 8 refused (expired, wrong host, self-signed, untrusted root, revoked, TLS 1.0, RC4, DH-512 on badssl.com; `trial\tls-shell.ps1`). | Yes |
 | Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 9 of 9 refused pages explained (the 8 above plus an unknown site), against 0 in 0.1.0. | Warning page |
-| Revoked certificates | **Checked on this PC, with gaps.** Crisp carries a list of 8,382,100 revoked certificates and looks every site up in it, so nobody is told which sites you visit. revoked.badssl.com is refused, with no way past it (it loaded up to 0.14.0). Of 146 test sites that certificate companies keep with a revoked certificate, the list catches 121; it flags none of their 150 test sites with a good one. **Gaps:** certificates issued by Google (YouTube, Discord and Notion use them) are not covered, because Crisp never contacts Google, and the list is only as new as your last update: when we measured it on 2026-12-19, 9% of the entries were less than a week old. See "Revoked certificates" below. | Partly checked |
+| Revoked certificates | **Checked on this PC, with gaps.** Crisp carries a list of 8,364,380 revoked certificates and looks every site up in it, so nobody is told which sites you visit. revoked.badssl.com is refused, with no way past it (it loaded up to 0.14.0). Of 145 test sites that certificate companies keep with a revoked certificate, the list catches 121; it flags none of their 149 test sites with a good one. **Gaps:** certificates issued by Google (YouTube, Discord and Notion use them) are not covered, because Crisp never contacts Google, and the list is only as new as your last update: when we measured it on 2026-12-19, 9% of the entries were less than a week old. See "Revoked certificates" below. | Partly checked |
 | Downloaded files | Never opened by Crisp. Each is marked as coming from the internet before its first byte arrives, so Windows can warn before running it (not on FAT or exFAT disks, which cannot hold the mark). Incomplete files are deleted. The network process can only write to the one file the browser process created for it (`trial\downloads-shell.ps1`, 29 of 29). A file from a site on the list of dangerous ones asks first. **Gap:** the files themselves are not checked against a list of known malware, beyond what your antivirus does. | Marked, and checked with Safe Browsing |
 | Uploaded files | Only the files you pick, never their folder. The browser process opens each one for reading and hands it to the network process, which still cannot open your files itself. A page cannot open the file window without a click, and a file that changed after you picked it is not sent (`trial\upload-shell.ps1`, 26 of 26; on 0.16.0 picked files never reached the page). | Picked files only |
 | Bookmarks and history | Kept on this PC only, in a `Private` folder of the profile that the sandboxed network process can neither read nor write (`crisp-guard probe --dir`; it can in the rest of the profile). History is encrypted with Windows DPAPI for your account. Bookmarks are a plain HTML file, so other programs running as you can read them. The open tabs are kept there too, encrypted in the same way, so that they can come back after a crash or an update (`trial\session-shell.ps1`, 15 of 15); a normal end of Crisp deletes them unless you chose tabs at every start. Address bar suggestions come from history and bookmarks only: nothing you type is sent anywhere until you press Enter (`trial\library-shell.ps1`, 21 of 21; 3 of 21 on 0.16.0, all of them checks that pass when the feature is missing). | Kept on the PC; synced through Brave's servers if you turn Brave Sync on |
 | Saved passwords | Kept on this PC only, in `Private\passwords.bin`, encrypted with Windows DPAPI for your account, sites and user names included; each password is encrypted once more by itself and opened only to be filled in, shown or compared. Offered only after you sign in, and only on HTTPS pages (and servers on this PC). Filled in only after you click, and only on the exact site it was saved for: same host name and port. The page's own scripts cannot see or reach the part of Crisp that fills the form. In 20 seconds of pressing "Fill in" while two sites kept replacing each other, the right one got its password and the other never did (`trial\passwords-shell.ps1`, 31 of 31). Since 0.24.0 Windows asks who is there before Crisp shows a password or exports them (`trial\import-shell.ps1`, 25 of 25). **Gaps:** as with cookies, other programs running as you can ask Windows to open the file; the question does not stop them. Someone at your unlocked PC can still have a password filled in on its site. The checks answer the question with a stand-in. Windows' real one was tried by hand once, on 2026-12-25, with a Windows password: Cancel, a wrong one, then the right one. A PIN has not been tried (this PC has none). A script a hostile page managed to run on the right site can read what you fill in there, as in other browsers. No one outside Crisp Tech has checked this code. | Encrypted; synced if you turn Brave Sync on |
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". | Yes |
 | Plain HTTP on HTTPS pages | **Blocked, or asked first.** Of 33 ways a page can ask for a part (scripts, styles, pictures, video, frames, sockets, workers and more) none got through over plain HTTP, whether asked for directly, through a redirect or from nested frames; pictures, video and sound are tried over HTTPS instead. Data that a page sends while you leave it, and requests a page waits for (synchronous XMLHttpRequest), no longer follow a redirect to plain HTTP (4 of 4 kinds did in 0.18.0). A form or a download that would go over plain HTTP asks first, with "Do not send" or "Do not save" chosen (0.18.0 never asked). `trial\mixed-shell.ps1`, 33 of 33. **Gap:** on a page that is not secure itself, a file that passes a plain site inside a frame, or from a link that says "download", is not asked about when a secure site delivers it. Nor is a form that puts what you typed into the address (a search, for example) when the secure site it went to sends you on to a plain one. | Not measured |
-| Phishing and malware warnings | **On this PC, with gaps.** Crisp looks every page and frame up in a list of 870,079 dangerous names it carries, and shows a warning instead of opening one (`trial\sites-shell.ps1`, 41 of 41). It also notes when a site that is not among the million best-known asks for a password. Nobody is told which sites you visit. **Gaps:** phishing sites last hours to days, and the list is only as new as your last update. Of the sites CERT Polska reported in one day, that day's list had 96.8% and the list of the day before 0.9%; for the rest there is only the note. Pictures and scripts that a good page loads from a dangerous site are not checked. See "Dangerous sites" below. | Yes, with Safe Browsing, renewed all the time |
+| Phishing and malware warnings | **On this PC, with gaps.** Crisp looks every page and frame up in a list of 867,757 dangerous names it carries, and shows a warning instead of opening one (`trial\sites-shell.ps1`, 41 of 41). It also notes when a site that is not among the million best-known asks for a password. Nobody is told which sites you visit. **Gaps:** phishing sites last hours to days, and the list is only as new as your last update. Of the sites CERT Polska reported in one day, that day's list had 96.8% and the list of the day before 0.9%; for the rest there is only the note. Pictures and scripts that a good page loads from a dangerous site are not checked. See "Dangerous sites" below. | Yes, with Safe Browsing, renewed all the time |
 | Other sites' cookies | **Blocked.** What a page loads from another site (ads, trackers, embedded players) takes no cookies along and can set none, and a frame of another site does not see what that site stored when you visited it (`trial\cross-shell.ps1 -Part cookies`, 12 of 12; 0.23.3 let all of them through except cookies marked SameSite). The price: a few embedded sign-ins, comment boxes and players do not know you. Pages you go to yourself keep their cookies, and a frame that is sent back to the site of its page is signed in there. | Blocked |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
 | Deleting what sites stored | Yes, for all sites at once: cookies, site storage, databases, service workers and stored copies of pages. Checked in the page and by searching the profile's files, with a second page that never stopped writing (`trial\clear-shell.ps1`, 10 of 10; up to 0.24.0 the only way was to delete the profile folder by hand). Not for a single site or a time span. | Yes, also for one site or the last hour |
@@ -49,7 +49,7 @@ The warning at the top goes when all of these are true:
 
 | Needed | Now |
 |---|---|
-| WebKit's security fixes reach you within 14 days, three WebKit updates in a row | 2 of 3 (0.17.1 and 0.23.3, each with a WebKit one day old) |
+| WebKit's security fixes reach you within 14 days, three WebKit updates in a row | Yes: 0.17.1, 0.23.3 and 0.25.2, each with a WebKit at most one day old |
 | Crisp warns about known phishing and malware sites, without asking Google | Yes (0.22.0), with the gaps in the table |
 | Parts that HTTPS pages load over plain HTTP are blocked or marked | Yes (0.19.0) |
 | Passwords and cookies are encrypted on disk, and filling is tested against hostile pages | Yes (0.18.0) |
@@ -75,7 +75,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.25.1: 119 files, 107.2 MB zipped, 226.1 MB unpacked): `crisp.exe`,
+- Contents (0.25.2: 119 files, 107.4 MB zipped, 226.7 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -84,7 +84,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (3,722 places in 0.25.1), so the zip does not carry the builder's
+  path of the same length (4,065 places in 0.25.2), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -121,7 +121,7 @@ network). Pressing the button:
 
 When Crisp is already the newest version, the same button then asks github.com for the newest lists
 of revoked certificates and of dangerous sites (`crisp-revoked.txt`, `crisp-dangerous.txt` and their
-`.sig`, signed with the same key) and offers those that are newer than yours. A list (26.9 and
+`.sig`, signed with the same key) and offers those that are newer than yours. A list (26.8 and
 3.7 MB) must match its signed size and SHA-256, and Crisp uses it after a restart. An update never
 replaces a newer list with an older one. A list 30 days old gets a note in the status bar, like an
 old build.
@@ -186,10 +186,10 @@ you visit. Crisp looks in a list on your PC instead (`crisp-revoked.bin`, next t
 
 - `scripts\revoked-list.py` builds it from the lists that certificate companies publish, found
   through the Common CA Database (ccadb.org). Each list's signature is checked against the company's
-  certificate. On 2026-12-25: 22,074 lists used; 7 could not be fetched and 3 had a signature that does
-  not match; the 8,877 lists on Google's servers were left out.
-- It holds 8,382,100 certificates in 26.9 MB, as short fingerprints. The price of that size is a
-  false alarm for about 1 in 17 million good certificates. It flags none of the 150 test sites
+  certificate. On 2026-12-28: 22,169 lists used, 11 of them as fetched for the list before, because their server did
+  not answer; 3 were missing and 3 had a signature that does not match; the 8,877 lists on Google's servers were left out.
+- It holds 8,364,380 certificates in 26.8 MB, as short fingerprints. The price of that size is a
+  false alarm for about 1 in 17 million good certificates. It flags none of the 149 test sites
   with a good certificate and none of the 28 HTTPS hosts of the site list.
 - A site whose own certificate is on the list is refused for any reason the company gave. If the
   certificate of the company that issued it was revoked, the site is refused only when that
@@ -215,7 +215,7 @@ Other browsers ask a service about the sites you visit, or fetch parts of its li
 in two lists on your PC, next to `crisp.exe`. `scripts\site-lists.py` builds both and describes the
 format: the start of each name's SHA-256 hash.
 
-- `crisp-dangerous.bin` (3.7 MB): 870,079 names from HaGeZi's Threat Intelligence Feeds of 2026-12-25, which
+- `crisp-dangerous.bin` (3.7 MB): 867,757 names from HaGeZi's Threat Intelligence Feeds of 2026-12-28, which
   gathers many public lists of phishing, malware and scams. A name covers everything below it. Crisp
   looks up every address that a tab or a frame is about to open, redirects included, before it asks
   the site for the page, and shows a warning page instead. The buttons are in the bar at the bottom of the
@@ -230,13 +230,13 @@ format: the start of each name's SHA-256 hash.
   saved for other sites. If it is one of them, the bar names the site it belongs to. The form is not held back.
 
 How well this works, measured by comparing names only (no listed site was opened): the first two rows on 2026-12-23 with
-the list of that day, the last two on 2026-12-25 with the list Crisp carries now.
+the list of that day, the last two on 2026-12-28 with the list Crisp carries now.
 
 | | On the list of dangerous sites | Not well known, so a note at the password box |
 |---|---|---|
 | 4,500 phishing sites CERT Polska listed in the last 7 days | 95.5%, once they had been reported | 99.3% |
 | 8,275 sites on ScamSniffer's list that HaGeZi's does not have | 0 | 99.3% |
-| 8,275 ordinary, mostly lesser-known sites (named in EasyList) | 0.2% (17) | 28.8% |
+| 8,275 ordinary, mostly lesser-known sites (named in EasyList) | 0.2% (14) | 28.8% |
 | 39 sites of our own tests | 0 | 0 |
 
 - Fresh lists matter: of 561 sites CERT Polska added within a day, HaGeZi's list (its medium size) of the same day had
@@ -813,6 +813,8 @@ Security checks (the results feed the "Security status" table above):
 - `trial\scaled-video-shell.ps1`: plays a 1080p video in a 1200 pixel wide box and in its own size, and compares the processor time of
   the drawing process: scaling may take at most 1.4 times as long, and the page has to go on drawing (3 checks, about 25 seconds;
   0.25.0 takes 2.0 times as long and passes 2).
+- `trial\fonts-shell.ps1`: variable web fonts, with two fonts that come with Windows 11: each weight, width and optical size has to be measured
+  and drawn as asked, and bold and italic are made up only when the font has none (11 checks, about 5 seconds).
 - `trial\audio-shell.ps1`: plays the test clip's 440 Hz tone at volume 0.001 (about -78 dB, not
   audible) and reads Windows' per-application audio meter: the sound must reach the browser
   process at the volume the page set, and the page process must have no audio session (about
@@ -1119,14 +1121,14 @@ Developer Mode. About 25 GB of disk.
 
 ```powershell
 git init third_party/WebKit
-git -C third_party/WebKit fetch --depth 1 https://github.com/WebKit/WebKit.git 68717c460405b4499a2c9317aa4be7b2ded8bb80
+git -C third_party/WebKit fetch --depth 1 https://github.com/WebKit/WebKit.git 3e4efe55b6c040253b91c68fe58c24a86f772aea
 git -C third_party/WebKit checkout FETCH_HEAD
 powershell -File scripts\build-webkit.ps1        # uses 8 threads at below-normal priority
 powershell -File trial\smoke-minibrowser.ps1 -NoCompositing   # opens a page, screenshots it
 ```
 
 The build script turns vcpkg's usage reporting off and keeps every download and cache inside
-`third_party/`. The patches fit WebKit commit 68717c460 (2026-12-24) only, so fetch that commit
+`third_party/`. The patches fit WebKit commit 3e4efe55b (2026-12-28) only, so fetch that commit
 rather than the newest one. About 45 minutes of build time on a 16-thread machine, 13 GB build
 folder, 5 to 10 GB for link-time optimization, 3.1 GB library cache.
 

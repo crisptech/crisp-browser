@@ -115,7 +115,7 @@ index 87615e8d10..2ea780e20c 100644
      SQLiteDatabase m_database;
      HashMap<String, std::unique_ptr<SQLiteStatement>> m_statements;
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index 2c4921e077..054e8b0377 100644
+index 5f58fe80bf..edbbc442fb 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 @@ -108,6 +108,10 @@
@@ -129,7 +129,7 @@ index 2c4921e077..054e8b0377 100644
  #if PLATFORM(COCOA)
  #include <wtf/FileSystem.h>
  #include <wtf/OSObjectPtr.h>
-@@ -1582,16 +1586,9 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
+@@ -1586,16 +1590,9 @@ bool NetworkConnectionToWebProcess::isFilePathAllowed(const String& inputPath)
  bool NetworkConnectionToWebProcess::isFileLoadAllowed(const URL& url) const
  {
      String path = url.fileSystemPath();

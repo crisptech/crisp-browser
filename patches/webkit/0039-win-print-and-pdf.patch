@@ -236,7 +236,7 @@ index 96628c25a0..7dcc44e39d 100644
  
  NativeWebKeyboardEvent::NativeWebKeyboardEvent(WebKeyboardEventInit&& init, const MSG& nativeEvent, Vector<MSG>&& pendingCharEvents)
 diff --git a/Source/WebKit/UIProcess/API/C/WKPage.cpp b/Source/WebKit/UIProcess/API/C/WKPage.cpp
-index 5b44e7ba8e..2929415b7e 100644
+index 33d6fae4d3..d5d5215488 100644
 --- a/Source/WebKit/UIProcess/API/C/WKPage.cpp
 +++ b/Source/WebKit/UIProcess/API/C/WKPage.cpp
 @@ -3029,6 +3029,55 @@ void WKPageEndPrinting(WKPageRef pageRef)
@@ -356,7 +356,7 @@ index ab9a7c2e4e..ad331eeeda 100644
  }
  
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
-index 23248d0382..f2220472af 100644
+index 76d622f1b8..827dc0897e 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
 @@ -20892,6 +20892,23 @@ std::optional<IPC::Connection::AsyncReplyID> WebPageProxy::drawPagesToPDF(WebFra
@@ -384,10 +384,10 @@ index 23248d0382..f2220472af 100644
  void WebPageProxy::drawPagesForPrinting(WebFrameProxy& frame, const PrintInfo& printInfo, CompletionHandler<void(std::optional<SharedMemory::Handle>&&, ResourceError&&)>&& callback)
  {
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.h b/Source/WebKit/UIProcess/WebPageProxy.h
-index e496f989e3..5d0aaa078c 100644
+index 63104116ff..814d779d87 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.h
 +++ b/Source/WebKit/UIProcess/WebPageProxy.h
-@@ -2227,6 +2227,9 @@ public:
+@@ -2228,6 +2228,9 @@ public:
      std::optional<IPC::AsyncReplyID> drawToPDFiOS(WebCore::FrameIdentifier, const PrintInfo&, size_t pageCount, CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&&);
      void drawToPDFWhenPrintProcessIsReady(WebCore::FrameIdentifier, const PrintInfo&, size_t pageCount, CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&&);
  #endif
@@ -441,10 +441,10 @@ index b7adb3256c..fe77a1bfbe 100644
          auto painter = [&](auto drawingArea) {
              // FIXME: We should port WebKit1's rect coalescing logic here.
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index acc9b13cc3..72cda19d70 100644
+index 983ce1c913..4b8f6c9951 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-@@ -7925,6 +7925,13 @@ float WebPage::totalScaleFactorForPrinting(PrintContext& printContext, const Pri
+@@ -7927,6 +7927,13 @@ float WebPage::totalScaleFactorForPrinting(PrintContext& printContext, const Pri
      return printContext.computeAutomaticScaleFactor(computedPageAreaSize(printContext, printInfo)) * printInfo.pageSetupScaleFactor;
  }
  

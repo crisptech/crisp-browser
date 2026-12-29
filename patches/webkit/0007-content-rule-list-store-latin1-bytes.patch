@@ -1,8 +1,8 @@
 diff --git a/Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp b/Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp
-index a9e3cbb2aa..7cc2b28f3f 100644
+index 7456ddab63..f09788a6d2 100644
 --- a/Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp
 +++ b/Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp
-@@ -337,7 +337,7 @@ static std::expected<MappedData, std::error_code> compiledToFile(WTF::String&& j
+@@ -338,7 +338,7 @@ static std::expected<MappedData, std::error_code> compiledToFile(WTF::String&& j
              writeToFile(sourceJSON.is8Bit());
              m_sourceWritten += sizeof(bool);
              if (sourceJSON.is8Bit()) {

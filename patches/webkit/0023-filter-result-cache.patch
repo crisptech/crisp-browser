@@ -79,7 +79,7 @@ index ced48711a3..eb30733d4b 100644
  
  } // namespace WebCore
 diff --git a/Source/WebCore/rendering/RenderLayerFilters.cpp b/Source/WebCore/rendering/RenderLayerFilters.cpp
-index 76a92dc754..affa9a1cb3 100644
+index 3781ccc372..2f45ce0a9f 100644
 --- a/Source/WebCore/rendering/RenderLayerFilters.cpp
 +++ b/Source/WebCore/rendering/RenderLayerFilters.cpp
 @@ -125,6 +125,14 @@ IntOutsets RenderLayerFilters::calculateOutsets(RenderElement& renderer, const F

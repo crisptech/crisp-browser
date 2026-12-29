@@ -12,20 +12,20 @@
     "facts":  {
                   "score":  "95 / 100",
                   "guardScore":  95,
-                  "memoryLine":  "Using 200 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "memoryLine":  "Using 216 MB for 1 tab (0 asleep). Cap 1000 MB: above it, tabs unused for a while sleep and reload when shown.",
                   "rows":  {
                                "parts":  5,
                                "processes":  4,
                                "connections":  2
                            },
                   "guardProcesses":  4,
-                  "afterApply":  "Using 200 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "afterApply":  "Using 216 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
                   "settingsFile":  "# Crisp settings. Changed from the Menu, the privacy dashboard and the Downloads, History and Passwords windows. ram-cap-mb=500",
                   "blankPageCpuMsPerMinute":  {
                                                   "dashboardNeverOpened":  187,
-                                                  "dashboardOpen":  219
+                                                  "dashboardOpen":  594
                                               },
-                  "afterRestart":  "Using 73 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
-                  "withOverride":  "Using 204 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
+                  "afterRestart":  "Using 72 MB for 1 tab (0 asleep). Cap 500 MB: above it, tabs unused for a while sleep and reload when shown.",
+                  "withOverride":  "Using 173 MB for 1 tab (0 asleep). Cap 700 MB: above it, tabs unused for a while sleep and reload when shown."
               }
 }

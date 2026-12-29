@@ -1,0 +1,55 @@
+{
+    "checks":  {
+                   "the page has its fonts":  true,
+                   "each weight has a width of its own":  true,
+                   "and is drawn with more ink than the one before":  true,
+                   "weights outside the range end at its edges":  true,
+                   "narrower widths are narrower":  true,
+                   "the optical size follows the font size":  true,
+                   "a weight set by hand counts":  true,
+                   "a font without a declared range uses its own":  true,
+                   "a font declared for one weight stays at it":  true,
+                   "and is thickened when bold is asked for":  true,
+                   "and slanted when italic is asked for":  true
+               },
+    "numbers":  {
+                    "width":  {
+                                  "100":  488.28,
+                                  "300":  488.28,
+                                  "400":  523.8,
+                                  "500":  533.11,
+                                  "600":  542.11,
+                                  "700":  564.5,
+                                  "900":  564.5
+                              },
+                    "ink":  {
+                                "100":  504,
+                                "300":  504,
+                                "400":  1293,
+                                "500":  1546,
+                                "600":  1751,
+                                "700":  2391,
+                                "900":  2391
+                            },
+                    "narrow":  388.86,
+                    "between":  455.58,
+                    "full":  523.58,
+                    "unsized":  525.89,
+                    "setting":  564.5,
+                    "plain700":  564.5,
+                    "only400":  523.8,
+                    "only400at700plain":  523.8,
+                    "upright":  {
+                                    "ink":  1293,
+                                    "lean":  -0.5
+                                },
+                    "thickened":  {
+                                      "ink":  1941,
+                                      "lean":  -0.3
+                                  },
+                    "slanted":  {
+                                    "ink":  1276,
+                                    "lean":  3.7
+                                }
+                }
+}

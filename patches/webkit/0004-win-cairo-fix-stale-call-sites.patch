@@ -45,7 +45,7 @@ index 31a4b824ee..37dda6727c 100644
  
      // FIXME: Change this to a binary search.
 diff --git a/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp b/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
-index 13f70d125a..f7bc84bd10 100644
+index ec609793a8..d420c3c2bd 100644
 --- a/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
 +++ b/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
 @@ -52,7 +52,7 @@ RefPtr<SharedBuffer> FontPlatformData::platformOpenTypeTable(uint32_t table) con
@@ -92,7 +92,7 @@ index 87cd5b9f04..55ddd22852 100644
          m_maxCharWidth = 0;
          return;
 diff --git a/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp b/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
-index e22edc4bdc..4546611526 100644
+index b1977caac2..1cc862d18e 100644
 --- a/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
 +++ b/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
 @@ -47,7 +47,7 @@ static bool shapeByUniscribe(const char16_t* str, int len, SCRIPT_ITEM& item, co
@@ -144,7 +144,7 @@ index e22edc4bdc..4546611526 100644
          }
  
 diff --git a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
-index 8af1617cfb..3589f3e9cc 100644
+index 374c7dc176..f5a26eda3c 100644
 --- a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
 +++ b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
 @@ -40,7 +40,7 @@ FontPlatformData FontCustomPlatformData::fontPlatformData(const FontDescription&

@@ -1,8 +1,8 @@
 diff --git a/Source/WebCore/platform/graphics/FontPlatformData.h b/Source/WebCore/platform/graphics/FontPlatformData.h
-index 12b494f383..3eb2b3838c 100644
+index b84dc65095..57189a4945 100644
 --- a/Source/WebCore/platform/graphics/FontPlatformData.h
 +++ b/Source/WebCore/platform/graphics/FontPlatformData.h
-@@ -124,9 +124,10 @@ struct FontPlatformDataAttributes {
+@@ -123,9 +123,10 @@ struct FontPlatformDataAttributes {
  #endif
  
  #if PLATFORM(WIN) && USE(CAIRO)
@@ -14,7 +14,7 @@ index 12b494f383..3eb2b3838c 100644
          { }
  #endif
  
-@@ -144,6 +145,9 @@ struct FontPlatformDataAttributes {
+@@ -143,6 +144,9 @@ struct FontPlatformDataAttributes {
  
  #if PLATFORM(WIN) && USE(CAIRO)
      LOGFONT m_font;
@@ -24,7 +24,7 @@ index 12b494f383..3eb2b3838c 100644
  #elif USE(CORE_TEXT)
      RetainPtr<CFDictionaryRef> m_attributes;
      CTFontDescriptorOptions m_options { (CTFontDescriptorOptions)0 }; // FIXME: <rdar://121670125>
-@@ -351,6 +355,10 @@ public:
+@@ -350,6 +354,10 @@ public:
  #if PLATFORM(WIN)
      HFONT hfont() const { return m_hfont ? m_hfont->get() : 0; }
  #endif
@@ -35,7 +35,7 @@ index 12b494f383..3eb2b3838c 100644
  
      using IPCData = Variant<FontPlatformSerializedData, CustomFontCreationData>;
  #if USE(CORE_TEXT)
-@@ -471,6 +479,9 @@ private:
+@@ -469,6 +477,9 @@ private:
  #if PLATFORM(WIN)
      void platformDataInit(HFONT, float size);
  #endif
@@ -45,7 +45,7 @@ index 12b494f383..3eb2b3838c 100644
  
  #if USE(SKIA)
      void platformDataInit();
-@@ -482,6 +493,11 @@ private:
+@@ -480,6 +491,11 @@ private:
  
  #if PLATFORM(WIN)
      RefPtr<SharedGDIObject<HFONT>> m_hfont; // FIXME: Delete this in favor of m_hbFont
@@ -58,7 +58,7 @@ index 12b494f383..3eb2b3838c 100644
      RetainPtr<CTFontRef> m_font;
  #endif
 diff --git a/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp b/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
-index f7bc84bd10..503cfa2910 100644
+index d420c3c2bd..5681e2cb08 100644
 --- a/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
 +++ b/Source/WebCore/platform/graphics/win/FontPlatformDataWin.cpp
 @@ -68,7 +68,10 @@ FontPlatformData FontPlatformData::create(const Attributes& data, FontCustomPlat
@@ -82,7 +82,7 @@ index f7bc84bd10..503cfa2910 100644
  }
  
 diff --git a/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp b/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
-index 4546611526..e831f56c66 100644
+index 1cc862d18e..80b1118891 100644
 --- a/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
 +++ b/Source/WebCore/platform/graphics/win/TextShaperUniscribe.cpp
 @@ -27,6 +27,7 @@
@@ -93,7 +93,7 @@ index 4546611526..e831f56c66 100644
  #include "HWndDC.h"
  #include "TextRenderingPolicies.h"
  #include <usp10.h>
-@@ -239,9 +240,19 @@ void TextShaper::shape(const Font& font, std::span<const char16_t> cp, bool, std
+@@ -241,9 +242,19 @@ void TextShaper::shape(const Font& font, std::span<const char16_t> cp, bool, std
          run.advances.reserveCapacity(glyphs.size());
          run.origins.reserveCapacity(glyphs.size());
  
@@ -111,13 +111,13 @@ index 4546611526..e831f56c66 100644
 +                advance = font.widthForGlyph(glyphs[k]);
 +#endif
              float offsetX = offsets[k].du / cLogicalScale;
-             float offsetY = offsets[k].dv / cLogicalScale;
+             float offsetY = -offsets[k].dv / cLogicalScale;
  
 diff --git a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
-index 3589f3e9cc..6da32482f2 100644
+index f5a26eda3c..9f4e41a3f1 100644
 --- a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
 +++ b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
-@@ -23,20 +23,190 @@
+@@ -23,20 +23,179 @@
  
  #if PLATFORM(WIN) && USE(CAIRO)
  
@@ -220,7 +220,7 @@ index 3589f3e9cc..6da32482f2 100644
 +// Crisp: GDI only knows a variable font's default and named instances, so this port drew every weight of a
 +// "font-weight: 100 900" web font at its default instance: MDN's Inter (default Thin) drew all text
 +// hairline-thin and measured 811.2 px at weights 100 to 900 (Brave: 811.6 to 890.9). These are the axis
-+// values the Skia port computes: weight, width and slope from the request, clamped to the @font-face ranges,
++// values the Skia port computes: weight, width and slope from the request, which WebKit has clamped to the @font-face ranges,
 +// the font size for 'opsz' when font-optical-sizing is auto, then font-variation-settings, each clamped to the
 +// font's own axis range.
 +// Empty for a font without variations.
@@ -235,18 +235,6 @@ index 3589f3e9cc..6da32482f2 100644
 +    if (FAILED(resource->GetDefaultFontAxisValues(values.mutableSpan().data(), count)) || FAILED(resource->GetFontAxisRanges(ranges.mutableSpan().data(), count)))
 +        return { };
 +
-+    auto request = fontDescription.fontSelectionRequest();
-+    float weight = request.weight;
-+    float width = request.width;
-+    float slope = request.slope.value_or(normalItalicValue());
-+    const auto& capabilities = fontCreationContext.fontFaceCapabilities();
-+    if (auto range = capabilities.weight)
-+        weight = std::clamp(weight, static_cast<float>(range->minimum), static_cast<float>(range->maximum));
-+    if (auto range = capabilities.width)
-+        width = std::clamp(width, static_cast<float>(range->minimum), static_cast<float>(range->maximum));
-+    if (auto range = capabilities.slope)
-+        slope = std::clamp(slope, static_cast<float>(range->minimum), static_cast<float>(range->maximum));
-+
 +    auto set = [&](DWRITE_FONT_AXIS_TAG tag, float value) {
 +        for (UINT32 i = 0; i < count; ++i) {
 +            if (values[i].axisTag == tag) {
@@ -255,13 +243,14 @@ index 3589f3e9cc..6da32482f2 100644
 +            }
 +        }
 +    };
-+    set(DWRITE_FONT_AXIS_TAG_WEIGHT, weight);
-+    set(DWRITE_FONT_AXIS_TAG_WIDTH, width);
-+    if (variationStyleAxis(fontDescription, capabilities) == FontStyleAxis::ital)
++    auto axisValues = fontCreationContext.axisValues().value_or(fontDescription.axisValues());
++    set(DWRITE_FONT_AXIS_TAG_WEIGHT, axisValues.weight);
++    set(DWRITE_FONT_AXIS_TAG_WIDTH, axisValues.width);
++    if (axisValues.slopeAxis == FontStyleAxis::ital)
 +        set(DWRITE_FONT_AXIS_TAG_ITALIC, 1);
 +    else
-+        set(DWRITE_FONT_AXIS_TAG_SLANT, -slope); // CSS oblique angles lean right when positive, 'slnt' when negative.
-+    if (fontDescription.opticalSizing() == FontOpticalSizing::Auto)
++        set(DWRITE_FONT_AXIS_TAG_SLANT, -axisValues.slope); // CSS oblique angles lean right when positive, 'slnt' when negative.
++    if (fontDescription.resolvedOpticalSizing() != ResolvedOpticalSizing::None)
 +        set(DWRITE_FONT_AXIS_TAG_OPTICAL_SIZE, fontDescription.usedSize());
 +    for (auto& variation : fontDescription.variationSettings()) {
 +        auto tag = variation.tag();
@@ -299,18 +288,18 @@ index 3589f3e9cc..6da32482f2 100644
  {
      auto size = fontDescription.usedSize();
  
--    bool syntheticBold = computeSyntheticBold(false, fontDescription, fontCreationContext);
--    bool syntheticItalic = computeSyntheticItalic(false, fontDescription, fontCreationContext);
+-    bool syntheticBold = shouldSynthesize(fontCreationContext.synthesisValues().bold, false);
+-    bool syntheticItalic = shouldSynthesize(fontCreationContext.synthesisValues().italic, false);
 +    auto variations = computeVariations(creationData.fontFaceData, fontDescription, fontCreationContext);
 +    auto hasAxis = [&](DWRITE_FONT_AXIS_TAG tag) {
 +        return variations.containsIf([&](auto& variation) { return variation.first == tag; });
 +    };
-+    bool syntheticBold = computeSyntheticBold(hasAxis(DWRITE_FONT_AXIS_TAG_WEIGHT), fontDescription, fontCreationContext);
-+    bool syntheticItalic = computeSyntheticItalic(hasAxis(DWRITE_FONT_AXIS_TAG_SLANT) || hasAxis(DWRITE_FONT_AXIS_TAG_ITALIC), fontDescription, fontCreationContext);
++    bool syntheticBold = shouldSynthesize(fontCreationContext.synthesisValues().bold, hasAxis(DWRITE_FONT_AXIS_TAG_WEIGHT));
++    bool syntheticItalic = shouldSynthesize(fontCreationContext.synthesisValues().italic, hasAxis(DWRITE_FONT_AXIS_TAG_SLANT) || hasAxis(DWRITE_FONT_AXIS_TAG_ITALIC));
  
      LOGFONT logFont;
      memset(&logFont, 0, sizeof(LOGFONT));
-@@ -57,11 +227,18 @@ FontPlatformData FontCustomPlatformData::fontPlatformData(const FontDescription&
+@@ -57,11 +216,18 @@ FontPlatformData FontCustomPlatformData::fontPlatformData(const FontDescription&
  
      auto hfont = adoptGDIObject(::CreateFontIndirect(&logFont));
  
@@ -331,7 +320,7 @@ index 3589f3e9cc..6da32482f2 100644
      return fontPlatformData;
  }
 diff --git a/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
-index 0b6a2bd12b..8910d59119 100644
+index fb713e3122..05afd05ca6 100644
 --- a/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
 +++ b/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
 @@ -53,6 +53,18 @@ static IDWriteGdiInterop* getDWriteGdiInterop()
@@ -388,10 +377,10 @@ index 0b6a2bd12b..8910d59119 100644
  
  FontPlatformData::FontPlatformData(GDIObject<HFONT> font, cairo_font_face_t* fontFace, float size, bool bold, bool oblique, const FontMetricsOverrides& metricsOverrides, const FontCustomPlatformData* customPlatformData)
 diff --git a/Source/WebKit/Shared/WebCoreFont.serialization.in b/Source/WebKit/Shared/WebCoreFont.serialization.in
-index 669645da76..66354a49e6 100644
+index 8528733aee..80750603f5 100644
 --- a/Source/WebKit/Shared/WebCoreFont.serialization.in
 +++ b/Source/WebKit/Shared/WebCoreFont.serialization.in
-@@ -89,6 +89,7 @@ header: <WebCore/FontPlatformData.h>
+@@ -81,6 +81,7 @@ header: <WebCore/FontPlatformData.h>
      WebCore::FontMetadata m_metadata;
  #if PLATFORM(WIN) && USE(CAIRO)
      LOGFONT m_font;

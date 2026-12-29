@@ -13,7 +13,7 @@ index 5c773ed3de..29b9a1f8f3 100644
      return NetworkProcess::singleton().allowsFirstPartyForCookies(webProcessConnection->webProcessIdentifier(), registrableDomain);
  }
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index 6bbab8f398..8ec504cc26 100644
+index 1e4e1ae7a1..42d9e34fe8 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 @@ -589,10 +589,14 @@ void NetworkConnectionToWebProcess::queryLocalNetworkAccessPermission(std::optio
@@ -214,7 +214,7 @@ index 3cea44425b..9ac94af419 100644
      }
  
 diff --git a/Source/WebKit/NetworkProcess/curl/WebSocketTaskCurl.cpp b/Source/WebKit/NetworkProcess/curl/WebSocketTaskCurl.cpp
-index 7e5950fd8a..00aae7966e 100644
+index b4827e37f2..70e9e508b9 100644
 --- a/Source/WebKit/NetworkProcess/curl/WebSocketTaskCurl.cpp
 +++ b/Source/WebKit/NetworkProcess/curl/WebSocketTaskCurl.cpp
 @@ -326,7 +326,7 @@ std::expected<bool, String> WebSocketTask::validateOpeningHandshake()

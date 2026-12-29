@@ -34,7 +34,7 @@ index 6f93da32cd..f95a15a6c9 100644
  }
  
 diff --git a/Source/WebKit/UIProcess/API/C/WKPage.cpp b/Source/WebKit/UIProcess/API/C/WKPage.cpp
-index 2929415b7e..e3782dbe37 100644
+index d5d5215488..3eabe32430 100644
 --- a/Source/WebKit/UIProcess/API/C/WKPage.cpp
 +++ b/Source/WebKit/UIProcess/API/C/WKPage.cpp
 @@ -78,9 +78,11 @@

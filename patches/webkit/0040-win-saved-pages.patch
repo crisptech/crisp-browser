@@ -286,7 +286,7 @@ index 2cfed43693..4ba602044f 100644
  
  size_t MHTMLParser::frameCount() const
 diff --git a/Source/WebCore/loader/cache/CachedResourceLoader.cpp b/Source/WebCore/loader/cache/CachedResourceLoader.cpp
-index db407f86bc..93bf2be086 100644
+index 0768a60015..edbb6e6c5d 100644
 --- a/Source/WebCore/loader/cache/CachedResourceLoader.cpp
 +++ b/Source/WebCore/loader/cache/CachedResourceLoader.cpp
 @@ -1397,6 +1397,10 @@ ResourceErrorOr<Ref<CachedResource>> CachedResourceLoader::requestResource(Cache

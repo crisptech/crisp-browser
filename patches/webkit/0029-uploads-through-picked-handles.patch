@@ -278,10 +278,10 @@ index f0f3d5e197..62c15a589b 100644
                      LOG_ERROR("Failed copying File contents to a Blob temporary file (%s to %s)", filePath, path);
                      return false;
 diff --git a/Source/WebCore/platform/network/FormData.cpp b/Source/WebCore/platform/network/FormData.cpp
-index 9d75d4a735..51bf9a3c41 100644
+index 940ad7529c..fb4bdffbc8 100644
 --- a/Source/WebCore/platform/network/FormData.cpp
 +++ b/Source/WebCore/platform/network/FormData.cpp
-@@ -38,6 +38,10 @@
+@@ -36,6 +36,10 @@
  #include <wtf/TZoneMallocInlines.h>
  #include <wtf/text/LineEnding.h>
  
@@ -292,7 +292,7 @@ index 9d75d4a735..51bf9a3c41 100644
  namespace WebCore {
  
  WTF_MAKE_TZONE_ALLOCATED_IMPL(FormData);
-@@ -154,7 +158,11 @@ uint64_t FormDataElement::lengthInBytes(NOESCAPE const Function<uint64_t(const U
+@@ -140,7 +144,11 @@ uint64_t FormDataElement::lengthInBytes(NOESCAPE const Function<uint64_t(const U
          }, [] (const FormDataElement::EncodedFileData& fileData) {
              if (fileData.fileLength != BlobDataItem::toEndOfFile)
                  return static_cast<uint64_t>(fileData.fileLength);
@@ -304,7 +304,7 @@ index 9d75d4a735..51bf9a3c41 100644
          }, [&blobSize] (const FormDataElement::EncodedBlobData& blobData) {
              return blobSize(blobData.url);
          }, [] (const FormDataElement::PendingStreamData&) -> uint64_t {
-@@ -448,7 +456,11 @@ bool FormDataElement::EncodedFileData::fileModificationTimeMatchesExpectation()
+@@ -441,7 +449,11 @@ bool FormDataElement::EncodedFileData::fileModificationTimeMatchesExpectation()
      if (!expectedFileModificationTime)
          return true;
  
@@ -317,7 +317,7 @@ index 9d75d4a735..51bf9a3c41 100644
          return false;
  
 diff --git a/Source/WebCore/platform/network/curl/CurlFormDataStream.cpp b/Source/WebCore/platform/network/curl/CurlFormDataStream.cpp
-index bac92a6804..db9c7e75e1 100644
+index cc0e412f18..bdc851bdc4 100644
 --- a/Source/WebCore/platform/network/curl/CurlFormDataStream.cpp
 +++ b/Source/WebCore/platform/network/curl/CurlFormDataStream.cpp
 @@ -36,6 +36,7 @@
@@ -688,7 +688,7 @@ index 0000000000..c8da42a613
 +
 +} // namespace WebCore
 diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
-index 054e8b0377..6bbab8f398 100644
+index edbbc442fb..1e4e1ae7a1 100644
 --- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 +++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
 @@ -89,6 +89,7 @@
@@ -746,7 +746,7 @@ index 054e8b0377..6bbab8f398 100644
          return;
      }
  
-@@ -1590,6 +1606,29 @@ bool NetworkConnectionToWebProcess::isFileLoadAllowed(const URL& url) const
+@@ -1594,6 +1610,29 @@ bool NetworkConnectionToWebProcess::isFileLoadAllowed(const URL& url) const
          return isLocalPathInside(path, allowed);
      });
  }
@@ -776,7 +776,7 @@ index 054e8b0377..6bbab8f398 100644
  #endif
  
  static bool shouldCheckBlobFileAccess()
-@@ -1609,8 +1648,15 @@ void NetworkConnectionToWebProcess::registerInternalFileBlobURL(const URL& url,
+@@ -1613,8 +1652,15 @@ void NetworkConnectionToWebProcess::registerInternalFileBlobURL(const URL& url,
      CheckedPtr session = networkSession();
      if (!session)
          return;
@@ -792,7 +792,7 @@ index 054e8b0377..6bbab8f398 100644
  
  #if PLATFORM(COCOA)
      // FIXME: Promote to MESSAGE_CHECK.
-@@ -1665,7 +1711,12 @@ void NetworkConnectionToWebProcess::registerInternalBlobURLOptionallyFileBacked(
+@@ -1669,7 +1715,12 @@ void NetworkConnectionToWebProcess::registerInternalBlobURLOptionallyFileBacked(
          return;
  
      RefPtr<BlobDataFileReference> file;
@@ -993,7 +993,7 @@ index 6bf19e480b..3327a56395 100644
  
      void fetchWebsiteData(PAL::SessionID, OptionSet<WebsiteDataType>, OptionSet<WebsiteDataFetchOption>, CompletionHandler<void(WebsiteData)>&&);
 diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
-index 29c1c8baa6..23248d0382 100644
+index 5fe98f0051..76d622f1b8 100644
 --- a/Source/WebKit/UIProcess/WebPageProxy.cpp
 +++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
 @@ -17236,6 +17236,30 @@ void WebPageProxy::didChooseFilesForOpenPanel(const Vector<String>& fileURLs, co
@@ -1036,7 +1036,7 @@ index 29c1c8baa6..23248d0382 100644
  
  void WebPageProxy::didCancelForOpenPanel()
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index fbef3ac89a..acc9b13cc3 100644
+index 659c3e7052..983ce1c913 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 @@ -303,6 +303,9 @@
@@ -1049,7 +1049,7 @@ index fbef3ac89a..acc9b13cc3 100644
  #include <WebCore/PingLoader.h>
  #include <WebCore/PlatformKeyboardEvent.h>
  #include <WebCore/PlatformMediaSessionManager.h>
-@@ -7097,6 +7100,15 @@ void WebPage::didChooseFilesForOpenPanel(const Vector<String>& files, const Vect
+@@ -7099,6 +7102,15 @@ void WebPage::didChooseFilesForOpenPanel(const Vector<String>& files, const Vect
          activeOpenPanelResultListener->didChooseFiles(files, replacementFiles);
  }
  
