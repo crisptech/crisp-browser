@@ -1,0 +1,73 @@
+{
+    "checks":  {
+                   "the page measured its text":  true,
+                   "letter pairs move together, and a page can turn that off":  true,
+                   "a page can turn ligatures off":  true,
+                   "a page can choose features of a font":  true,
+                   "letters with separate accents are as wide as whole ones":  true,
+                   "Arabic letters join":  true,
+                   "characters without width have none":  true,
+                   "every sign has a font":  true,
+                   "symbol fonts show their symbols":  true,
+                   "Hebrew runs from right to left":  true,
+                   "line breaks, tabs and fixed spaces look like spaces":  true,
+                   "the first symbol of a page is quick":  true,
+                   "the place of the window stays private, without a wait":  true
+               },
+    "numbers":  {
+                    "first":  3,
+                    "symbol":  2,
+                    "pairs":  {
+                                  "Arial":  [
+                                                243.08,
+                                                262.31
+                                            ],
+                                  "Tahoma":  [
+                                                 237.03,
+                                                 246.91
+                                             ],
+                                  "Segoe UI":  [
+                                                   236.06,
+                                                   251.69
+                                               ],
+                                  "Times New Roman":  [
+                                                          235.55,
+                                                          264.38
+                                                      ]
+                              },
+                    "ligatures":  [
+                                      225.45,
+                                      227.25
+                                  ],
+                    "capitals":  [
+                                     85.13,
+                                     95.19
+                                 ],
+                    "marks":  [
+                                  44.5,
+                                  44.5
+                              ],
+                    "joined":  [
+                                   58.78,
+                                   74.92999999999999
+                               ],
+                    "nothing":  [
+                                    44.5,
+                                    44.5
+                                ],
+                    "missing":  [
+
+                                ],
+                    "wingdings":  true,
+                    "right":  [
+                                  27,
+                                  20,
+                                  16,
+                                  8
+                              ],
+                    "window":  [
+                                   0,
+                                   0
+                               ]
+                }
+}

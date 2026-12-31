@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.27.0 - 2026-12-31
+
+- Text shows sooner. The first text in a font takes 1 to 2 ms instead of 3 to 10, and the first special sign on a page, such as an arrow
+  or a check mark, 2 ms instead of 85. That is about as fast as Brave, or faster.
+- Text looks better. Letter pairs such as AV move together in Tahoma too, and pages can now turn letter pairs and ligatures off and
+  ask for features of a font, such as small capitals or old-style numbers (`trial\text-shell.ps1`: 13 of 13 checks, 0.26.0 passes 8).
+  Signs that a page's font lacks can come from another font than before, so a few of them look different.
+- Pages are a little faster: Speedometer 3.1, both versions at the same moment in 6 rounds, gives 1.03 times the score of 0.26.0 on a calm
+  PC (1.02 to 1.09) and 1.1 times on a busy one (1.00 to 1.19). Brave is now 1.09 times as fast as Crisp on a calm PC. Processor time
+  of an open page is the same.
+- Pages that ask where their window is no longer stop for the answer: 2,000 questions took 0.2 to 1 second, now 1 ms. The answer is still
+  always zero, so that pages cannot use it to recognise you.
+- Details: `docs/perf/0.27.0-speed.md`.
+
 ## 0.26.0 - 2026-12-31
 
 - Pages are faster. Speedometer 3.1, both versions at the same moment in 4 rounds, gives 1.31 times the score of 0.25.2 (1.25 to 1.37).

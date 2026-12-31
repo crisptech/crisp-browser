@@ -1,0 +1,789 @@
+diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
+index 175c5a638e..f895ebe46b 100644
+--- a/Source/WebCore/PlatformWin.cmake
++++ b/Source/WebCore/PlatformWin.cmake
+@@ -236,7 +236,8 @@ if (USE_CAIRO)
+         platform/graphics/win/FontPlatformDataWin.cpp
+         platform/graphics/win/GlyphPageTreeNodeWin.cpp
+         platform/graphics/win/SimpleFontDataWin.cpp
+-        platform/graphics/win/TextShaperUniscribe.cpp
++        platform/graphics/win/HarfBuzzFontWin.cpp
++        platform/graphics/win/TextShaperHarfBuzzWin.cpp
+ 
+         platform/graphics/win/cairo/FontCacheWinCairo.cpp
+         platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
+diff --git a/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp b/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp
+index 25ea36d90a..7b4d355567 100644
+--- a/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp
++++ b/Source/WebCore/platform/graphics/cairo/CairoOperations.cpp
+@@ -53,6 +53,10 @@
+ #include <cairo.h>
+ #include <numbers>
+ 
++#if PLATFORM(WIN)
++#include "HarfBuzzFontWin.h"
++#endif
++
+ namespace WebCore {
+ namespace Cairo {
+ 
+@@ -309,8 +313,13 @@ static void drawGlyphsToContext(cairo_t* context, cairo_scaled_font_t* scaledFon
+     }
+ 
+     auto show = [&] {
+-        if (!asOutlines)
++        if (!asOutlines) {
++#if PLATFORM(WIN)
++            return showGlyphs(context, scaledFont, glyphs.span());
++#else
+             return cairo_show_glyphs(context, glyphs.span().data(), glyphs.size());
++#endif
++        }
+         cairo_new_path(context);
+         cairo_glyph_path(context, glyphs.span().data(), glyphs.size());
+         cairo_fill(context);
+diff --git a/Source/WebCore/platform/graphics/win/FontCacheWin.cpp b/Source/WebCore/platform/graphics/win/FontCacheWin.cpp
+index 37dda6727c..0314374221 100644
+--- a/Source/WebCore/platform/graphics/win/FontCacheWin.cpp
++++ b/Source/WebCore/platform/graphics/win/FontCacheWin.cpp
+@@ -28,9 +28,11 @@
+ 
+ #include "config.h"
+ #include <winsock2.h>
++#include "COMPtr.h"
+ #include "Font.h"
+ #include "FontCache.h"
+ #include "HWndDC.h"
++#include <dwrite_2.h>
+ #include <mlang.h>
+ #include <windows.h>
+ #include <wtf/HashSet.h>
+@@ -219,8 +221,125 @@ static HFONT createMLangFont(IMLangFontLinkType* langFontLink, HDC hdc, DWORD co
+     return hfont;
+ }
+ 
++// Crisp: asks DirectWrite, which knows the language of the text. The first sign that needs another font takes 3 ms, with MLang below 139 ms.
++class FallbackTextSource final : public IDWriteTextAnalysisSource {
++public:
++    FallbackTextSource(std::span<const char16_t> text, const wchar_t* locale)
++        : m_text(text)
++        , m_locale(locale)
++    {
++    }
++
++    // It lives on the stack of its only user.
++    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) final
++    {
++        if (iid != __uuidof(IUnknown) && iid != __uuidof(IDWriteTextAnalysisSource)) {
++            *object = nullptr;
++            return E_NOINTERFACE;
++        }
++        *object = this;
++        return S_OK;
++    }
++    ULONG STDMETHODCALLTYPE AddRef() final { return 1; }
++    ULONG STDMETHODCALLTYPE Release() final { return 1; }
++
++    HRESULT STDMETHODCALLTYPE GetTextAtPosition(UINT32 position, const WCHAR** text, UINT32* length) final
++    {
++        auto rest = position < m_text.size() ? m_text.subspan(position) : std::span<const char16_t> { };
++        *text = rest.empty() ? nullptr : wcharFrom(rest.data());
++        *length = rest.size();
++        return S_OK;
++    }
++    HRESULT STDMETHODCALLTYPE GetTextBeforePosition(UINT32 position, const WCHAR** text, UINT32* length) final
++    {
++        auto start = position && position <= m_text.size() ? m_text.first(position) : std::span<const char16_t> { };
++        *text = start.empty() ? nullptr : wcharFrom(start.data());
++        *length = start.size();
++        return S_OK;
++    }
++    DWRITE_READING_DIRECTION STDMETHODCALLTYPE GetParagraphReadingDirection() final { return DWRITE_READING_DIRECTION_LEFT_TO_RIGHT; }
++    HRESULT STDMETHODCALLTYPE GetLocaleName(UINT32 position, UINT32* length, const WCHAR** locale) final
++    {
++        *locale = m_locale;
++        *length = position < m_text.size() ? m_text.size() - position : 0;
++        return S_OK;
++    }
++    HRESULT STDMETHODCALLTYPE GetNumberSubstitution(UINT32 position, UINT32* length, IDWriteNumberSubstitution** substitution) final
++    {
++        *substitution = nullptr;
++        *length = position < m_text.size() ? m_text.size() - position : 0;
++        return S_OK;
++    }
++
++private:
++    std::span<const char16_t> m_text;
++    const wchar_t* m_locale;
++};
++
++LONG toGDIFontWeight(FontSelectionValue);
++
++struct DirectWriteFallback {
++    COMPtr<IDWriteFontFallback> fallback;
++    COMPtr<IDWriteFontCollection> fonts;
++    COMPtr<IDWriteGdiInterop> gdiInterop;
++};
++
++static String fallbackFamilyFromDirectWrite(const FontDescription& description, StringView text)
++{
++    static NeverDestroyed<const DirectWriteFallback> directWrite = [] {
++        DirectWriteFallback result;
++        COMPtr<IDWriteFactory2> factory;
++        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory2), reinterpret_cast<IUnknown**>(&factory))))
++            return result;
++        if (FAILED(factory->GetSystemFontCollection(&result.fonts)) || FAILED(factory->GetGdiInterop(&result.gdiInterop)))
++            return result;
++        factory->GetSystemFontFallback(&result.fallback);
++        return result;
++    }();
++    if (!directWrite->fallback)
++        return { };
++
++    auto locale = description.usedLocale().string().wideCharacters();
++    auto characters = text.upconvertedCharacters();
++    FallbackTextSource source({ characters.get(), text.length() }, locale.span().data());
++    UINT32 mappedLength = 0;
++    COMPtr<IDWriteFont> font;
++    FLOAT scale = 1;
++    auto weight = static_cast<DWRITE_FONT_WEIGHT>(toGDIFontWeight(description.weight()));
++    auto style = description.fontStyleSlope() ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
++    if (FAILED(directWrite->fallback->MapCharacters(&source, 0, text.length(), directWrite->fonts.get(), nullptr, weight, style, DWRITE_FONT_STRETCH_NORMAL, &mappedLength, &font, &scale)) || !font)
++        return { };
++
++    LOGFONT logFont;
++    BOOL isSystemFont = FALSE;
++    if (FAILED(directWrite->gdiInterop->ConvertFontToLOGFONT(font.get(), &logFont, &isSystemFont)) || !isSystemFont)
++        return { };
++    return String(logFont.lfFaceName, wcsnlen(logFont.lfFaceName, LF_FACESIZE));
++}
++
+ RefPtr<Font> FontCache::systemFallbackForCharacterCluster(const FontDescription& description, const Font& originalFontData, IsForPlatformFont, PreferColoredFont, StringView stringView)
+ {
++    if (auto family = fallbackFamilyFromDirectWrite(description, stringView); !family.isEmpty()) {
++        auto codePoints = stringView.codePoints();
++        char32_t character = *codePoints.begin();
++        auto fontOfFamily = [&](const AtomString& family) -> RefPtr<Font> {
++            auto platformData = cachedFontPlatformData(description, family);
++            if (!platformData)
++                return nullptr;
++            Ref font = fontForPlatformData(*platformData);
++            if (!font->glyphForCharacter(character))
++                return nullptr;
++            return font;
++        };
++        // DirectWrite has a coloured picture for signs such as U+2714 too, which are text unless an emoji variation selector follows.
++        if (family == "Segoe UI Emoji"_s && !u_hasBinaryProperty(character, UCHAR_EMOJI_PRESENTATION) && !stringView.contains(emojiVariationSelector)) {
++            if (auto font = fontOfFamily("Segoe UI Symbol"_s))
++                return font;
++        }
++        if (auto font = fontOfFamily(AtomString { family }))
++            return font;
++    }
++
+     RefPtr<Font> fontData;
+     HWndDC hdc(0);
+     HFONT primaryFont = originalFontData.platformData().hfont();
+diff --git a/Source/WebCore/platform/graphics/win/GlyphPageTreeNodeWin.cpp b/Source/WebCore/platform/graphics/win/GlyphPageTreeNodeWin.cpp
+index a7fb23edcd..570f8b75a9 100644
+--- a/Source/WebCore/platform/graphics/win/GlyphPageTreeNodeWin.cpp
++++ b/Source/WebCore/platform/graphics/win/GlyphPageTreeNodeWin.cpp
+@@ -30,8 +30,9 @@
+ #include "GlyphPage.h"
+ 
+ #include "Font.h"
+-#include "HWndDC.h"
+-#include <wtf/text/win/WCharStringExtras.h>
++#include "HarfBuzzFontWin.h"
++#include <hb.h>
++#include <unicode/utf16.h>
+ 
+ namespace WebCore {
+ 
+@@ -42,54 +43,22 @@ bool GlyphPage::fill(std::span<const char16_t> buffer)
+     const Font& font = this->font();
+     bool haveGlyphs = false;
+ 
+-    HWndDC dc(0);
+-    SaveDC(dc);
+-    SelectObject(dc, font.platformData().hfont());
++    // Crisp: with the font that shapes the text, so both agree on what it contains.
++    auto* shapingFont = harfBuzzFont(font.platformData());
++    if (!shapingFont)
++        return false;
+ 
+     // FIXME: https://bugs.webkit.org/show_bug.cgi?id=259205 Determine if the glyph is a color glyph or not.
+-    if (buffer.size() == GlyphPage::size) {
+-        WORD localGlyphBuffer[GlyphPage::size * 2];
+-        DWORD result = GetGlyphIndices(dc, wcharFrom(buffer.data()), buffer.size(), localGlyphBuffer, GGI_MARK_NONEXISTING_GLYPHS);
+-        bool success = result != GDI_ERROR && static_cast<unsigned>(result) == buffer.size();
+-
+-        if (success) {
+-            for (unsigned i = 0; i < GlyphPage::size; i++) {
+-                Glyph glyph = localGlyphBuffer[i];
+-                if (glyph == 0xffff)
+-                    setGlyphForIndex(i, 0, ColorGlyphType::Outline);
+-                else {
+-                    setGlyphForIndex(i, glyph, font.colorGlyphType(glyph));
+-                    haveGlyphs = true;
+-                }
+-            }
+-        }
+-    } else {
+-        SCRIPT_CACHE sc = { };
+-        SCRIPT_FONTPROPERTIES fp = { };
+-        fp.cBytes = sizeof fp;
+-        ScriptGetFontProperties(dc, &sc, &fp);
+-        ScriptFreeCache(&sc);
+-
+-        for (unsigned i = 0; i < GlyphPage::size; i++) {
+-            wchar_t glyphs[2] = { };
+-            GCP_RESULTS gcpResults = { };
+-            gcpResults.lStructSize = sizeof gcpResults;
+-            gcpResults.nGlyphs = 2;
+-            gcpResults.lpGlyphs = glyphs;
+-            GetCharacterPlacement(dc, wcharFrom(buffer.data()) + i * 2, 2, 0, &gcpResults, GCP_GLYPHSHAPE);
+-            bool success = 1 == gcpResults.nGlyphs;
+-            if (success) {
+-                auto glyph = glyphs[0];
+-                if (glyph == fp.wgBlank || glyph == fp.wgInvalid || glyph == fp.wgDefault)
+-                    setGlyphForIndex(i, 0, ColorGlyphType::Outline);
+-                else {
+-                    setGlyphForIndex(i, glyph, font.colorGlyphType(glyph));
+-                    haveGlyphs = true;
+-                }
+-            }
+-        }
++    bool isSupplementary = buffer.size() != GlyphPage::size;
++    for (unsigned i = 0; i < GlyphPage::size; i++) {
++        char32_t character = isSupplementary ? U16_GET_SUPPLEMENTARY(buffer[i * 2], buffer[i * 2 + 1]) : buffer[i];
++        hb_codepoint_t glyph = 0;
++        if (hb_font_get_nominal_glyph(shapingFont, character, &glyph) && glyph) {
++            setGlyphForIndex(i, glyph, font.colorGlyphType(glyph));
++            haveGlyphs = true;
++        } else
++            setGlyphForIndex(i, 0, ColorGlyphType::Outline);
+     }
+-    RestoreDC(dc, -1);
+ 
+     return haveGlyphs;
+ }
+diff --git a/Source/WebCore/platform/graphics/win/HarfBuzzFontWin.cpp b/Source/WebCore/platform/graphics/win/HarfBuzzFontWin.cpp
+new file mode 100644
+index 0000000000..cd87bb52c3
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/HarfBuzzFontWin.cpp
+@@ -0,0 +1,196 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
++ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++ * DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS BE LIABLE FOR ANY
++ * DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
++ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
++ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
++ * ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "HarfBuzzFontWin.h"
++
++#if PLATFORM(WIN) && USE(CAIRO)
++
++#include "COMPtr.h"
++#include "FontPlatformData.h"
++#include "HbUniquePtr.h"
++#include <cairo-dwrite.h>
++#include <dwrite_3.h>
++#include <hb-ot.h>
++#include <unicode/utf8.h>
++#include <wtf/Vector.h>
++
++namespace WebCore {
++
++static cairo_user_data_key_t directWriteFaceKey;
++static cairo_user_data_key_t harfBuzzFontKey;
++static cairo_user_data_key_t glyphTextKey;
++
++cairo_font_face_t* createCairoFontFace(IDWriteFontFace* face)
++{
++    auto* fontFace = cairo_dwrite_font_face_create_for_dwrite_fontface(face);
++    face->AddRef();
++    auto release = [](void* face) {
++        static_cast<IDWriteFontFace*>(face)->Release();
++    };
++    if (cairo_font_face_set_user_data(fontFace, &directWriteFaceKey, face, release) != CAIRO_STATUS_SUCCESS)
++        face->Release();
++    return fontFace;
++}
++
++// DirectWrite's tags have their first letter in the lowest byte, HarfBuzz's in the highest.
++static uint32_t swapTag(uint32_t tag)
++{
++    return _byteswap_ulong(tag);
++}
++
++struct FontTable {
++    WTF_DEPRECATED_MAKE_STRUCT_FAST_ALLOCATED(FontTable);
++    COMPtr<IDWriteFontFace> face;
++    void* context { nullptr };
++};
++
++static hb_blob_t* loadTable(hb_face_t*, hb_tag_t tag, void* userData)
++{
++    auto* face = static_cast<IDWriteFontFace*>(userData);
++    const void* data = nullptr;
++    UINT32 size = 0;
++    void* context = nullptr;
++    BOOL exists = FALSE;
++    if (FAILED(face->TryGetFontTable(swapTag(tag), &data, &size, &context, &exists)) || !exists)
++        return nullptr;
++    // The table stays where DirectWrite has it (for a system font: the mapped file) until HarfBuzz lets go of it.
++    return hb_blob_create(static_cast<const char*>(data), size, HB_MEMORY_MODE_READONLY, new FontTable { face, context }, [](void* userData) {
++        auto* table = static_cast<FontTable*>(userData);
++        table->face->ReleaseFontTable(table->context);
++        delete table;
++    });
++}
++
++static hb_font_t* createHarfBuzzFont(IDWriteFontFace* directWriteFace, float size)
++{
++    directWriteFace->AddRef();
++    HbUniquePtr<hb_face_t> face(hb_face_create_for_tables(loadTable, directWriteFace, [](void* face) {
++        static_cast<IDWriteFontFace*>(face)->Release();
++    }));
++    HbUniquePtr<hb_font_t> font(hb_font_create(face.get()));
++    int scale = std::min(size, 32767.f) * (1 << 16); // HarfBuzz counts in 1/65536 of a pixel, and larger text would not fit.
++    hb_font_set_scale(font.get(), scale, scale);
++
++    COMPtr<IDWriteFontFace5> face5(Query, directWriteFace);
++    if (face5 && face5->HasVariations()) {
++        Vector<DWRITE_FONT_AXIS_VALUE> values(face5->GetFontAxisValueCount());
++        if (SUCCEEDED(face5->GetFontAxisValues(values.mutableSpan().data(), values.size()))) {
++            auto variations = WTF::map(values, [](auto& value) {
++                return hb_variation_t { swapTag(value.axisTag), value.value };
++            });
++            hb_font_set_variations(font.get(), variations.span().data(), variations.size());
++        }
++    }
++
++    hb_font_make_immutable(font.get());
++    return font.release();
++}
++
++hb_font_t* harfBuzzFont(const FontPlatformData& platformData)
++{
++    auto* scaledFont = platformData.scaledFont();
++    if (!scaledFont)
++        return nullptr;
++    if (auto* font = static_cast<hb_font_t*>(cairo_scaled_font_get_user_data(scaledFont, &harfBuzzFontKey)))
++        return font;
++
++    auto* directWriteFace = static_cast<IDWriteFontFace*>(cairo_font_face_get_user_data(cairo_scaled_font_get_font_face(scaledFont), &directWriteFaceKey));
++    if (!directWriteFace)
++        return nullptr;
++    auto* font = createHarfBuzzFont(directWriteFace, platformData.size());
++    auto destroy = [](void* font) {
++        hb_font_destroy(static_cast<hb_font_t*>(font));
++    };
++    if (cairo_scaled_font_set_user_data(scaledFont, &harfBuzzFontKey, font, destroy) != CAIRO_STATUS_SUCCESS) {
++        hb_font_destroy(font);
++        return nullptr;
++    }
++    return font;
++}
++
++// The character that each glyph of the font stands for.
++static hb_map_t* glyphText(cairo_scaled_font_t* scaledFont)
++{
++    if (auto* text = static_cast<hb_map_t*>(cairo_scaled_font_get_user_data(scaledFont, &glyphTextKey)))
++        return text;
++    auto* directWriteFace = static_cast<IDWriteFontFace*>(cairo_font_face_get_user_data(cairo_scaled_font_get_font_face(scaledFont), &directWriteFaceKey));
++    if (!directWriteFace)
++        return nullptr;
++
++    HbUniquePtr<hb_font_t> font(createHarfBuzzFont(directWriteFace, 1));
++    auto* glyphs = hb_map_create();
++    auto* characters = hb_set_create();
++    hb_face_collect_nominal_glyph_mapping(hb_font_get_face(font.get()), glyphs, characters);
++
++    // Fonts give one glyph to a Chinese character and to its look-alikes among the radicals and compatibility ideographs. Text has the character.
++    auto isLookAlike = [](hb_codepoint_t character) {
++        return (character >= 0x2E80 && character <= 0x2FDF) || (character >= 0xF900 && character <= 0xFAFF);
++    };
++    auto* text = hb_map_create();
++    for (hb_codepoint_t character = HB_SET_VALUE_INVALID; hb_set_next(characters, &character);) {
++        auto glyph = hb_map_get(glyphs, character);
++        auto known = hb_map_get(text, glyph);
++        if (known == HB_MAP_VALUE_INVALID || (isLookAlike(known) && !isLookAlike(character)))
++            hb_map_set(text, glyph, character);
++    }
++    hb_set_destroy(characters);
++    hb_map_destroy(glyphs);
++
++    auto destroy = [](void* text) {
++        hb_map_destroy(static_cast<hb_map_t*>(text));
++    };
++    if (cairo_scaled_font_set_user_data(scaledFont, &glyphTextKey, text, destroy) != CAIRO_STATUS_SUCCESS) {
++        hb_map_destroy(text);
++        return nullptr;
++    }
++    return text;
++}
++
++void showGlyphs(cairo_t* context, cairo_scaled_font_t* scaledFont, std::span<const cairo_glyph_t> glyphs)
++{
++    // Only a PDF file keeps the text. Cairo would look the characters up itself, and take the first one that has the glyph.
++    auto* text = cairo_surface_has_show_text_glyphs(cairo_get_target(context)) ? glyphText(scaledFont) : nullptr;
++    if (!text) {
++        cairo_show_glyphs(context, glyphs.data(), glyphs.size());
++        return;
++    }
++
++    Vector<char> characters;
++    Vector<cairo_text_cluster_t> clusters;
++    for (auto& glyph : glyphs) {
++        std::array<char, U8_MAX_LENGTH> buffer;
++        int length = 0;
++        auto character = hb_map_get(text, glyph.index);
++        if (character != HB_MAP_VALUE_INVALID && U_IS_UNICODE_CHAR(character))
++            U8_APPEND_UNSAFE(buffer, length, character);
++        characters.append(std::span { buffer }.first(length));
++        clusters.append({ length, 1 });
++    }
++    cairo_show_text_glyphs(context, characters.span().data(), characters.size(), glyphs.data(), glyphs.size(), clusters.span().data(), clusters.size(), static_cast<cairo_text_cluster_flags_t>(0));
++}
++
++} // namespace WebCore
++
++#endif // PLATFORM(WIN) && USE(CAIRO)
+diff --git a/Source/WebCore/platform/graphics/win/HarfBuzzFontWin.h b/Source/WebCore/platform/graphics/win/HarfBuzzFontWin.h
+new file mode 100644
+index 0000000000..d5301dce86
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/HarfBuzzFontWin.h
+@@ -0,0 +1,51 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
++ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++ * DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS BE LIABLE FOR ANY
++ * DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
++ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
++ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
++ * ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if PLATFORM(WIN) && USE(CAIRO)
++
++#include <cairo.h>
++#include <span>
++
++typedef struct hb_font_t hb_font_t;
++interface IDWriteFontFace;
++
++namespace WebCore {
++
++class FontPlatformData;
++
++// A cairo font face that remembers the DirectWrite face it draws with, for harfBuzzFont().
++cairo_font_face_t* createCairoFontFace(IDWriteFontFace*);
++
++// The font that text is measured and shaped with. It lives as long as the platform data's cairo font, and is null for a font
++// that DirectWrite has no face for.
++hb_font_t* harfBuzzFont(const FontPlatformData&);
++
++// cairo_show_glyphs(), but a PDF file is told which character each glyph stands for, so that its text can be searched and copied.
++void showGlyphs(cairo_t*, cairo_scaled_font_t*, std::span<const cairo_glyph_t>);
++
++}
++
++#endif
+diff --git a/Source/WebCore/platform/graphics/win/TextShaperHarfBuzzWin.cpp b/Source/WebCore/platform/graphics/win/TextShaperHarfBuzzWin.cpp
+new file mode 100644
+index 0000000000..093bb3be01
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/TextShaperHarfBuzzWin.cpp
+@@ -0,0 +1,212 @@
++/*
++ * Copyright (C) 2017 Apple Inc. All rights reserved.
++ * Copyright (C) 2017 Igalia S.L.
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
++ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++ * DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS BE LIABLE FOR ANY
++ * DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
++ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
++ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
++ * ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++// Crisp: takes the place of TextShaperUniscribe.cpp. With Uniscribe and GDI the first text in a font took 7 to 22 ms, with this 1 to 7.
++// Uniscribe also left the letter pairs of some fonts apart (Tahoma) and knew nothing of font-kerning, font-variant-ligatures and
++// font-feature-settings.
++// The glyph run and script helpers are those of TextShaperHarfBuzz.cpp, which needs FreeType.
++
++#include "config.h"
++#include "TextShaper.h"
++
++#include "Font.h"
++#include "FontDescription.h"
++#include "FontTaggedSettings.h"
++#include "HarfBuzzFontWin.h"
++#include "HbUniquePtr.h"
++#include "SurrogatePairAwareTextIterator.h"
++#include "TextFlags.h"
++#include "TextRenderingPolicies.h"
++#include <hb-icu.h>
++#include <hb.h>
++#include <wtf/Vector.h>
++#include <wtf/text/CString.h>
++#include <wtf/text/StringView.h>
++
++namespace WebCore {
++
++static inline float harfBuzzPositionToFloat(hb_position_t value)
++{
++    return static_cast<float>(value) / (1 << 16);
++}
++
++static void fillShapedGlyphRun(ShapedGlyphRun& run, hb_buffer_t* buffer, const Font& font, unsigned stringBegin, unsigned stringEnd)
++{
++    run.stringBegin = stringBegin;
++    run.stringEnd = stringEnd;
++    run.isLTR = HB_DIRECTION_IS_FORWARD(hb_buffer_get_direction(buffer));
++
++    unsigned glyphCount = hb_buffer_get_length(buffer);
++    if (!glyphCount)
++        return;
++
++    run.glyphs.grow(glyphCount);
++    run.advances.grow(glyphCount);
++    run.origins.grow(glyphCount);
++    run.stringIndices.grow(glyphCount);
++
++    hb_glyph_info_t* glyphInfos = hb_buffer_get_glyph_infos(buffer, nullptr);
++    hb_glyph_position_t* glyphPositions = hb_buffer_get_glyph_positions(buffer, nullptr);
++
++    // HarfBuzz returns the shaping result in visual order. We don't need to flip for RTL.
++    for (unsigned i = 0; i < glyphCount; ++i) {
++        run.stringIndices[i] = glyphInfos[i].cluster;
++
++        uint16_t glyph = glyphInfos[i].codepoint;
++        run.glyphs[i] = glyph;
++        if (font.isZeroWidthSpaceGlyph(glyph) || !font.platformData().size())
++            continue;
++
++        run.advances[i] = { harfBuzzPositionToFloat(glyphPositions[i].x_advance), -harfBuzzPositionToFloat(glyphPositions[i].y_advance) };
++        run.origins[i] = { harfBuzzPositionToFloat(glyphPositions[i].x_offset), -harfBuzzPositionToFloat(glyphPositions[i].y_offset) };
++    }
++    run.initialAdvance = toFloatSize(run.origins[0]);
++}
++
++static std::optional<UScriptCode> characterScript(char32_t character)
++{
++    UErrorCode errorCode = U_ZERO_ERROR;
++    UScriptCode script = uscript_getScript(character, &errorCode);
++    if (U_FAILURE(errorCode))
++        return std::nullopt;
++    return script;
++}
++
++struct HBRun {
++    unsigned startIndex;
++    unsigned endIndex;
++    UScriptCode script;
++};
++
++static std::optional<HBRun> findNextRun(std::span<const char16_t> characters, unsigned offset)
++{
++    SurrogatePairAwareTextIterator textIterator(characters.subspan(offset), offset, characters.size());
++    char32_t character;
++    unsigned clusterLength = 0;
++    if (!textIterator.consume(character, clusterLength))
++        return std::nullopt;
++
++    auto currentScript = characterScript(character);
++    if (!currentScript)
++        return std::nullopt;
++
++    unsigned startIndex = offset;
++    for (textIterator.advance(clusterLength); textIterator.consume(character, clusterLength); textIterator.advance(clusterLength)) {
++        if (TextRenderingPolicies::treatAsZeroWidthSpace(character))
++            continue;
++
++        auto nextScript = characterScript(character);
++        if (!nextScript)
++            return std::nullopt;
++
++        // §5.1 Handling Characters with the Common Script Property.
++        // Programs must resolve any of the special Script property values, such as Common,
++        // based on the context of the surrounding characters. A simple heuristic uses the
++        // script of the preceding character, which works well in many cases.
++        // http://www.unicode.org/reports/tr24/#Common.
++        //
++        // FIXME: cover all other cases mentioned in the spec (ie. brackets or quotation marks).
++        // https://bugs.webkit.org/show_bug.cgi?id=177003.
++        //
++        // If next script is inherited or common, keep using the current script.
++        if (nextScript == USCRIPT_INHERITED || nextScript == USCRIPT_COMMON)
++            continue;
++        // If current script is inherited or common, set the next script as current.
++        if (currentScript == USCRIPT_INHERITED || currentScript == USCRIPT_COMMON) {
++            currentScript = nextScript;
++            continue;
++        }
++
++        if (currentScript != nextScript && !uscript_hasScript(character, currentScript.value()))
++            return std::optional<HBRun>({ startIndex, textIterator.currentIndex(), currentScript.value() });
++    }
++
++    return std::optional<HBRun>({ startIndex, textIterator.currentIndex(), currentScript.value() });
++}
++
++// Line breaks, tabs and control characters reach the shaper as the page has them, and fonts have no glyph for them: they would show as boxes.
++// The other characters without a picture (soft hyphens, joiners, direction marks) matter to HarfBuzz, which hides them itself.
++static char16_t visibleCharacter(char16_t character)
++{
++    if (TextRenderingPolicies::treatAsSpace(character))
++        return space;
++    if (character < space || (character >= deleteCharacter && character < noBreakSpace) || character == objectReplacementCharacter)
++        return zeroWidthSpace;
++    return character;
++}
++
++void TextShaper::shape(const Font& font, std::span<const char16_t> characters, bool, std::span<const PrecomposedCluster>, ShapedGlyphRuns& runs, NOESCAPE const ScopedLambda<void(ShapedGlyphRun&, const SubstitutedFont&)>&) const
++{
++    // HarfBuzz composes a cluster when it shapes, so the precomposed clusters are not needed.
++    auto* shapingFont = harfBuzzFont(font.platformData());
++    if (!shapingFont)
++        return;
++
++    Vector<hb_feature_t, 4> features;
++    if (!m_parameters.enableKerning)
++        features.append({ HB_TAG('k', 'e', 'r', 'n'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END });
++    for (auto& feature : m_fontDescription.features()) {
++        auto tag = feature.tag();
++        features.append({ HB_TAG(tag[0], tag[1], tag[2], tag[3]), static_cast<uint32_t>(feature.value()), HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END });
++    }
++
++    static thread_local HbUniquePtr<hb_buffer_t> buffer(hb_buffer_create());
++    auto language = hb_language_from_string(makeUTF8CString(m_fontDescription.usedLocale().string()).legacyCStringPointer(), -1);
++
++    Vector<char16_t> visibleCharacters;
++    if (std::ranges::any_of(characters, [](auto character) { return visibleCharacter(character) != character; })) {
++        visibleCharacters = WTF::map(characters, visibleCharacter);
++        characters = visibleCharacters.span();
++    }
++
++    unsigned offset = 0;
++    while (offset < characters.size()) {
++        auto run = findNextRun(characters, offset);
++        if (!run)
++            break;
++        offset = run->endIndex;
++
++        auto script = hb_icu_script_to_script(run->script);
++        hb_buffer_set_cluster_level(buffer.get(), HB_BUFFER_CLUSTER_LEVEL_CHARACTERS);
++        hb_buffer_set_language(buffer.get(), language);
++        hb_buffer_set_script(buffer.get(), script);
++        bool isRTL = !m_parameters.mayUseNaturalWritingDirection || m_parameters.directionalOverride
++            ? m_parameters.direction == TextDirection::RTL : hb_script_get_horizontal_direction(script) == HB_DIRECTION_RTL;
++        hb_buffer_set_direction(buffer.get(), isRTL ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
++        hb_buffer_add_utf16(buffer.get(), reinterpret_cast<const uint16_t*>(characters.data()), characters.size(), run->startIndex, run->endIndex - run->startIndex);
++
++        hb_shape(shapingFont, buffer.get(), features.span().data(), features.size());
++        if (hb_buffer_get_length(buffer.get())) {
++            runs.constructAndAppend();
++            auto& shapedRun = runs.last();
++            shapedRun.font = &font;
++            fillShapedGlyphRun(shapedRun, buffer.get(), font, run->startIndex, run->endIndex);
++        }
++        hb_buffer_reset(buffer.get());
++    }
++}
++
++} // namespace WebCore
+diff --git a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
+index 9f4e41a3f1..b3e04d61de 100644
+--- a/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
++++ b/Source/WebCore/platform/graphics/win/cairo/FontCustomPlatformDataWinCairo.cpp
+@@ -26,6 +26,7 @@
+ #include "COMPtr.h"
+ #include "FontCreationContext.h"
+ #include "FontDescription.h"
++#include "HarfBuzzFontWin.h"
+ #include "SharedBuffer.h"
+ #include <cairo-dwrite.h>
+ #include <cairo-win32.h>
+@@ -183,7 +184,7 @@ cairo_font_face_t* createCairoDWriteFontFaceWithVariations(SharedBuffer& data, b
+     COMPtr<IDWriteFontFace5> face;
+     if (FAILED(resource->CreateFontFace(simulations, values.span().data(), values.size(), &face)))
+         return nullptr;
+-    return cairo_dwrite_font_face_create_for_dwrite_fontface(face.get());
++    return createCairoFontFace(face.get());
+ }
+ 
+ FontPlatformData FontCustomPlatformData::fontPlatformData(const FontDescription& fontDescription, const FontCreationContext& fontCreationContext)
+diff --git a/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp b/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
+index 05afd05ca6..37276ec58b 100644
+--- a/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
++++ b/Source/WebCore/platform/graphics/win/cairo/FontPlatformDataWinCairo.cpp
+@@ -30,6 +30,7 @@
+ #if PLATFORM(WIN) && USE(CAIRO)
+ 
+ #include "HWndDC.h"
++#include "HarfBuzzFontWin.h"
+ #include "SharedBuffer.h"
+ #include <cairo-dwrite.h>
+ #include <wtf/HashMap.h>
+@@ -91,7 +92,7 @@ createCairoDWriteFontFace(HFONT font)
+         retry = true;
+     }
+     RELEASE_ASSERT(dwFace);
+-    return cairo_dwrite_font_face_create_for_dwrite_fontface(dwFace.get());
++    return createCairoFontFace(dwFace.get());
+ }
+ 
+ void FontPlatformData::platformDataInit(HFONT font, float size)

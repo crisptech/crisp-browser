@@ -1,7 +1,7 @@
 {
-  "tool": "crisp-guard 0.26.0",
-  "unixTime": 1798703386,
-  "rootPid": 28072,
+  "tool": "crisp-guard 0.27.0",
+  "unixTime": 1798718585,
+  "rootPid": 36820,
   "rootName": "crisp.exe",
   "score": 95,
   "categories": [
@@ -47,16 +47,16 @@
     }
   ],
   "ramCapMB": 1000,
-  "totalPrivateWorkingSetMB": 77.11,
+  "totalPrivateWorkingSetMB": 77.55,
   "processes": [
     {
-      "pid": 28072,
-      "ppid": 35936,
+      "pid": 36820,
+      "ppid": 46832,
       "name": "crisp.exe",
       "ignored": false,
-      "privateWorkingSetMB": 11.82,
-      "workingSetMB": 49.3,
-      "privateCommitMB": 256.27,
+      "privateWorkingSetMB": 12.31,
+      "workingSetMB": 50.02,
+      "privateCommitMB": 256.49,
       "integrity": "Medium",
       "integrityRid": 8192,
       "appContainer": false,
@@ -68,16 +68,16 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 437
+      "cpuMs": 312
     },
     {
-      "pid": 22932,
-      "ppid": 28072,
+      "pid": 24040,
+      "ppid": 36820,
       "name": "WebKitGPUProcess.exe",
       "ignored": false,
-      "privateWorkingSetMB": 38.76,
-      "workingSetMB": 83.59,
-      "privateCommitMB": 350.31,
+      "privateWorkingSetMB": 38.72,
+      "workingSetMB": 83.53,
+      "privateCommitMB": 351.4,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": true,
@@ -89,16 +89,16 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 375
+      "cpuMs": 343
     },
     {
-      "pid": 36152,
-      "ppid": 28072,
+      "pid": 38788,
+      "ppid": 36820,
       "name": "WebKitWebProcess.exe",
       "ignored": false,
-      "privateWorkingSetMB": 17.21,
-      "workingSetMB": 52.46,
-      "privateCommitMB": 276.63,
+      "privateWorkingSetMB": 17.19,
+      "workingSetMB": 52.25,
+      "privateCommitMB": 276.45,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": true,
@@ -110,16 +110,16 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 109
+      "cpuMs": 93
     },
     {
-      "pid": 32880,
-      "ppid": 28072,
+      "pid": 47576,
+      "ppid": 36820,
       "name": "WebKitNetworkProcess.exe",
       "ignored": false,
       "privateWorkingSetMB": 5.97,
-      "workingSetMB": 28.74,
-      "privateCommitMB": 262.94,
+      "workingSetMB": 28.75,
+      "privateCommitMB": 262.86,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": false,
@@ -131,15 +131,15 @@
         "cfg": true,
         "noDynamicCode": true
       },
-      "cpuMs": 62
+      "cpuMs": 171
     },
     {
-      "pid": 27664,
-      "ppid": 22932,
+      "pid": 46552,
+      "ppid": 24040,
       "name": "conhost.exe",
       "ignored": true,
-      "privateWorkingSetMB": 1.17,
-      "workingSetMB": 10.46,
+      "privateWorkingSetMB": 1.16,
+      "workingSetMB": 10.15,
       "privateCommitMB": 1.77,
       "integrity": "Low",
       "integrityRid": 4096,
@@ -155,13 +155,13 @@
       "cpuMs": 31
     },
     {
-      "pid": 9000,
-      "ppid": 36152,
+      "pid": 43892,
+      "ppid": 38788,
       "name": "conhost.exe",
       "ignored": true,
-      "privateWorkingSetMB": 1.16,
-      "workingSetMB": 10.46,
-      "privateCommitMB": 1.71,
+      "privateWorkingSetMB": 1.17,
+      "workingSetMB": 10.16,
+      "privateCommitMB": 1.79,
       "integrity": "Low",
       "integrityRid": 4096,
       "appContainer": true,
@@ -173,15 +173,15 @@
         "cfg": true,
         "noDynamicCode": false
       },
-      "cpuMs": 31
+      "cpuMs": 15
     },
     {
-      "pid": 32348,
-      "ppid": 32880,
+      "pid": 43452,
+      "ppid": 47576,
       "name": "conhost.exe",
       "ignored": true,
-      "privateWorkingSetMB": 1.01,
-      "workingSetMB": 8.89,
+      "privateWorkingSetMB": 1.02,
+      "workingSetMB": 8.59,
       "privateCommitMB": 1.46,
       "integrity": "Low",
       "integrityRid": 4096,
@@ -200,5 +200,5 @@
   "connections": [],
   "udpPorts": [],
   "idle": null,
-  "inspectMs": 6
+  "inspectMs": 3
 }

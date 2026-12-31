@@ -1,0 +1,36 @@
+diff --git a/Source/WTF/wtf/SpinBackoff.h b/Source/WTF/wtf/SpinBackoff.h
+index da3e241658..1098296fa9 100644
+--- a/Source/WTF/wtf/SpinBackoff.h
++++ b/Source/WTF/wtf/SpinBackoff.h
+@@ -137,10 +137,12 @@ private:
+ #elif CPU(ARM64) && OS(IOS_FAMILY)
+     static constexpr unsigned s_pauseSteps = 9;
+     static constexpr unsigned s_yieldSteps = 10;
+-#elif OS(DARWIN) || OS(WINDOWS)
++#elif OS(DARWIN)
+     static constexpr unsigned s_pauseSteps = 0;
+     static constexpr unsigned s_yieldSteps = 40;
+ #else
++    // Crisp: Windows too. Yielding there hands the processor to any other program that wants it, for a whole time slice
++    // (11 ms on average on a busy PC), while the lock is free again after a few microseconds.
+     static constexpr unsigned s_pauseSteps = 6 + s_extraPauseSteps;
+     static constexpr unsigned s_yieldSteps = 0;
+ #endif
+diff --git a/Source/bmalloc/bmalloc/SpinBackoff.h b/Source/bmalloc/bmalloc/SpinBackoff.h
+index 7939429fce..b001f102fa 100644
+--- a/Source/bmalloc/bmalloc/SpinBackoff.h
++++ b/Source/bmalloc/bmalloc/SpinBackoff.h
+@@ -106,10 +106,12 @@ private:
+ #elif BCPU(ARM64) && BPLATFORM(IOS_FAMILY)
+     static constexpr unsigned s_pauseSteps = 9;
+     static constexpr unsigned s_yieldSteps = 10;
+-#elif BOS(DARWIN) || BOS(WINDOWS)
++#elif BOS(DARWIN)
+     static constexpr unsigned s_pauseSteps = 0;
+     static constexpr unsigned s_yieldSteps = 40;
+ #else
++    // Crisp: Windows too. Yielding there hands the processor to any other program that wants it, for a whole time slice
++    // (11 ms on average on a busy PC), while the lock is free again after a few microseconds.
+     static constexpr unsigned s_pauseSteps = 6 + s_extraPauseSteps;
+     static constexpr unsigned s_yieldSteps = 0;
+ #endif

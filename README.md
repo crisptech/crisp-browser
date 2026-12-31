@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-31 with WebKit commit 3e4efe55b (0.26.0):
+All of these checks passed again on 2026-12-31 with WebKit commit 3e4efe55b (0.27.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -75,7 +75,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.26.0: 119 files, 118.2 MB zipped, 243.2 MB unpacked): `crisp.exe`,
+- Contents (0.27.0: 119 files, 118.2 MB zipped, 243.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -84,7 +84,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (4,450 places in 0.26.0), so the zip does not carry the builder's
+  path of the same length (4,450 places in 0.27.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -604,8 +604,9 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
   minute (62 ms with it never opened) and 0.4 MB more memory (5.9 MB instead of 5.5 MB). Start
   time and memory with it closed are unchanged (window on screen 60 ms vs 56 ms, crisp.exe
   5.5 MB vs 5.4 MB, median of 5 starts each); crisp.exe grew from 357 KB to 464 KB.
-- Speedometer 3.1 (higher is better): 0.26.0 scores **1.31 times** as high as 0.25.2, and Brave 1.2 times as high as 0.26.0 (before:
-  1.4 times), both browsers at the same moment on a busy PC on 2026-12-31. Pages the engine was not tuned for gain too:
+- Speedometer 3.1 (higher is better): 0.27.0 scores **1.03 times** as high as 0.26.0 on a calm PC and 1.1 times on a busy one, and Brave
+  1.09 times as high as 0.27.0 on a calm PC, always both browsers at the same moment (2026-12-31). The first text in a font shows 3 to 6
+  times as fast: [docs/perf/0.27.0-speed.md](docs/perf/0.27.0-speed.md). 0.26.0 scored 1.31 times as high as 0.25.2:
   [docs/perf/0.26.0-speed.md](docs/perf/0.26.0-speed.md). On a calm PC 0.20.0 scored 20.0, 0.19.0 13.0 and Brave 32.4 (2026-12-22):
   [docs/perf/0.20.0-speed.md](docs/perf/0.20.0-speed.md).
 - CPU with one page open (`trial\cpu-shell.ps1`, 60 s per page after 15 s to settle): a blank
@@ -816,6 +817,9 @@ Security checks (the results feed the "Security status" table above):
   0.25.0 takes 2.0 times as long and passes 2).
 - `trial\fonts-shell.ps1`: variable web fonts, with two fonts that come with Windows 11: each weight, width and optical size has to be measured
   and drawn as asked, and bold and italic are made up only when the font has none (11 checks, about 5 seconds).
+- `trial\text-shell.ps1`: letter pairs, ligatures, small capitals, accents, Arabic, Hebrew and symbol fonts, a font for every one of 13
+  signs, that line breaks in a page look like spaces, and how long a page's first special sign takes (13 checks, about 5 seconds;
+  0.26.0 passes 8).
 - `trial\audio-shell.ps1`: plays the test clip's 440 Hz tone at volume 0.001 (about -78 dB, not
   audible) and reads Windows' per-application audio meter: the sound must reach the browser
   process at the volume the page set, and the page process must have no audio session (about
@@ -918,7 +922,7 @@ default instance, so every weight drew and measured as the default (Inter's is T
 DirectWrite builds the face from the font's bytes with the weight, width, slope and optical
 size the page asks for (clamped as WebKit's Skia port does), the GPU process gets those axis
 values with the font so it draws the same instance, and text is laid out with that instance's
-glyph widths instead of the ones Uniscribe reads from GDI.
+glyph widths instead of the ones Uniscribe read from GDI (0057 replaced Uniscribe later).
 0015 makes video and sound work in that sandbox. WebKit's Windows media player let Media
 Foundation download files itself and play through Direct3D 9 and the audio device, none of
 which an AppContainer allows. A new player reads files through WebKit's loader (so the network
@@ -1121,6 +1125,18 @@ pictures and PDF files still go through cairo.
 0056 lets clang-cl build the engine from a recording of what pages use: code that runs often is made fast, the rest small. In the
 counting build only, every process saves its counts when it ends or when the training script asks. The engine that ships has none of that.
 
+0057 gives text to HarfBuzz, which the engine already contained, and asks DirectWrite for a font when the page's own lacks a sign. Before,
+two old parts of Windows did that (Uniscribe and MLang): the first text in a font took up to 10 ms, the first special sign 85 ms, and pages
+could not turn letter pairs and ligatures on or off or ask for a font's features, such as small capitals. PDF files are told which
+character each glyph stands for: some fonts draw 日 and the dictionary sign ⽇ with the same glyph, and a search would miss it.
+
+0058 answers a page that asks where its window is without stopping it. The answer was always zero, for privacy, but the page waited for
+the browser process each time, and some scripts ask at every mouse event: 2,000 questions took 0.2 to 1 second, now 1 ms.
+
+0059 changes how the engine waits for a lock that is about to be free. On Windows it offered its processor to other programs up to 40
+times, and on a busy PC it then waited until they were done, often 11 ms for a lock held for microseconds. Now it pauses for an instant,
+as on Linux, and then sleeps until it is woken.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 25 GB of disk.
@@ -1142,7 +1158,7 @@ That gives a complete engine, but a slower one than the release has: releases ar
 +31%). To make one, build the counting engine, let it work, and build again:
 
 ```powershell
-powershell -File scripts\build-webkit.ps1 -Record    # over an hour, 8 GB in WebKitBuild\P
+powershell -File scripts\build-webkit.ps1 -Record    # over an hour, 12 GB in WebKitBuild\P
 cargo build --release -p crisp-shell --features automation --target-dir target\automation
 powershell -File trial\quiet.ps1 -Script trial\train-webkit.ps1 -Cpu 30    # about 2 minutes, opens 15 public sites
 powershell -File scripts\build-webkit.ps1            # finds the recording in third_party\pgo
@@ -1242,7 +1258,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    token, 6 of 7 probe checks blocked; the seventh is network access), a sandbox for the
    GPU process (done: an AppContainer, 7 of 7), processes of their own for frames from other sites (done,
    with one gap: those of one tab share one), video calls (WebRTC), speed
-   (Brave is about 1.2 times as fast on Speedometer in 0.26.0, 2.5 times in 0.19.0).
+   (Brave is about 1.1 times as fast on Speedometer in 0.27.0, 2.5 times in 0.19.0).
 6. **De-Google over time:** zero Google contact from day one. Google-written libraries still
    inside (ANGLE for GPU graphics; libwebp, brotli, woff2, highway and libjxl for image, font
    and compression formats) get replaced by Crisp Tech libraries one at a time, with the count

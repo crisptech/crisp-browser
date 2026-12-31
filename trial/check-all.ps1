@@ -26,7 +26,7 @@ $lanes = @(
         @('audio', 'audio-shell', '', $passLine), @('audio-many', 'audio-shell', '-Clip many', $passLine), @('gpu', 'gpu-shell', '', $counted), @('smoke', 'smoke-shell', '', 'score (9\d|100)/100')),
     @(  @('revoked', 'revoked-shell', '', $counted), @('mixed-parts', 'mixed-shell', '-Part parts', $counted), @('sites-danger', 'sites-shell', '-Part danger', $counted), @('probe-page', 'probe-shell', '', 'this process: 7 of 7 blocked'),
         @('probe-gpu', 'probe-shell', '-Process gpu', 'this process: 7 of 7 blocked'), @('probe-network', 'probe-shell', '-Process network', 'this process: 6 of 7 blocked'),
-        @('file', 'file-shell', '', $counted), @('block', 'block-shell', '', $passLine), @('fonts', 'fonts-shell', '', $counted), @('blur', 'blur-shell', '', $passLine), @('frames-draw', 'frames-shell', '-Part draw', $counted),
+        @('file', 'file-shell', '', $counted), @('block', 'block-shell', '', $passLine), @('fonts', 'fonts-shell', '', $counted), @('text', 'text-shell', '', $counted), @('blur', 'blur-shell', '', $passLine), @('frames-draw', 'frames-shell', '-Part draw', $counted),
         @('fullscreen-page', 'fullscreen-shell', '-Part page', $counted), @('session-many', 'session-shell', '-Part many', $counted),
         @('cookie', 'cookie-shell', '', 'on disk: no; read back after restart: yes')),
     @(  @('passwords', 'passwords-shell', '', $counted), @('import', 'import-shell', '', $counted), @('dashboard', 'dashboard-shell', '', $counted), @('tls', 'tls-shell', '', '(?m)^(\d+) of \1 as expected'), @('update', 'update-shell', '', $counted), @('frames-change', 'frames-shell', '-Part change', $counted), @('apart', 'apart-shell', '-Part open', $counted),

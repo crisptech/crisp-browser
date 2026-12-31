@@ -1,0 +1,21 @@
+diff --git a/Source/WebKit/WebProcess/WebCoreSupport/WebChromeClient.cpp b/Source/WebKit/WebProcess/WebCoreSupport/WebChromeClient.cpp
+index 0ce39ba4ed..359945a468 100644
+--- a/Source/WebKit/WebProcess/WebCoreSupport/WebChromeClient.cpp
++++ b/Source/WebKit/WebProcess/WebCoreSupport/WebChromeClient.cpp
+@@ -274,10 +274,16 @@ FloatRect WebChromeClient::windowRect() const
+         return page->windowFrameInUnflippedScreenCoordinates();
+ #endif
+ 
++#if PLATFORM(WIN)
++    // Crisp: a page is not told where its window is, so there is nothing to ask the browser process for. The page stood still for the
++    // answer (0, 0, 0, 0) at every screenX and screenY, which some scripts read for every mouse event.
++    return { };
++#else
+     auto sendResult = protect(WebProcess::singleton().parentProcessConnection())->sendSync(Messages::WebPageProxy::GetWindowFrame(), page->identifier());
+     auto [newWindowFrame] = sendResult.takeReplyOr(FloatRect { });
+     return newWindowFrame;
+ #endif
++#endif
+ }
+ 
+ FloatRect WebChromeClient::pageRect() const

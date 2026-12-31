@@ -1,13 +1,13 @@
 {
-    "date":  "2026-12-31T02:48:29",
+    "date":  "2026-12-31T07:01:58",
     "passed":  20,
     "total":  20,
     "measured":  {
-                     "pdfMs":  1252,
-                     "pdfBytes":  66976,
+                     "pdfMs":  772,
+                     "pdfBytes":  71050,
                      "pages":  6,
-                     "printMs":  6506,
-                     "jobBytes":  12020150
+                     "printMs":  3983,
+                     "jobBytes":  12003831
                  },
     "checks":  {
                    "the PDF is on A4 or Letter":  true,
