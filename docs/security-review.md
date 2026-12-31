@@ -10,9 +10,9 @@ Found something? Report it privately: [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| Version | [0.25.2](https://github.com/crisptech/crisp-browser/releases/tag/v0.25.2), tag `v0.25.2` |
-| Zip | `crisp-0.25.2-win64.zip`, SHA-256 `7c57473d258b74d1cb39f7c2cf34d70ac3abf2cf90885f7db1b2239822be610b` |
-| Engine | WebKit commit `3e4efe55b6c040253b91c68fe58c24a86f772aea` (2026-12-28) with the 55 patches in `patches/webkit/` |
+| Version | [0.26.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.26.0), tag `v0.26.0` |
+| Zip | `crisp-0.26.0-win64.zip`, SHA-256 `2e3cccadd933c4c69fac2cbb81a4056653d23126a51f674c6dcfdaa184da42ad` |
+| Engine | WebKit commit `3e4efe55b6c040253b91c68fe58c24a86f772aea` (2026-12-28) with the 56 patches in `patches/webkit/` |
 | Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
 | System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
 
@@ -47,7 +47,8 @@ cargo build --release                                                # crisp.exe
 cargo build --release -p crisp-shell --features automation --target-dir target\automation    # the test build
 ```
 
-Your build will not be byte for byte the same as ours: we have not made builds reproducible.
+Your build will not be byte for byte the same as ours: we have not made builds reproducible, and releases are tuned with a recording
+of what pages use (see the README; the code is the same).
 Releases have no debug symbols, but your own build does.
 
 Before the tests:
@@ -109,7 +110,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.25.2 |
+| Test | Result with 0.26.0 |
 |---|---|
 | `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
@@ -196,7 +197,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.25.2 |
+| Test | Result with 0.26.0 |
 |---|---|
 | `trial\file-shell.ps1` | 6 of 6 |
 | `trial\file-shell.ps1 -Part ask` (needs the test hooks, see below) | 8 of 8 (0.23.3: 7) |
@@ -245,7 +246,7 @@ The second one asks the browser process for a private file in the name of every 
 
 **Tests**
 
-| Test | Result with 0.25.2 |
+| Test | Result with 0.26.0 |
 |---|---|
 | `trial\passwords-shell.ps1` | 31 of 31 |
 | `trial\import-shell.ps1` (with a stand-in for Windows' answer, in the test build only) | 25 of 25 |
@@ -297,7 +298,7 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 **Tests**
 
-| Test | Result with 0.25.2 |
+| Test | Result with 0.26.0 |
 |---|---|
 | `trial\update-shell.ps1` | 17 of 17 |
 | `trial\package-shell.ps1` | 9 of 9 |
@@ -326,7 +327,7 @@ the same button fetches; `crisp-known.bin` changes only with Crisp.
 
 **Tests**
 
-| Test | Result with 0.25.2 |
+| Test | Result with 0.26.0 |
 |---|---|
 | `trial\revoked-shell.ps1` | 8 of 8 |
 | `trial\sites-shell.ps1` | 41 of 41 |

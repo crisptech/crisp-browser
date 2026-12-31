@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-28 with WebKit commit 3e4efe55b (0.25.2):
+All of these checks passed again on 2026-12-31 with WebKit commit 3e4efe55b (0.26.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -75,7 +75,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.25.2: 119 files, 107.4 MB zipped, 226.7 MB unpacked): `crisp.exe`,
+- Contents (0.26.0: 119 files, 118.2 MB zipped, 243.2 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -84,7 +84,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (4,065 places in 0.25.2), so the zip does not carry the builder's
+  path of the same length (4,450 places in 0.26.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -604,9 +604,10 @@ Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\
   minute (62 ms with it never opened) and 0.4 MB more memory (5.9 MB instead of 5.5 MB). Start
   time and memory with it closed are unchanged (window on screen 60 ms vs 56 ms, crisp.exe
   5.5 MB vs 5.4 MB, median of 5 starts each); crisp.exe grew from 357 KB to 464 KB.
-- Speedometer 3.1 (`trial\speedometer.ps1`, 10 iterations, higher is better): **20.0**, against 13.0 in 0.19.0 and
-  32.4 for Brave, measured in turns on 2026-12-22. That is 62% of Brave's speed (40% in 0.19.0). How, and what is
-  left: [docs/perf/0.20.0-speed.md](docs/perf/0.20.0-speed.md).
+- Speedometer 3.1 (higher is better): 0.26.0 scores **1.31 times** as high as 0.25.2, and Brave 1.2 times as high as 0.26.0 (before:
+  1.4 times), both browsers at the same moment on a busy PC on 2026-12-31. Pages the engine was not tuned for gain too:
+  [docs/perf/0.26.0-speed.md](docs/perf/0.26.0-speed.md). On a calm PC 0.20.0 scored 20.0, 0.19.0 13.0 and Brave 32.4 (2026-12-22):
+  [docs/perf/0.20.0-speed.md](docs/perf/0.20.0-speed.md).
 - CPU with one page open (`trial\cpu-shell.ps1`, 60 s per page after 15 s to settle): a blank
   page 62 ms per minute (all in crisp.exe), a static local page 140 ms plus 31 ms in the page
   process (both on 2026-12-16), and a Wikipedia article 7.1 s across all processes in 0.20.0 (crisp.exe 1.4 s, page
@@ -828,6 +829,8 @@ Security checks (the results feed the "Security status" table above):
   and after them (about 40 seconds). Needs the `automation` build. See [docs/perf/0.20.0-speed.md](docs/perf/0.20.0-speed.md).
 - `trial\speed-shell.ps1`: a local JavaScript and page-building workload, median of 5 runs
   (about 1 minute), to check that a protection does not slow pages down.
+- `trial\rare-speed.ps1`: times 20 things that few pages use, such as XSLT, formulas and signing (about 20 seconds), to check that
+  tuning the engine for common pages does not slow down the rest. Needs the `automation` build.
 - `trial\cpu-shell.ps1`: CPU use per minute with a blank page, a static local page and a
   Wikipedia article open, for crisp.exe (and its busiest thread) and each WebKit process
   (about 4 minutes). `-Label` names the run in `trial\results\cpu-shell.json`.
@@ -1115,6 +1118,9 @@ pixels at a time. Cairo worked out every source pixel under its filter again for
 became 2.3 ms for a 1080p picture drawn 1244 pixels wide, and no value differs by more than 2 of 255. Enlarged, rotated and flipped
 pictures and PDF files still go through cairo.
 
+0056 lets clang-cl build the engine from a recording of what pages use: code that runs often is made fast, the rest small. In the
+counting build only, every process saves its counts when it ends or when the training script asks. The engine that ships has none of that.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 25 GB of disk.
@@ -1131,6 +1137,18 @@ The build script turns vcpkg's usage reporting off and keeps every download and 
 `third_party/`. The patches fit WebKit commit 3e4efe55b (2026-12-28) only, so fetch that commit
 rather than the newest one. About 45 minutes of build time on a 16-thread machine, 13 GB build
 folder, 5 to 10 GB for link-time optimization, 3.1 GB library cache.
+
+That gives a complete engine, but a slower one than the release has: releases are built from a recording of what pages use (Speedometer
++31%). To make one, build the counting engine, let it work, and build again:
+
+```powershell
+powershell -File scripts\build-webkit.ps1 -Record    # over an hour, 8 GB in WebKitBuild\P
+cargo build --release -p crisp-shell --features automation --target-dir target\automation
+powershell -File trial\quiet.ps1 -Script trial\train-webkit.ps1 -Cpu 30    # about 2 minutes, opens 15 public sites
+powershell -File scripts\build-webkit.ps1            # finds the recording in third_party\pgo
+```
+
+A recording still fits after a WebKit update, except for the functions that changed, so it does not have to be made anew each time.
 
 ### Keeping WebKit up to date
 
@@ -1167,10 +1185,10 @@ Measures candidate engines against Brave as a control: site compatibility (grade
 screenshots), RAM, idle network traffic, sandbox and speed. Results and verdict:
 [trial/results/report.md](trial/results/report.md).
 
-Requirements: Node.js 20 or newer, PowerShell 5.1. Engines are downloaded into
+Requirements: Node.js 20 or newer (22 or newer for Brave), PowerShell 5.1. Engines are downloaded into
 `trial/engines/` (not tracked): Playwright's WebKit build (`npm install` then
-`npx playwright install webkit` with `PLAYWRIGHT_BROWSERS_PATH` set to `engines\pw`), the Servo
-Windows release zip, and an installed Brave run only with throwaway profiles.
+`npx playwright install webkit` with `PLAYWRIGHT_BROWSERS_PATH` set to `engines\pw`) and the Servo
+Windows release zip. An installed Brave runs only with throwaway profiles, through its debugging port; it needs no Playwright.
 
 ```powershell
 cd trial
@@ -1224,7 +1242,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    token, 6 of 7 probe checks blocked; the seventh is network access), a sandbox for the
    GPU process (done: an AppContainer, 7 of 7), processes of their own for frames from other sites (done,
    with one gap: those of one tab share one), video calls (WebRTC), speed
-   (62% of Brave on Speedometer in 0.20.0, 40% before).
+   (Brave is about 1.2 times as fast on Speedometer in 0.26.0, 2.5 times in 0.19.0).
 6. **De-Google over time:** zero Google contact from day one. Google-written libraries still
    inside (ANGLE for GPU graphics; libwebp, brotli, woff2, highway and libjxl for image, font
    and compression formats) get replaced by Crisp Tech libraries one at a time, with the count

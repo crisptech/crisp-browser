@@ -8,7 +8,8 @@ param(
   [int]$Seconds = 60,
   [int]$Settle = 15,
   [string]$Label = 'run',
-  [string]$Exe = ''
+  [string]$Exe = '',
+  [string]$Only = ''   # one page, e.g. blank
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +33,8 @@ $pages = [ordered]@{
   static    = "http://127.0.0.1:$port/static.html"
   wikipedia = 'https://en.wikipedia.org/wiki/Web_browser'
 }
+
+if ($Only) { foreach ($k in @($pages.Keys)) { if ($k -ne $Only) { $pages.Remove($k) } } }
 
 function Get-Tree([int]$id) {
   $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate

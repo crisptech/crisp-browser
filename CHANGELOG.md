@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.26.0 - 2026-12-31
+
+- Pages are faster. Speedometer 3.1, both versions at the same moment in 4 rounds, gives 1.31 times the score of 0.25.2 (1.25 to 1.37).
+  Building pages takes 34% less time and scripts 4 to 11% less in a test the engine was not tuned for, and 20 things that few pages use
+  take 12% less time on average, with none of them measurably slower. Brave is now about 1.2 times as fast as Crisp, before 1.4 times.
+  Memory and the processor time of an open page are the same. The download is larger: 118.2 MB, before 107.4.
+- How: the engine is built from a recording of which of its code pages really use, as Brave is. The recording was made here
+  with Speedometer, a local page and 15 public sites. Your copy of Crisp records nothing.
+- For developers: `scripts\build-webkit.ps1 -Record` and `trial\train-webkit.ps1` make such a recording, and
+  `trial\rare-speed.ps1` checks the code a recording misses. The engine trial drives Brave without Playwright now.
+  Details: `docs/perf/0.26.0-speed.md`.
+
 ## 0.25.2 - 2026-12-28
 
 - Newer WebKit: the engine that shows web pages is now from 2026-12-28, 141 changes newer than the one in 0.25.1. The titles of two sound

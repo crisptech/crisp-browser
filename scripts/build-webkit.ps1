@@ -5,13 +5,20 @@
 # Usage: powershell -File scripts\build-webkit.ps1 [-Jobs 8] [-Clean] [-AsIs]
 # -AsIs builds the source as it is on disk, without applying or checking the patches (while moving to a
 # newer WebKit with scripts\webkit-update.py, or while writing a patch).
-param([int]$Jobs = 8, [switch]$Clean, [switch]$AsIs)
+# -Record builds a second engine in WebKitBuild\P that counts what runs (slow, for training only, see
+# trial\train-webkit.ps1). -ProfileFile picks the recording to build with, '' builds without one.
+param([int]$Jobs = 8, [switch]$Clean, [switch]$AsIs, [switch]$Record, [string]$ProfileFile = 'default')
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $src = Join-Path $repo 'third_party\WebKit'
 $cache = Join-Path $repo 'third_party\vcpkg-cache'
-$log = Join-Path $repo 'third_party\webkit-build.log'
+$log = Join-Path $repo $(if ($Record) { 'third_party\webkit-record.log' } else { 'third_party\webkit-build.log' })
+$out = Join-Path $src $(if ($Record) { 'WebKitBuild\P\Release' } else { 'WebKitBuild\Release' })
+if ($Record) { $env:WEBKIT_OUTPUTDIR = Join-Path $src 'WebKitBuild\P' }
+if ($ProfileFile -eq 'default') {
+    $ProfileFile = Get-ChildItem (Join-Path $repo 'third_party\pgo\*.profdata') -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1 -ExpandProperty FullName
+}
 if (-not (Test-Path "$src\Tools\Scripts\build-webkit")) { throw "WebKit source not found in $src" }
 
 # Our fixes to WebKit live in patches\webkit and are applied in order, once. Later patches may
@@ -75,10 +82,13 @@ $env:CXX = 'clang-cl'
 # Extensions (YouTube) and MHTML (saved pages) are set explicitly because an older build cache may still hold OFF;
 # patches 0006, 0022 and 0040 make ON the Windows default. LTO_MODE=thin lets the compiler optimise across
 # files (Speedometer +5%). WebKit's own test programs are not built.
-$buildArgs = "--release --no-skia --skip-library-update --generate-project-only --cmakeargs=`"-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON -DENABLE_CONTENT_EXTENSIONS=ON -DENABLE_MEDIA_SOURCE=ON -DENABLE_MHTML=ON -DLTO_MODE=thin -DENABLE_API_TESTS=OFF -DENABLE_LAYOUT_TESTS=OFF -DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$cache\buildtrees`""
+$tuning = if ($Record) { '-DENABLE_LLVM_PROFILE_GENERATION=ON -DUSE_PGO_PROFILE=OFF' }
+    elseif ($ProfileFile) { "-DLTO_MODE=thin -DENABLE_LLVM_PROFILE_GENERATION=OFF -DUSE_PGO_PROFILE=ON -DPGO_PROFILE_PATH=$($ProfileFile -replace '\\', '/')" }
+    else { '-DLTO_MODE=thin -DENABLE_LLVM_PROFILE_GENERATION=OFF -DUSE_PGO_PROFILE=OFF' }
+$buildArgs = "--release --no-skia --skip-library-update --generate-project-only --cmakeargs=`"-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON -DENABLE_CONTENT_EXTENSIONS=ON -DENABLE_MEDIA_SOURCE=ON -DENABLE_MHTML=ON $tuning -DENABLE_API_TESTS=OFF -DENABLE_LAYOUT_TESTS=OFF -DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$cache\buildtrees`""
 $cmd = "call `"$vcvars`" >nul && cd /d `"$src`" && perl Tools\Scripts\build-webkit $buildArgs > `"$log`" 2>&1"
-if ($Clean) { $cmd += " && ninja -C `"$src\WebKitBuild\Release`" -t clean >> `"$log`" 2>&1" }
-$cmd += " && ninja -C `"$src\WebKitBuild\Release`" -k 0 -j $Jobs >> `"$log`" 2>&1"
+if ($Clean) { $cmd += " && ninja -C `"$out`" -t clean >> `"$log`" 2>&1" }
+$cmd += " && ninja -C `"$out`" -k 0 -j $Jobs >> `"$log`" 2>&1"
 
 "Building WebKit (Cairo, $Jobs jobs). Log: $log"
 $t0 = Get-Date
@@ -90,5 +100,5 @@ $mins = ((Get-Date) - $t0).TotalMinutes
 "exit code $($p.ExitCode) after {0:N1} minutes" -f $mins
 Get-Content $log -Tail 15
 # The linker keeps what it made for a week, 5 GB for each full build: keep only what the last builds used.
-if ($p.ExitCode -eq 0) { try { & python (Join-Path $PSScriptRoot 'trim-link-cache.py') } catch { "linker cache not trimmed: $_" } }
+if ($p.ExitCode -eq 0 -and -not $Record) { try { & python (Join-Path $PSScriptRoot 'trim-link-cache.py') } catch { "linker cache not trimmed: $_" } }
 exit $p.ExitCode

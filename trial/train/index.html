@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>training</title>
+<!-- What the engine does on ordinary pages, for the compiler's profile (trial\train-webkit.ps1). The pages that
+     measure speed (Speedometer aside) are not used here, so that they show whether other pages gain as well. -->
+<style>
+body { font: 15px/1.5 Georgia, serif; margin: 16px; background: #fafaf7; }
+h2 { font-family: Arial, sans-serif; border-bottom: 1px solid #999; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.card { border: 1px solid #bbb; border-radius: 6px; padding: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.3); background: linear-gradient(#fff, #eee); transition: transform .2s; }
+.card:nth-child(3n) { transform: rotate(1deg); opacity: .9; } .card b { color: var(--c, #036); }
+.row { display: flex; gap: 6px; flex-wrap: wrap; } .row > span { flex: 1 0 60px; background: #def; }
+table { border-collapse: collapse; } td, th { border: 1px solid #aaa; padding: 2px 6px; }
+@keyframes move { to { transform: translateX(200px) rotate(90deg); } }
+.dot { width: 40px; height: 40px; background: crimson; animation: move 1s infinite alternate; }
+.blur { filter: blur(6px); width: 200px; height: 60px; background: repeating-linear-gradient(45deg, red 0 10px, blue 10px 20px); }
+.sticky { position: sticky; top: 0; background: #ffe; } .col { columns: 3; }
+</style>
+<div class="sticky">Step <b id="step"></b></div><div id="area"></div>
+<script>
+'use strict';
+const area = document.getElementById('area'), step = document.getElementById('step');
+const frame = () => new Promise(r => requestAnimationFrame(r)), pause = ms => new Promise(r => setTimeout(r, ms));
+const words = 'The quick brown fox jumps over a lazy dog while seven sailors étudient la carte of the harbour at dawn — ‘perhaps’ 東京 שלום مرحبا'.split(' ');
+let seed = 7; const rnd = n => (seed = (seed * 48271) % 2147483647) % n;
+const text = n => Array.from({ length: n }, () => words[rnd(words.length)]).join(' ');
+const steps = {
+  async article() {
+    let h = '';
+    for (let i = 0; i < 60; i++) h += `<h2 id="s${i}">${text(4)}</h2><p>${text(60)} <a href="#s${i}">${text(3)}</a> <em>${text(5)}</em> <code>x${i}</code></p><ul><li>${text(6)}<li>${text(9)}</ul>`;
+    area.innerHTML = h + `<div class="col">${text(300)}</div>`;
+    for (let y = 0; y < 60; y++) { scrollTo(0, y * 180); await frame(); }
+    scrollTo(0, 0);
+  },
+  async cards() {
+    for (let k = 0; k < 6; k++) {
+      area.innerHTML = `<div class="grid">${Array.from({ length: 160 }, (_, i) => `<div class="card" data-i="${i}" style="--c:hsl(${i * 9} 60% 40%)"><b>${text(2)}</b><div class="row">${'<span>a</span>'.repeat(5)}</div>${text(12)}</div>`).join('')}</div>`;
+      await frame();
+      for (const c of area.querySelectorAll('.card:nth-child(odd)')) c.classList.toggle('big'), c.style.paddingLeft = rnd(20) + 'px';
+      area.firstChild.offsetHeight; await frame();
+    }
+  },
+  async table() {
+    const t = document.createElement('table'); area.replaceChildren(t);
+    for (let r = 0; r < 400; r++) { const tr = t.insertRow(); for (let c = 0; c < 8; c++) tr.insertCell().textContent = rnd(100000); }
+    await frame();
+    for (let c = 0; c < 8; c++) { [...t.rows].sort((a, b) => a.cells[c].textContent - b.cells[c].textContent).forEach(r => t.append(r)); await frame(); }
+  },
+  async canvas() {
+    const c = Object.assign(document.createElement('canvas'), { width: 800, height: 500 }), x = c.getContext('2d'); area.replaceChildren(c);
+    for (let f = 0; f < 120; f++) {
+      x.clearRect(0, 0, 800, 500);
+      for (let i = 0; i < 60; i++) { x.fillStyle = `hsla(${(i * 6 + f) % 360},70%,50%,.6)`; x.beginPath(); x.arc(rnd(800), rnd(500), 5 + rnd(40), 0, 7); x.fill(); x.strokeRect(rnd(700), rnd(400), 50, 30); }
+      x.font = '20px Arial'; x.fillStyle = '#000'; x.fillText('frame ' + f, 20, 30); x.drawImage(c, 0, 0, 100, 60, 690, 430, 100, 60);
+      if (f % 20 === 0) { const d = x.getImageData(0, 0, 200, 200); for (let i = 0; i < d.data.length; i += 4) d.data[i] ^= 255; x.putImageData(d, 0, 0); }
+      await frame();
+    }
+  },
+  async motion() {
+    area.innerHTML = '<div class="dot"></div><div class="blur"></div>' + '<svg width="600" height="300">' + Array.from({ length: 200 }, (_, i) => `<path d="M${i * 3} 0 C 50 ${i} 300 ${300 - i} ${600 - i} 300" stroke="hsl(${i} 60% 50%)" fill="none"/><circle cx="${rnd(600)}" cy="${rnd(300)}" r="4"/>`).join('') + '</svg>';
+    for (let f = 0; f < 90; f++) { area.querySelectorAll('circle').forEach(c => c.setAttribute('cx', rnd(600))); await frame(); }
+  },
+  async video() {
+    for (const file of ['colors.mp4', 'colors.webm', 'moving-1080p.mp4']) {
+      const v = Object.assign(document.createElement('video'), { src: 'media/' + file, muted: true, loop: true, width: 640 }); area.replaceChildren(v);
+      await v.play().catch(() => {}); await pause(1500); v.pause(); v.removeAttribute('src'); v.load();
+    }
+  },
+  async forms() {
+    area.innerHTML = '<form><input name="a"><textarea rows="8" cols="60"></textarea><select>' + '<option>x</option>'.repeat(50) + '</select><input type="checkbox"></form><div contenteditable></div>';
+    const [a, , , box] = area.querySelectorAll('input,textarea,select'), t = area.querySelector('textarea'), e = area.querySelector('[contenteditable]');
+    for (const el of [a, t, e]) { el.focus(); for (let i = 0; i < 80; i++) { document.execCommand('insertText', false, 'word '[i % 5]); if (i % 10 === 0) await frame(); } }
+    box.checked = true; getSelection().selectAllChildren(e); document.execCommand('bold'); new FormData(area.firstChild).get('a');
+  },
+  async script() {
+    class P { constructor(x) { this.x = x; } get d() { return this.x * 2; } add(o) { return new P(this.x + o.x); } }
+    const m = new Map(), log = [];
+    for (let i = 0; i < 60000; i++) { const k = 'k' + (i % 5000); m.set(k, (m.get(k) || 0) + 1); }
+    let p = new P(1); for (let i = 0; i < 200000; i++) p = p.add(new P(i & 3)); log.push(p.d);
+    const o = Array.from({ length: 4000 }, (_, i) => ({ id: i, name: text(3), tags: [i, i + 1], on: !(i % 2) }));
+    for (let i = 0; i < 8; i++) { const s = JSON.stringify(o); log.push(JSON.parse(s).filter(v => v.on).map(({ name, ...r }) => ({ ...r, n: name.toUpperCase() })).length); await pause(0); }
+    const long = text(20000); for (const re of [/\b(\w)(\w*)\b/g, /[aeiou]{2,}/gi, /(?<a>fox|dog)\s+(\S+)/g, /^.*harbour.*$/m]) log.push(long.replace(re, '$1-').length);
+    const f = new Float64Array(1e5).map((_, i) => Math.sin(i)); f.sort(); log.push(f[5]);
+    function* g(n) { for (let i = 0; i < n; i++) yield i; } let q = 0; for (const v of g(100000)) q += v; log.push(q);
+    log.push(await (async () => { let s = 0; for (let i = 0; i < 20000; i++) s += await i; return s; })());
+    try { null.x; } catch (err) { log.push(String(err.stack).length); }
+    log.push(new Intl.DateTimeFormat('de').format(0), (1234.5).toLocaleString(), new Date().toISOString());
+    log.push(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(long))).length);
+  },
+  async storage() {
+    for (let i = 0; i < 300; i++) localStorage.setItem('k' + (i % 50), text(5)); localStorage.clear();
+    await new Promise(done => { const r = indexedDB.open('train', 1); r.onupgradeneeded = () => r.result.createObjectStore('s', { keyPath: 'id' }).createIndex('n', 'n');
+      r.onerror = done; r.onsuccess = () => { const t = r.result.transaction('s', 'readwrite'), s = t.objectStore('s'); for (let i = 0; i < 400; i++) s.put({ id: i, n: text(2) }); s.getAll(); t.oncomplete = done; }; });
+    for (let i = 0; i < 40; i++) await (await fetch('?' + i)).text();
+    const w = new Worker(URL.createObjectURL(new Blob(['onmessage = e => { let s = 0; for (const x of e.data) s += x.a; postMessage(s); }'])));
+    for (let i = 0; i < 50; i++) await new Promise(r => { w.onmessage = r; w.postMessage(Array.from({ length: 200 }, (_, a) => ({ a }))); });
+  },
+};
+(async () => {
+  for (const [name, run] of Object.entries(steps)) { step.textContent = document.title = name; try { await run(); } catch (e) { console.error(e); window.failed = (window.failed || '') + name + ': ' + e + '; '; } }
+  document.title = 'trained';
+})();
+</script>

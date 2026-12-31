@@ -1,5 +1,5 @@
 ﻿{
-    "zip":  "crisp-0.25.2-win64.zip",
+    "zip":  "crisp-0.26.0-win64.zip",
     "passed":  9,
     "of":  9,
     "checks":  {
@@ -14,11 +14,11 @@
                    "profile_in_localappdata":  true
                },
     "facts":  {
-                  "zipMB":  102.4,
-                  "unzipMs":  1187,
+                  "zipMB":  112.7,
+                  "unzipMs":  1636,
                   "files":  119,
-                  "unpackedMB":  216.2,
-                  "windowMs":  100,
+                  "unpackedMB":  231.9,
+                  "windowMs":  2303,
                   "title":  "Web browser - Wikipedia - Crisp",
                   "connection":  "Secure (HTTPS)",
                   "blocking":  "Blocking 112,715 rules",
@@ -27,7 +27,7 @@
                   "pageProcess":  "appContainer=True integrity=Low",
                   "modules":  {
                                   "fromZip":  156,
-                                  "fromWindows":  272,
+                                  "fromWindows":  273,
                                   "fromBuildOrWrongPlace":  0,
                                   "otherSoftware":  [
                                                         "WebKitWebProcess.exe: av1decodermft_store.dll",

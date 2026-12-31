@@ -6,16 +6,16 @@
                },
     "scaled":  {
                    "frames":  61,
-                   "latePerThousand":  8,
+                   "latePerThousand":  0,
                    "moving":  true,
-                   "drawingSecondsPerMinute":  24.1,
-                   "allSecondsPerMinute":  41.6
+                   "drawingSecondsPerMinute":  26.7,
+                   "allSecondsPerMinute":  45.8
                },
     "ownSize":  {
                     "frames":  61,
                     "latePerThousand":  0,
                     "moving":  true,
-                    "drawingSecondsPerMinute":  23.9,
-                    "allSecondsPerMinute":  39.9
+                    "drawingSecondsPerMinute":  26.6,
+                    "allSecondsPerMinute":  45.9
                 }
 }

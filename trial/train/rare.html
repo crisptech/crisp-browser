@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>rare</title>
+<!-- Things the recording for the compiler (index.html) leaves out. Code that was not recorded is built small instead
+     of fast, so this page shows what that costs (trial\rare-speed.js). Never add these to the recording. -->
+<div id="area"></div>
+<script>
+'use strict';
+const area = document.getElementById('area'), many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const xml = '<r>' + many(1500, i => `<item id="${i}" k="${i % 7}"><n>name ${i}</n><v>${i * 3}</v></item>`).join('') + '</r>';
+const doc = new DOMParser().parseFromString(xml, 'text/xml'), bytes = new Uint8Array(400000).map((_, i) => (i * 31) >> 3);
+const xsl = new DOMParser().parseFromString(`<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/">
+<ul><xsl:for-each select="r/item"><xsl:sort select="v" data-type="number" order="descending"/><li><xsl:value-of select="n"/></li></xsl:for-each></ul></xsl:template></xsl:stylesheet>`, 'text/xml');
+const canvas = Object.assign(document.createElement('canvas'), { width: 500, height: 400 }), x = canvas.getContext('2d', { willReadFrequently: true });
+const show = h => { area.innerHTML = h; return area.offsetHeight + area.firstElementChild.getBoundingClientRect().width; };
+const read = () => x.getImageData(1, 1, 1, 1).data[0];
+const names = many(3000, i => 'äöüßéèçñabcz'[i * 7 % 12] + (i * 7919 % 3001)), collator = new Intl.Collator('sv', { numeric: true });
+const tests = {
+  xmlParse: () => new DOMParser().parseFromString(xml, 'text/xml').documentElement.childNodes.length,
+  xmlWrite: () => new XMLSerializer().serializeToString(doc).length,
+  xpath: () => doc.evaluate('//item[@k="3" and v > 900]/n', doc, null, 7, null).snapshotLength,
+  xslt: () => { const p = new XSLTProcessor(); p.importStylesheet(xsl); return p.transformToFragment(doc, document).childNodes.length; },
+  collate: () => names.slice().sort(collator.compare).length,
+  numberFormat: () => { const f = new Intl.NumberFormat('hi', { style: 'currency', currency: 'INR' }); let n = 0; for (let i = 0; i < 1500; i++) n += f.format(i * 1234.5).length; return n; },
+  segmenter: () => [...new Intl.Segmenter('th', { granularity: 'word' }).segment('ภาษาไทยเป็นภาษาที่สวยงาม '.repeat(60))].length,
+  bigNumbers: () => { let a = 3n; for (let i = 0; i < 13; i++) a = a * a + 1n; return String(a).length; },
+  dates: () => { let n = 0; for (let i = 0; i < 4000; i++) n += new Date(2020, i % 12, i % 28, 5).getDay() + Date.parse('Tue, 05 Mar 2024 10:0' + i % 10 + ':00 GMT') % 7; return n; },
+  proxies: () => { const p = new Proxy({}, { get: (_, k) => k.length, has: () => true }); let n = 0; for (let i = 0; i < 60000; i++) n += p['a' + i % 9] + ('b' in p) + Reflect.get(p, 'cc'); return n; },
+  gzip: async () => (await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).byteLength,
+  encrypt: async () => { const k = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])).privateKey; for (let i = 0; i < 5; i++) await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-384' }, k, bytes); return 1; },
+  clone: () => structuredClone({ m: new Map(many(4000, i => [i, { i, d: new Date(i) }])), b: bytes }).m.size,
+  dashes: () => { x.setLineDash([7, 3, 2]); x.lineWidth = 3; x.lineJoin = 'round'; for (let i = 0; i < 25; i++) { x.beginPath(); x.moveTo(0, i * 9); x.bezierCurveTo(200, i * 20, 300, -i * 9, 500, i * 15); x.stroke(); } return read(); },
+  blending: () => { x.save(); for (const m of ['multiply', 'hue', 'color-dodge', 'xor']) { x.globalCompositeOperation = m; const g = x.createConicGradient(1, 250, 200); g.addColorStop(0, 'red'); g.addColorStop(1, 'blue'); x.fillStyle = g; x.fillRect(0, 0, 500, 400); } x.restore(); return read(); },
+  jpeg: () => { x.fillStyle = '#7a4'; x.fillRect(3, 3, 90, 90); return canvas.toDataURL('image/jpeg', .8).length; },
+  verticalText: () => show('<div style="writing-mode:vertical-rl;height:300px;hyphens:auto" lang="de">' + 'Donaudampfschifffahrt 東京タワー والبحر '.repeat(250) + '</div>'),
+  mathAndRuby: () => show('<div>' + many(120, i => `<math><mfrac><msqrt><mi>x</mi><mo>+</mo><mn>${i}</mn></msqrt><msup><mi>y</mi><mn>2</mn></msup></mfrac></math> <ruby>漢<rt>kan</rt></ruby>`).join('') + '</div>'),
+  floatsAndTables: () => show('<div>' + many(150, i => `<div style="float:${i % 2 ? 'left' : 'right'};width:${20 + i % 60}px;shape-outside:circle()">f</div>text around floats that wrap <table dir="rtl"><tr><td rowspan=2>a<td>b<tr><td>${i}</table>`).join('') + '</div>'),
+  svgText: () => show('<svg width="600" height="400"><defs><path id="p" d="M10 90 Q90 10 170 90 T330 90"/></defs>' + many(60, i => `<text font-size="${9 + i % 9}"><textPath href="#p" startOffset="${i}">along the path</textPath></text>`).join('') + '</svg>'),
+};
+(async () => {
+  const out = {}, keep = []; await new Promise(r => setTimeout(r, 1500));
+  for (const [name, run] of Object.entries(tests)) {
+    try {
+      // The clock counts whole milliseconds: time batches of at least 60 ms, take the fastest of nine (other programs only ever add time).
+      const t = []; let n = 1;
+      for (;;) { const a = performance.now(); for (let i = 0; i < n; i++) keep.push(await run()); const ms = performance.now() - a; if (ms >= 60) break; n = Math.ceil(n * Math.min(8, 75 / Math.max(ms, 1))); }
+      for (let r = 0; r < 9; r++) { const a = performance.now(); for (let i = 0; i < n; i++) keep.push(await run()); t.push((performance.now() - a) / n); }
+      t.sort((a, b) => a - b); out[name] = +t[0].toFixed(4);
+    } catch (e) { out[name] = String(e).slice(0, 60); }
+    await new Promise(r => setTimeout(r, 20));
+  }
+  window.results = out; window.kept = keep.length;
+})();
+</script>

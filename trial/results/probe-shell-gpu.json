@@ -1,6 +1,6 @@
 {
-  "tool": "crisp-guard 0.25.2",
-  "pid": 11928,
+  "tool": "crisp-guard 0.26.0",
+  "pid": 23764,
   "name": "WebKitGPUProcess.exe",
   "integrity": "Low",
   "appContainer": true,

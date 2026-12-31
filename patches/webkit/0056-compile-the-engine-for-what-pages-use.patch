@@ -1,0 +1,234 @@
+diff --git a/Source/JavaScriptCore/runtime/InitializeThreading.cpp b/Source/JavaScriptCore/runtime/InitializeThreading.cpp
+index 92ed5f5413..9601151072 100644
+--- a/Source/JavaScriptCore/runtime/InitializeThreading.cpp
++++ b/Source/JavaScriptCore/runtime/InitializeThreading.cpp
+@@ -62,7 +62,7 @@ WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
+ 
+ WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
+ 
+-#if ENABLE(LLVM_PROFILE_GENERATION)
++#if ENABLE(LLVM_PROFILE_GENERATION) && !OS(WINDOWS)
+ #if PLATFORM(IOS_FAMILY)
+ #include <wtf/LLVMProfilingUtils.h>
+ extern "C" char __llvm_profile_filename[] = "%t/WebKitPGO/JavaScriptCore_%m_pid%p%c.profraw";
+diff --git a/Source/WTF/wtf/PlatformWin.cmake b/Source/WTF/wtf/PlatformWin.cmake
+index bc9cd64534..215a82bc87 100644
+--- a/Source/WTF/wtf/PlatformWin.cmake
++++ b/Source/WTF/wtf/PlatformWin.cmake
+@@ -31,6 +31,7 @@ list(APPEND WTF_PUBLIC_HEADERS
+     win/DbgHelperWin.h
+     win/GDIObject.h
+     win/PathWalker.h
++    win/ProfileWriter.h
+     win/SoftLinking.h
+     win/WTFCRTDebug.h
+     win/Win32Handle.h
+diff --git a/Source/WTF/wtf/WTFProcess.cpp b/Source/WTF/wtf/WTFProcess.cpp
+index 7d01fe9cd0..2f10b2be85 100644
+--- a/Source/WTF/wtf/WTFProcess.cpp
++++ b/Source/WTF/wtf/WTFProcess.cpp
+@@ -36,6 +36,23 @@
+ #include <windows.h>
+ #endif
+ 
++#if OS(WINDOWS) && ENABLE(LLVM_PROFILE_GENERATION)
++#include <wtf/win/ProfileWriter.h>
++
++static void (*functionsBeforeExit[4])();
++static ProfileWriter profileWriter("jsc");
++
++void WTF::callBeforeExit(void (*function)())
++{
++    for (auto& slot : functionsBeforeExit) {
++        if (!slot) {
++            slot = function;
++            return;
++        }
++    }
++}
++#endif
++
+ namespace WTF {
+ 
+ void exitProcess(int status)
+@@ -51,6 +68,12 @@ void exitProcess(int status)
+     // > than ExitProcess. Note that returning from the main function of an application results in a call to ExitProcess.
+     // https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-exitprocess
+     //
++#if ENABLE(LLVM_PROFILE_GENERATION)
++    for (auto function : functionsBeforeExit) {
++        if (function)
++            function();
++    }
++#endif
+     // Always use TerminateProcess since framework does not know the status of the other threads.
+     TerminateProcess(GetCurrentProcess(), status);
+ 
+diff --git a/Source/WTF/wtf/WTFProcess.h b/Source/WTF/wtf/WTFProcess.h
+index d964239d6c..de81c722c9 100644
+--- a/Source/WTF/wtf/WTFProcess.h
++++ b/Source/WTF/wtf/WTFProcess.h
+@@ -36,5 +36,11 @@ namespace WTF {
+ 
+ } // namespace WTF
+ 
++#if OS(WINDOWS) && ENABLE(LLVM_PROFILE_GENERATION)
++namespace WTF {
++WTF_EXPORT_PRIVATE void callBeforeExit(void (*)());
++}
++#endif
++
+ using WTF::exitProcess;
+ using WTF::terminateProcess;
+diff --git a/Source/WTF/wtf/win/ProfileWriter.h b/Source/WTF/wtf/win/ProfileWriter.h
+new file mode 100644
+index 0000000000..72886a7c3e
+--- /dev/null
++++ b/Source/WTF/wtf/win/ProfileWriter.h
+@@ -0,0 +1,84 @@
++/*
++ * Copyright (C) 2026 Crisp Tech.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY CRISP TECH ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL CRISP TECH BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(LLVM_PROFILE_GENERATION)
++
++#include <atomic>
++#include <stdio.h>
++#include <windows.h>
++#include <wtf/WTFProcess.h>
++
++extern "C" int __llvm_profile_write_file(void);
++extern "C" void __llvm_profile_set_filename(const char*);
++
++// Only in builds that record a profile for the compiler: saves what one DLL has counted to the folder named by
++// PGO_TRAINING_FOLDER. Processes here end with TerminateProcess, which skips the profile runtime's own exit handler,
++// so exitProcess() calls write(). A file called "write" in the folder makes every running process save, too.
++// Each DLL that includes this needs one static object: the runtime and its counters exist once per DLL.
++class ProfileWriter {
++public:
++    explicit ProfileWriter(const char* name)
++    {
++        char folder[MAX_PATH];
++        DWORD length = GetEnvironmentVariableA("PGO_TRAINING_FOLDER", folder, MAX_PATH);
++        if (!length || length >= MAX_PATH)
++            return;
++        snprintf(s_request, sizeof(s_request), "%s\\write", folder);
++        snprintf(s_done, sizeof(s_done), "%s\\%lu-%s.done", folder, GetCurrentProcessId(), name);
++        char file[MAX_PATH + 40];
++        snprintf(file, sizeof(file), "%s\\%lu-%s.profraw", folder, GetCurrentProcessId(), name);
++        __llvm_profile_set_filename(file);
++        WTF::callBeforeExit(write);
++        CloseHandle(CreateThread(nullptr, 0, waitForRequest, nullptr, 0, nullptr));
++    }
++
++private:
++    static void write()
++    {
++        if (s_written.exchange(true)) {
++            // Another thread is saving: let it finish, the process is about to end.
++            for (int i = 0; i < 200 && GetFileAttributesA(s_done) == INVALID_FILE_ATTRIBUTES; ++i)
++                Sleep(50);
++            return;
++        }
++        __llvm_profile_write_file();
++        CloseHandle(CreateFileA(s_done, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr));
++    }
++
++    static DWORD WINAPI waitForRequest(void*)
++    {
++        while (GetFileAttributesA(s_request) == INVALID_FILE_ATTRIBUTES)
++            Sleep(200);
++        write();
++        return 0;
++    }
++
++    static inline char s_request[MAX_PATH + 40];
++    static inline char s_done[MAX_PATH + 40];
++    static inline std::atomic<bool> s_written;
++};
++
++#endif // ENABLE(LLVM_PROFILE_GENERATION)
+diff --git a/Source/WebCore/bindings/js/ScriptController.cpp b/Source/WebCore/bindings/js/ScriptController.cpp
+index a5d358d269..c273976dcb 100644
+--- a/Source/WebCore/bindings/js/ScriptController.cpp
++++ b/Source/WebCore/bindings/js/ScriptController.cpp
+@@ -97,7 +97,7 @@
+ 
+ #define SCRIPTCONTROLLER_RELEASE_LOG_ERROR(channel, fmt, ...) RELEASE_LOG_ERROR(channel, "%p - ScriptController::" fmt, this, ##__VA_ARGS__)
+ 
+-#if ENABLE(LLVM_PROFILE_GENERATION)
++#if ENABLE(LLVM_PROFILE_GENERATION) && !OS(WINDOWS)
+ #if PLATFORM(IOS_FAMILY)
+ #include <wtf/LLVMProfilingUtils.h>
+ extern "C" char __llvm_profile_filename[] = "%t/WebKitPGO/WebCore_%m_pid%p%c.profraw";
+diff --git a/Source/WebKit/win/WebKitDLL.cpp b/Source/WebKit/win/WebKitDLL.cpp
+index faafd69da9..7595404729 100644
+--- a/Source/WebKit/win/WebKitDLL.cpp
++++ b/Source/WebKit/win/WebKitDLL.cpp
+@@ -26,6 +26,12 @@
+ #include "config.h"
+ #include "WebKitDLL.h"
+ 
++#if ENABLE(LLVM_PROFILE_GENERATION)
++#include <wtf/win/ProfileWriter.h>
++
++static ProfileWriter profileWriter("webkit");
++#endif
++
+ namespace WebKit {
+ 
+ HINSTANCE s_instanceHandle;
+diff --git a/Source/cmake/WebKitCommon.cmake b/Source/cmake/WebKitCommon.cmake
+index eb711f54c6..6701043dd2 100644
+--- a/Source/cmake/WebKitCommon.cmake
++++ b/Source/cmake/WebKitCommon.cmake
+@@ -381,6 +381,27 @@ if (NOT HAS_RUN_WEBKIT_COMMON)
+         message(FATAL_ERROR "USE_PGO_PROFILE requires Clang.")
+     endif ()
+ 
++    # clang-cl: the same two phases. Static functions are named after their file without its folder, so that a
++    # profile from one build folder fits another one and holds no local paths.
++    if (COMPILER_IS_CLANG_CL AND ENABLE_LLVM_PROFILE_GENERATION)
++        execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-resource-dir OUTPUT_VARIABLE CLANG_RESOURCE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
++        file(TO_CMAKE_PATH "${CLANG_RESOURCE_DIR}" CLANG_RESOURCE_DIR)
++        add_link_options("/libpath:${CLANG_RESOURCE_DIR}/lib/windows")
++        set(PGO_COMPILE_OPTIONS "-fprofile-generate" "SHELL:-mllvm -static-func-full-module-prefix=false" CACHE INTERNAL "")
++        message(STATUS "PGO profile generation enabled. PGO_TRAINING_FOLDER names the folder at run time.")
++    elseif (COMPILER_IS_CLANG_CL AND USE_PGO_PROFILE)
++        set(PGO_PROFILE_PATH "" CACHE FILEPATH "Path to merged .profdata file for PGO")
++        if (NOT EXISTS "${PGO_PROFILE_PATH}")
++            message(FATAL_ERROR "PGO_PROFILE_PATH does not exist: ${PGO_PROFILE_PATH}")
++        endif ()
++        # Functions that changed since the training are compiled as without a profile.
++        set(PGO_COMPILE_OPTIONS "-fprofile-use=${PGO_PROFILE_PATH}" "SHELL:-mllvm -static-func-full-module-prefix=false"
++            -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled -Wno-backend-plugin CACHE INTERNAL "")
++        message(STATUS "PGO profile use enabled with: ${PGO_PROFILE_PATH}")
++    elseif (COMPILER_IS_CLANG_CL)
++        unset(PGO_COMPILE_OPTIONS CACHE)
++    endif ()
++
+     # Phase 1: Profile Generation - build instrumented binary that writes .profraw files
+     if (ENABLE_LLVM_PROFILE_GENERATION AND COMPILER_IS_CLANG AND NOT MSVC)
+         include(CheckCXXSourceCompiles)
