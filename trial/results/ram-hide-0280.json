@@ -1,0 +1,72 @@
+﻿{
+    "engine":  "crisp-shell (WebKit Cairo build)",
+    "when":  "2026-12-31T18:34:44.7486741-05:00",
+    "ramCapMB":  "default 1000",
+    "settleSeconds":  20,
+    "urls":  [
+                 "https://en.wikipedia.org/wiki/Web_browser",
+                 "https://en.wikipedia.org/wiki/Main_Page",
+                 "https://www.bbc.com/news",
+                 "https://www.theguardian.com/international",
+                 "https://developer.mozilla.org/en-US/docs/Web/HTML",
+                 "https://docs.python.org/3/",
+                 "https://duckduckgo.com/",
+                 "https://www.ebay.com/",
+                 "https://news.ycombinator.com/",
+                 "https://meta.discourse.org/",
+                 "https://discord.com/app",
+                 "https://mail.proton.me/",
+                 "https://excalidraw.com/",
+                 "https://codepen.io/pen/",
+                 "https://www.openstreetmap.org/",
+                 "https://www.figma.com/",
+                 "https://www.notion.so/",
+                 "https://github.com/login",
+                 "https://login.microsoftonline.com/",
+                 "https://www.reddit.com/login/"
+             ],
+    "steps":  [
+                  {
+                      "label":  "blank",
+                      "tabs":  1,
+                      "pageProcesses":  1,
+                      "privateWsMB":  74.71,
+                      "processes":  7
+                  },
+                  {
+                      "label":  "1 live",
+                      "tabs":  1,
+                      "pageProcesses":  1,
+                      "privateWsMB":  204.2,
+                      "processes":  7
+                  },
+                  {
+                      "label":  "5 live",
+                      "tabs":  5,
+                      "pageProcesses":  6,
+                      "privateWsMB":  864.01,
+                      "processes":  17
+                  },
+                  {
+                      "label":  "10 live",
+                      "tabs":  10,
+                      "pageProcesses":  6,
+                      "privateWsMB":  871.64,
+                      "processes":  17
+                  },
+                  {
+                      "label":  "20 live",
+                      "tabs":  20,
+                      "pageProcesses":  5,
+                      "privateWsMB":  729.52,
+                      "processes":  15
+                  },
+                  {
+                      "label":  "20 open, 3 live",
+                      "tabs":  3,
+                      "pageProcesses":  1,
+                      "privateWsMB":  302.23,
+                      "processes":  7
+                  }
+              ]
+}

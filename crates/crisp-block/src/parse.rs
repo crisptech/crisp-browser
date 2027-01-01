@@ -41,6 +41,10 @@ impl ResourceType {
 
 pub(crate) const T_DOCUMENT: u16 = 1 << (ResourceType::Document as u16);
 pub(crate) const T_SUBDOCUMENT: u16 = 1 << (ResourceType::SubDocument as u16);
+/// Not request types: an exception with one of these switches element hiding off on the pages it matches,
+/// the rules for every site (`generichide`) or all of them (`elemhide`).
+pub(crate) const T_GENERICHIDE: u16 = 1 << 11;
+pub(crate) const T_ELEMHIDE: u16 = 1 << 12;
 /// Rules without type options apply to everything except top-level documents.
 pub(crate) const DEFAULT_TYPES: u16 = ((1 << 11) - 1) & !T_DOCUMENT;
 
@@ -231,6 +235,8 @@ fn parse_network(line: &str) -> Parsed {
                 "first-party" | "1p" => rule.third_party = Some(neg),
                 "match-case" if !neg => rule.match_case = true,
                 "important" if !neg => rule.important = true,
+                "generichide" | "ghide" if exception && !neg => inc |= T_GENERICHIDE,
+                "elemhide" | "ehide" if exception && !neg => inc |= T_ELEMHIDE,
                 n => match ResourceType::from_name(n) {
                     Some(t) if neg => exc |= t.bit(),
                     Some(t) => inc |= t.bit(),
@@ -341,6 +347,15 @@ mod tests {
         assert!(matches!(parse_line("||^"), Parsed::Network(_)));
         assert!(matches!(parse_line("||"), Parsed::Invalid));
         assert!(matches!(parse_line("a.com##"), Parsed::Invalid));
+    }
+
+    #[test]
+    fn exceptions_that_stop_hiding() {
+        assert_eq!(net("@@||a.com^$generichide").types, T_GENERICHIDE);
+        assert_eq!(net("@@||a.com^$elemhide,script").types, T_ELEMHIDE | ResourceType::Script.bit());
+        for l in ["||a.com^$generichide", "@@||a.com^$~elemhide"] {
+            assert!(matches!(parse_line(l), Parsed::Unsupported { .. }), "{l}");
+        }
     }
 
     #[test]

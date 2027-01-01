@@ -1,0 +1,226 @@
+{
+ "date": "2026-12-31",
+ "what": "elements that match EasyList's hiding rules and take up space on the page",
+ "sites": {
+  "wikipedia-article": {
+   "crisp 0.27.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 170
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 170
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 190
+   }
+  },
+  "bbc-news": {
+   "crisp 0.27.0": {
+    "visible": 4,
+    "matched": 10,
+    "pixels": 1462448,
+    "linesOfText": 215
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 10,
+    "pixels": 0,
+    "linesOfText": 215
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 10,
+    "pixels": 0,
+    "linesOfText": 215
+   }
+  },
+  "guardian": {
+   "crisp 0.27.0": {
+    "visible": 11,
+    "matched": 42,
+    "pixels": 3803616,
+    "linesOfText": 561
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 1,
+    "pixels": 0,
+    "linesOfText": 561
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 1,
+    "pixels": 0,
+    "linesOfText": 563
+   }
+  },
+  "python-docs": {
+   "crisp 0.27.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 171
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 171
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 185
+   }
+  },
+  "ebay-shopping": {
+   "crisp 0.27.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 269
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 269
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 315
+   }
+  },
+  "discourse-forum": {
+   "crisp 0.27.0": {
+    "visible": 0,
+    "matched": 1,
+    "pixels": 0,
+    "linesOfText": 179
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 1,
+    "pixels": 0,
+    "linesOfText": 179
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 1,
+    "pixels": 0,
+    "linesOfText": 179
+   }
+  },
+  "wikipedia-main": {
+   "crisp 0.27.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 125
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 145
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 134
+   }
+  },
+  "npr-news": {
+   "crisp 0.27.0": {
+    "visible": 10,
+    "matched": 40,
+    "pixels": 1641919,
+    "linesOfText": 434
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 40,
+    "pixels": 0,
+    "linesOfText": 423
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 40,
+    "pixels": 0,
+    "linesOfText": 423
+   }
+  },
+  "mdn-docs": {
+   "crisp 0.27.0": {
+    "visible": 1,
+    "matched": 1,
+    "pixels": 115024,
+    "linesOfText": 134
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 1,
+    "pixels": 0,
+    "linesOfText": 134
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 1,
+    "pixels": 0,
+    "linesOfText": 134
+   }
+  },
+  "duckduckgo": {
+   "crisp 0.27.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 202
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 202
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 207
+   }
+  },
+  "hacker-news": {
+   "crisp 0.27.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 95
+   },
+   "crisp 0.28.0": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 95
+   },
+   "brave": {
+    "visible": 0,
+    "matched": 0,
+    "pixels": 0,
+    "linesOfText": 95
+   }
+  }
+ }
+}

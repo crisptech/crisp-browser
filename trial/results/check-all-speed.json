@@ -2,30 +2,30 @@
     "runs":  [
                  {
                      "run":  1,
-                     "jsMs":  55,
-                     "domMs":  82
+                     "jsMs":  59,
+                     "domMs":  83
                  },
                  {
                      "run":  2,
-                     "jsMs":  55,
-                     "domMs":  82
+                     "jsMs":  63,
+                     "domMs":  85
                  },
                  {
                      "run":  3,
-                     "jsMs":  57,
-                     "domMs":  81
+                     "jsMs":  85,
+                     "domMs":  80
                  },
                  {
                      "run":  4,
-                     "jsMs":  55,
+                     "jsMs":  67,
                      "domMs":  80
                  },
                  {
                      "run":  5,
-                     "jsMs":  54,
-                     "domMs":  84
+                     "jsMs":  61,
+                     "domMs":  80
                  }
              ],
-    "jsMsMedian":  55,
-    "domMsMedian":  82
+    "jsMsMedian":  63,
+    "domMsMedian":  80
 }

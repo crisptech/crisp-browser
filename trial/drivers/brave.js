@@ -9,16 +9,20 @@ const BRAVE_EXE = 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 class BraveDriver {
-  constructor() {
+  // opts.profile: a throwaway profile to go on with. opts.updates: Brave may fetch its own block lists.
+  constructor(opts = {}) {
     this.engine = 'brave';
+    this.opts = opts;
     this.pages = [];
   }
 
   async start() {
-    this.profile = path.join(PROFILES, `brave-${Date.now()}-${process.pid}`);
+    this.profile = this.opts.profile || path.join(PROFILES, `brave-${Date.now()}-${process.pid}`);
     fs.mkdirSync(this.profile, { recursive: true });
+    // A profile that was used before still has the port of that time.
+    fs.rmSync(path.join(this.profile, 'DevToolsActivePort'), { force: true });
     this.proc = spawn(BRAVE_EXE, [`--user-data-dir=${this.profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
-      '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--disable-extensions',
+      ...(this.opts.updates ? [] : ['--disable-background-networking', '--disable-component-update']), '--disable-sync', '--disable-default-apps', '--disable-extensions',
       '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
       '--window-size=1296,960', 'about:blank'], { stdio: 'ignore' });
     this.rootPid = this.proc.pid;

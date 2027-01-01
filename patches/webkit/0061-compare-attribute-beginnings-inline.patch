@@ -1,0 +1,22 @@
+diff --git a/Source/WebCore/cssjit/SelectorCompiler.cpp b/Source/WebCore/cssjit/SelectorCompiler.cpp
+index f657b92b43..1afe6e60fd 100644
+--- a/Source/WebCore/cssjit/SelectorCompiler.cpp
++++ b/Source/WebCore/cssjit/SelectorCompiler.cpp
+@@ -3679,6 +3679,17 @@ void SelectorCodeGenerator::generateElementAttributeValueMatching(Assembler::Jum
+ 
+     switch (attributeSelector.match()) {
+     case CSSSelector::Match::Begin:
++        if (valueCaseSensitivity == AttributeCaseSensitivity::CaseSensitive && expectedValue.length() && expectedValue.is8Bit()) {
++            // Most values differ in the length or in the last character asked for, and need no function call.
++            LocalRegister valueRegister(m_registerAllocator);
++            m_assembler.loadPtr(Assembler::Address(currentAttributeAddress, Attribute::valueMemoryOffset()), valueRegister);
++            failureCases.append(m_assembler.branch32(Assembler::Below, Assembler::Address(valueRegister, StringImpl::lengthMemoryOffset()), Assembler::TrustedImm32(expectedValue.length())));
++            auto is16Bit = m_assembler.branchTest64(Assembler::Zero, Assembler::Address(valueRegister, StringImpl::stateOffset()), Assembler::TrustedImm32(StringImpl::flagIs8Bit()));
++            m_assembler.loadPtr(Assembler::Address(valueRegister, StringImpl::dataOffset()), valueRegister);
++            m_assembler.load8(Assembler::Address(valueRegister, expectedValue.length() - 1), valueRegister);
++            failureCases.append(m_assembler.branch32(Assembler::NotEqual, valueRegister, Assembler::TrustedImm32(static_cast<uint8_t>(expectedValue[expectedValue.length() - 1]))));
++            is16Bit.link(&m_assembler);
++        }
+         generateElementAttributeFunctionCallValueMatching(failureCases, currentAttributeAddress, expectedValue, valueCaseSensitivity, operationAttributeValueBeginsWithCaseSensitive, operationAttributeValueBeginsWithCaseInsensitive);
+         break;
+     case CSSSelector::Match::Contain:

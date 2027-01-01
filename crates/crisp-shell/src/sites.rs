@@ -17,6 +17,8 @@ pub const DANGEROUS_FILE: &str = "crisp-dangerous.bin";
 pub const KNOWN_FILE: &str = "crisp-known.bin";
 /// Sites the user said they know, in the profile's private folder: one host on each line.
 const MINE_FILE: &str = "known-sites.txt";
+/// Sites where the user turned ad blocking off, kept in the same way.
+const ADS_FILE: &str = "ads-allowed.txt";
 
 const HEAD: u64 = 40;
 const STARTS: u64 = 65_537;
@@ -155,6 +157,20 @@ fn is_local(host: &str) -> bool {
     !host.contains('.') || [".localhost", ".local", ".lan", ".internal", ".home.arpa"].iter().any(|s| host.ends_with(s))
 }
 
+/// The site an address belongs to, all its hosts together: "example.com" for "https://www.example.com/a".
+pub fn site(url: &str) -> Option<String> {
+    host(url).map(|h| crisp_block::registrable_domain(&h).to_string())
+}
+
+/// The sites where ads are allowed.
+pub fn ads_allowed(profile: &Path) -> Vec<String> {
+    std::fs::read_to_string(crate::store::dir(profile).join(ADS_FILE)).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default()
+}
+
+pub fn allow_ads(profile: &Path, site: &str, allow: bool) -> io::Result<()> {
+    keep(&crate::store::dir(profile).join(ADS_FILE), site, allow)
+}
+
 fn mine(profile: &Path) -> PathBuf {
     crate::store::dir(profile).join(MINE_FILE)
 }
@@ -165,19 +181,27 @@ pub fn is_mine(profile: &Path, host: &str) -> bool {
 }
 
 pub fn add_mine(profile: &Path, host: &str) -> io::Result<()> {
-    let path = mine(profile);
-    let mut text = match std::fs::read_to_string(&path) {
+    keep(&mine(profile), host, true)
+}
+
+/// Adds a line to a file of names, or takes it out.
+fn keep(path: &Path, name: &str, listed: bool) -> io::Result<()> {
+    let mut text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         // One that cannot be read now is not written over.
         Err(e) => return Err(e),
     };
-    if text.lines().any(|l| l == host) {
+    if text.lines().any(|l| l == name) == listed {
         return Ok(());
     }
-    text.push_str(host);
-    text.push('\n');
-    crate::store::write(&path, text.as_bytes())
+    if listed {
+        text.push_str(name);
+        text.push('\n');
+    } else {
+        text = text.lines().filter(|l| *l != name).map(|l| format!("{l}\n")).collect();
+    }
+    crate::store::write(path, text.as_bytes())
 }
 
 /// A small list as scripts\site-lists.py writes it, for the tests.
@@ -300,6 +324,24 @@ mod tests {
         add_mine(&d, "other.test").unwrap();
         assert!(is_mine(&d, "club.test") && is_mine(&d, "other.test") && !is_mine(&d, "test"));
         assert_eq!(std::fs::read_to_string(mine(&d)).unwrap(), "club.test\nother.test\n");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn sites_with_ads_are_kept_and_taken_out() {
+        let d = temp("ads");
+        std::fs::create_dir_all(crate::store::dir(&d)).unwrap();
+        assert!(ads_allowed(&d).is_empty());
+        for s in ["news.test", "shop.test", "news.test"] {
+            allow_ads(&d, s, true).unwrap();
+        }
+        assert_eq!(ads_allowed(&d), ["news.test", "shop.test"]);
+        allow_ads(&d, "news.test", false).unwrap();
+        allow_ads(&d, "never.test", false).unwrap();
+        assert_eq!(ads_allowed(&d), ["shop.test"]);
+        for (url, s) in [("https://www.News.test/a?b", Some("news.test")), ("http://a.b.co.uk:8080/", Some("b.co.uk")), ("http://127.0.0.1:81/", Some("127.0.0.1")), ("file:///C:/a.html", None), ("", None)] {
+            assert_eq!(site(url).as_deref(), s, "{url}");
+        }
         std::fs::remove_dir_all(&d).unwrap();
     }
 

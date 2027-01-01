@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-31 with WebKit commit 3e4efe55b (0.27.0):
+All of these checks passed again on 2026-12-31 with WebKit commit 3e4efe55b (0.28.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -75,7 +75,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.27.0: 119 files, 118.2 MB zipped, 243.2 MB unpacked): `crisp.exe`,
+- Contents (0.28.0: 119 files, 118.2 MB zipped, 243.3 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -84,12 +84,12 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (4,450 places in 0.27.0), so the zip does not carry the builder's
+  path of the same length (4,450 places in 0.28.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
 the repo and starts with PATH cut down to Windows' own folders; an HTTPS page loads and shows
-"Secure (HTTPS)" (certificates come from Windows' store); the bundled lists block (112,715
+"Secure (HTTPS)" (certificates come from Windows' store); the bundled lists block (116,936
 rules); the page process runs in its AppContainer; of the DLLs the browser's processes
 loaded, 156 came from the unpacked folder (the Visual C++ runtime included) and 220 to 270 from
 Windows, none from the build; a local MP4 plays with its frames reaching the page; the profile
@@ -256,7 +256,7 @@ the list of that day, the last two on 2026-12-28 with the list Crisp carries now
 | `crates/crisp-guard` | The privacy and safety monitor behind the dashboard. Built. |
 | `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) updates on request (`src/update.rs`), downloads (`src/downloads.rs`), the right-click menu (`src/menu.rs`) the list of revoked certificates (`src/revoked.rs`) and the lists of dangerous and well-known sites (`src/sites.rs`). v0 works; see below. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
-| `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. Network blocking works in crisp-shell; element hiding and scriptlets are not wired in yet. |
+| `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. crisp-shell blocks requests and hides elements with it; scriptlets are not wired in yet. |
 | `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`), `site-lists.py` (builds the lists of dangerous and well-known sites; needs the WebKit build), `trim-link-cache.py` (deletes what the linker's cache no longer needs; every WebKit build runs it). |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
 | `docs/` | `security-review.md` (the brief for someone who wants to look for holes in Crisp) and measurements in `perf/`. |
@@ -311,31 +311,34 @@ the two test files made there are removed.
 
 The ad and tracker filter engine, written from scratch with no dependencies (no Brave code).
 It parses Adblock Plus and uBlock Origin syntax, decides whether a request is blocked, looks
-up element hiding selectors and exports network rules as a WebKit content rule list, which
-crisp-shell uses for network blocking (see crisp-shell below).
+up element hiding selectors and exports both kinds of rules as WebKit content rule lists, one for
+requests and one for what to hide, which crisp-shell uses (see crisp-shell below).
 
 - Network rules: substrings, `|` and `||` anchors, `^`, `*`, exceptions (`@@`), and the options
   `$script`, `image`, `stylesheet`, `xmlhttprequest`, `subdocument`, `font`, `media`,
   `websocket`, `ping`, `other`, `document` (each with `~`), `third-party`/`first-party`,
   `domain=`, `match-case` and `important`. A rule with an unknown option is skipped and counted.
-- Cosmetic rules (`##`, `#@#`) are stored and looked up per hostname. Scriptlets
-  (`##+js(...)`) are parsed and stored but not run.
+- Cosmetic rules (`##`, `#@#`) with their sites and exceptions, and the pages where hiding must stay off (`$generichide`,
+  `$elemhide`, `$document`). Rules that only test attributes, such as more than 200 about where a link goes, are exported as a few
+  that ask for shared beginnings first, so that a link is not compared with each of them. They hide the same: 3,987 of 15,480 made-up
+  elements, the same ones with the merged rules as with the list's own, in Crisp and in Brave. Scriptlets (`##+js(...)`) are
+  parsed and stored but not run.
 - Matching uses a token index, so a check only tests the few rules that share a token with
   the URL.
 
-Run `cargo test -p crisp-block` (29 tests) and the benchmark with
+Run `cargo test -p crisp-block` (33 tests) and the benchmark with
 `cargo test -p crisp-block --release bench -- --ignored --nocapture`. Measured on 50,000
 synthetic rules and 100,000 synthetic requests: parse and index 20 ms, average check
-0.56 microseconds, p99 1.10 microseconds. On the real EasyList plus EasyPrivacy (version
-202612132033, 141,753 lines): 113,054 network rules parsed in 110 ms and 112,715 exported to
-WebKit in 142 ms (13.3 MB of JSON, 0 skipped, under WebKit's 150,000-rule limit); 3,317 rules
-use options crisp-block does not support yet.
+0.56 microseconds, p99 1.10 microseconds. On the real EasyList plus EasyPrivacy of
+2026-12-31 (146,068 lines): all rules parsed in 65 ms, 116,936 network rules exported to WebKit in 92 ms (13.8 MB of JSON, 0 skipped,
+under WebKit's 150,000-rule limit) and 24,524 hiding rules in 24 ms (3.3 MB, 2 skipped); 3,158 rules are of kinds crisp-block does
+not support yet.
 
 Known limits: regex rules (`/.../` with metacharacters) are counted as unsupported; the
 third-party test uses a simple last-two-labels domain heuristic with a short built-in list of
 suffixes such as `co.uk` and `github.io`, not the full Public Suffix List; procedural cosmetic
-filters (`:has-text`) are unsupported; the WebKit export cannot express rules that mix
-included and excluded domains.
+filters (`:has-text`, `#?#`) are unsupported; the WebKit export cannot express rules that mix
+included and excluded domains, or a hiding rule with an exception for only a part of its site.
 
 ## crisp-shell
 
@@ -368,7 +371,7 @@ Without them the status bar says "Ad blocking off" and pages load unfiltered.
 - `--filters FILE`: a filter list (Adblock Plus or uBlock Origin syntax) for ad and tracker
   blocking. Repeat it for more lists. Default: every `*.txt` file in the `filters\` folder next
   to `crisp.exe`.
-- `--no-block`: turn ad and tracker blocking off.
+- `--no-block`: turn ad and tracker blocking off, everywhere and for this run. For one site, use the Menu.
 - `--ram-cap MB`: memory for the whole browser, all its processes together, for this run
   (default: the cap set in the privacy dashboard, or 1000). `--ram-cap 0` keeps every tab
   awake. It does not change the saved setting.
@@ -389,12 +392,16 @@ load progress in the status bar, the connection in the status bar ("Secure (HTTP
 secure (HTTP)" or "Not loaded"), an error page when a page cannot load (refused certificate,
 weak encryption, unknown site, no answer, a dropped connection, a port browsers do not open; there is no way past a
 refused certificate), a light and a dark theme, and
-per-monitor DPI scaling. Network ad and tracker blocking:
-crisp-block turns the filter lists into one WebKit content rule list, which WebKit compiles
-once and keeps in the profile (`ContentRules`); later starts reuse it until a list changes.
-Tabs wait for the rules before loading, so no page is fetched unfiltered, and the status bar
-shows how many rules are active. Background tabs are taken out of
-WebKit's "in window" state.
+per-monitor DPI scaling. Background tabs are taken out of WebKit's "in window" state.
+
+Ad and tracker blocking: crisp-block turns the filter lists into two WebKit content rule lists, one that stops requests
+and one that hides what is left on the page: ad boxes, sponsored blocks and the empty space around them. WebKit compiles them
+once and keeps them in the profile (`ContentRules`); later starts reuse them until a list changes. Tabs wait for the rules before
+loading, so no page is fetched unfiltered, and the status bar shows how many rules are active. If a page looks broken, take the tick
+off "Block ads on this site" in the Menu: the page loads again without any blocking, its frames too, and Crisp remembers the site (in
+`Private\ads-allowed.txt`) until you set the tick again. Warnings about dangerous sites stay on. Hiding rules for a single site go by
+the address of the tab, so they do not reach into a frame that has rules under its own name, and ads inside YouTube's videos are
+not blocked.
 
 Tab sleeping: every 5 seconds the browser adds up the memory of all its processes (private
 working set, the figure Task Manager shows). Over the RAM cap, the background tabs used least
@@ -578,7 +585,7 @@ full screen, and also when the video is scaled down in the window while other pr
 AV1 and Opus through Media Source (YouTube offers H.264 instead), and playback speeds other than
 1x with sound (they play silently).
 
-Not yet: folder uploads, element hiding and scriptlets (only network blocking is wired in), and an idle traffic test
+Not yet: folder uploads, scriptlets (small scripts of a filter list, which YouTube's video ads need), and an idle traffic test
 started from the dashboard (run `crisp-guard idle` for now).
 
 Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\ram-shell.ps1`,
@@ -691,16 +698,32 @@ Counts are what reached the network through a logging proxy. Brave's own backgro
 Crisp because it blocks from the same lists; the other rows do not depend on any list. The
 2 that Crisp let through (on bbc.com) are allowed on purpose by the lists' own exceptions.
 Pages change between runs (Crisp without blocking measured 1,249 connections in an earlier
-run), so treat these as one sample, not a final result. Not measured yet: visible ads and
-YouTube ads.
+run), so treat these as one sample, not a final result.
 
-- The first start compiles the rules in 3.7 seconds (2 runs: 3,745 and 3,791 ms) while tabs
-  wait; later starts reuse them and are ready in 21 to 23 ms. The compiled list takes 40.1 MB
-  in the profile.
+Ads left on the page, on the same 11 sites (2026-12-31, all three browsers at the same moment, `trial\run-ads.ps1`). Counted are
+elements that EasyList would hide and that take up space, on the first screen and after scrolling:
+
+| Site | Crisp 0.27.0 | Crisp 0.28.0 | Brave (Shields default) |
+|---|---|---|---|
+| theguardian.com | 11 | 0 | 0 |
+| npr.org | 10 | 0 | 0 |
+| bbc.com | 4 | 0 | 0 |
+| developer.mozilla.org | 1 | 0 | 0 |
+| The other 7 | 0 | 0 | 0 |
+
+EasyList is the list Crisp uses, so the count favours Crisp. The pictures were looked at too: no article, picture or menu is missing. The
+only text that went is npr.org's "Sponsor Message" and "Become an NPR sponsor". Not measured yet: YouTube ads.
+
+- The first start compiles the rules in 3.7 seconds (0.27.0: 3.1) while tabs wait; later starts reuse them and are ready in 37 ms
+  (0.27.0: 33 ms, 6 runs each). The compiled lists take 52.6 MB in the profile (0.27.0: 43.5).
+- Hiding costs no speed in Speedometer 3.1 (1.00 times the score of 0.27.0) and none on a saved Wikipedia article, and 10% (about 4 ms) on a
+  page made to be the worst case: [docs/perf/0.28.0-hiding.md](docs/perf/0.28.0-hiding.md).
 - Memory on theguardian.com after 20 seconds: 285 MB with blocking against 517 and 586 MB
   without (2 runs each).
 - `trial\block-shell.ps1` checks blocking on a local page: a script matched by the list is
   blocked, one that is not still loads, and both load with `--no-block`.
+- `trial\hide-shell.ps1` checks hiding on made-up sites (18 checks): rules for every site and for one, exceptions, pages where hiding must
+  stay off, frames, shadow trees, elements that arrive or change later, and the switch for one site, also after a restart.
 
 Security checks (the results feed the "Security status" table above):
 
@@ -709,7 +732,7 @@ Security checks (the results feed the "Security status" table above):
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors, and
   `-NormalPriority` helps when other programs are busy: at low priority the checks then fail for want of processor time). They are muted through
   Windows' volume mixer, which remembers that for the copy tested. `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (42 runs in four lanes side by side, about 7
+- `trial\check-all.ps1` runs all of these that way (52 runs in four lanes side by side, about 7
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -1137,6 +1160,13 @@ the browser process each time, and some scripts ask at every mouse event: 2,000 
 times, and on a busy PC it then waited until they were done, often 11 ms for a lock held for microseconds. Now it pauses for an instant,
 as on Linux, and then sleeps until it is woken.
 
+0060 lets all pages in a process share the rules that hide ads on every site. EasyList has more than 13,000 of them, and WebKit sorted
+them into tables again for every page and every frame, and copied the names of all their classes and ids into a second table: about 7 ms
+each time.
+
+0061 makes a rule such as `a[href^="https://ad."]` cheaper for every link it does not match: the length and one letter are compared on the
+spot, and only if they fit is a function called to compare the rest.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 25 GB of disk.
@@ -1230,7 +1260,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    site list at least as well as the trial's WebKit, 0 self-initiated connections, 0 Google
    contact.
 3. **Daily use:** RAM cap with tab sleeping (done: 685 MB with 20 tabs), ad blocking that beats
-   Brave on measured counts, local-only bookmarks (done), history (done), downloads (done) and settings,
+   Brave on measured counts (requests and what is left on the page: done; YouTube ads: not yet), local-only bookmarks (done), history (done), downloads (done) and settings,
    saved passwords (done), themes (the classic Win95-style look and a dark one are done; others may follow), and the basics for safe
    sign-in: a certificate error page (done), an HTTPS indicator (done), plain HTTP on HTTPS pages blocked (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard

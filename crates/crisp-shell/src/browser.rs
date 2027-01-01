@@ -51,12 +51,13 @@ thread_local! {
 
 const WM_TAB_STATE: u32 = WM_APP + 1;
 const WM_TAB_CLOSE: u32 = WM_APP + 2;
-/// lParam: Box<(String, Built)> with the rule list JSON, built on a worker thread.
+/// lParam: Box<([String; 2], Built)> with the rule lists as JSON, built on a worker thread.
 const WM_RULES_BUILT: u32 = WM_APP + 3;
-/// wParam: RULES_LOOKUP or RULES_COMPILE; lParam: the rule list (+1) or null on failure.
+/// wParam: RULES_LOOKUP or RULES_COMPILE, plus the list's place in RULE_LIST_IDS; lParam: the rule list (+1) or null
+/// on failure.
 const WM_RULES_READY: u32 = WM_APP + 4;
-const RULES_LOOKUP: usize = 1;
-const RULES_COMPILE: usize = 2;
+const RULES_LOOKUP: usize = 10;
+const RULES_COMPILE: usize = 20;
 const TIMER_SLEEP: usize = 1;
 const TIMER_DOWNLOADS: usize = 2;
 const TIMER_HISTORY: usize = 3;
@@ -136,6 +137,7 @@ const ID_REOPEN_TAB: u16 = 149;
 const ID_FULL_SCREEN: u16 = 150;
 const ID_DELETE_DATA: u16 = 151;
 const ID_TABS_AT_START: u16 = 152;
+const ID_BLOCK_ADS: u16 = 153;
 /// The themes, in the order of the menu.
 const ID_THEMES: u16 = 134;
 const THEMES: [(theme::Choice, &str); 3] = [(theme::Choice::System, "Match Windows"), (theme::Choice::Light, "Light"), (theme::Choice::Dark, "Dark")];
@@ -414,6 +416,8 @@ struct App {
     agreed_form: Option<String>,
     /// Names on the list of dangerous sites that the user opened anyway, until Crisp is closed.
     opened_anyway: Vec<String>,
+    /// Sites where the user turned ad blocking off (sites.rs).
+    ads_allowed: Vec<String>,
     /// Hosts whose note at the password box was shown: once is enough, until Crisp is closed.
     noted: Vec<String>,
     block: Block,
@@ -463,6 +467,8 @@ struct Block {
     /// Tab ids and URLs waiting for the rules.
     pending: Vec<(usize, String)>,
     building: Option<Built>,
+    /// What WebKit answered for each list, until both answers are there.
+    answers: [Option<Ref>; 2],
     started: Option<Instant>,
     /// Status bar text, such as "Blocking 51,234 rules".
     note: String,
@@ -554,6 +560,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 asking_form: false,
                 agreed_form: None,
                 opened_anyway: Vec::new(),
+                ads_allowed: crate::sites::ads_allowed(&opts.profile),
                 noted: Vec::new(),
                 block: Block::default(),
                 ram_cap: ram_cap_mb.saturating_mul(1 << 20),
@@ -1405,10 +1412,12 @@ fn start_blocking() {
         Some(b) => {
             with_app(|a| a.block.building = Some(b));
             let wk = wk();
-            let id = wk.string(blocking::RULE_LIST_ID);
-            // SAFETY: live store; the callback only posts to our window.
-            unsafe { (wk.WKUserContentExtensionStoreLookup)(rule_store, id, RULES_LOOKUP as *const c_void, on_rules) };
-            wk.release(id);
+            for (i, name) in blocking::RULE_LIST_IDS.iter().enumerate().filter(|(i, _)| b.parts()[*i]) {
+                let id = wk.string(name);
+                // SAFETY: live store; the callback only posts to our window.
+                unsafe { (wk.WKUserContentExtensionStoreLookup)(rule_store, id, (RULES_LOOKUP + i) as *const c_void, on_rules) };
+                wk.release(id);
+            }
         }
         None => spawn_build(texts),
     }
@@ -1427,7 +1436,7 @@ fn spawn_build(texts: Vec<String>) {
     });
 }
 
-fn compile_rules(json: &str, built: Built) {
+fn compile_rules(json: &[String; 2], built: Built) {
     let Some(rule_store) = with_app(|a| {
         a.block.building = Some(built);
         a.block.rule_store
@@ -1435,11 +1444,17 @@ fn compile_rules(json: &str, built: Built) {
         return;
     };
     let wk = wk();
-    let (id, src) = (wk.string(blocking::RULE_LIST_ID), wk.string(json));
-    // SAFETY: live store; WebKit copies both strings; the callback only posts to our window.
-    unsafe { (wk.WKUserContentExtensionStoreCompile)(rule_store, id, src, RULES_COMPILE as *const c_void, on_rules) };
-    wk.release(id);
-    wk.release(src);
+    if built.parts() == [false; 2] {
+        with_app(|a| a.block.note = "No ad blocking rules".to_string());
+        return finish_blocking();
+    }
+    for (i, name) in blocking::RULE_LIST_IDS.iter().enumerate().filter(|(i, _)| built.parts()[*i]) {
+        let (id, src) = (wk.string(name), wk.string(&json[i]));
+        // SAFETY: live store; WebKit copies both strings; the callback only posts to our window.
+        unsafe { (wk.WKUserContentExtensionStoreCompile)(rule_store, id, src, (RULES_COMPILE + i) as *const c_void, on_rules) };
+        wk.release(id);
+        wk.release(src);
+    }
 }
 
 unsafe extern "C" fn on_rules(list: Ref, _result: u32, kind: *const c_void) {
@@ -1449,30 +1464,54 @@ unsafe extern "C" fn on_rules(list: Ref, _result: u32, kind: *const c_void) {
 
 fn rules_ready(kind: usize, list: Ref) {
     let wk = wk();
-    if list.is_null() {
-        if kind == RULES_LOOKUP {
-            // The stamp matched but WebKit's copy is gone or outdated: build it again.
-            if let Some(lists) = with_app(|a| a.block.lists.clone()) {
-                spawn_build(blocking::read_lists(&lists));
-            }
-            return;
+    let (what, which) = (kind / 10 * 10, kind % 10);
+    let Some(Some((answers, built))) = with_app(|a| {
+        let b = a.block.building?;
+        *a.block.answers.get_mut(which)? = Some(list);
+        let all = b.parts().iter().zip(&a.block.answers).all(|(wanted, got)| !wanted || got.is_some());
+        all.then(|| (std::mem::take(&mut a.block.answers), b))
+    }) else {
+        return;
+    };
+    let lists = answers.map(|l| l.filter(|l| !l.is_null()));
+    let works = lists.map(|l| l.is_some());
+    if what == RULES_LOOKUP && works != built.parts() {
+        lists.into_iter().flatten().for_each(|l| wk.release(l));
+        // The stamp matched but WebKit's copy is gone or outdated: build it again.
+        if let Some(lists) = with_app(|a| a.block.lists.clone()) {
+            spawn_build(blocking::read_lists(&lists));
         }
-        with_app(|a| a.block.note = "Ad blocking failed to start".to_string());
-    } else {
-        let Some((controller, built, dir)) = with_app(|a| (a.block.controller, a.block.building, a.block.dir.clone())) else {
-            return;
-        };
-        // SAFETY: live controller and rule list; we drop our reference after adding it.
-        unsafe { (wk.WKUserContentControllerAddUserContentFilter)(controller, list) };
-        wk.release(list);
-        if let Some(b) = built {
-            if kind == RULES_COMPILE {
-                blocking::write_stamp(&dir, &b);
-            }
-            with_app(|a| a.block.note = blocking::summary(&b));
-        }
+        return;
     }
+    let Some((controller, dir)) = with_app(|a| (a.block.controller, a.block.dir.clone())) else { return };
+    for l in lists.into_iter().flatten() {
+        // SAFETY: live controller and rule list; we drop our reference after adding it.
+        unsafe { (wk.WKUserContentControllerAddUserContentFilter)(controller, l) };
+        wk.release(l);
+    }
+    // Without the stamp the next start tries again.
+    if what == RULES_COMPILE && works == built.parts() {
+        blocking::write_stamp(&dir, &built);
+    }
+    with_app(|a| a.block.note = blocking::summary(&built, works));
     finish_blocking();
+}
+
+/// Whether the user turned ad blocking off for the site of this address.
+fn ads_allowed(url: &str) -> bool {
+    crate::sites::site(url).is_some_and(|s| with_app(|a| a.ads_allowed.contains(&s)) == Some(true))
+}
+
+/// "Block ads on this site": on or off for the site shown, whose page loads again.
+fn toggle_block_ads() {
+    let Some((url, profile)) = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| (t.url.clone(), a.profile.clone()))).flatten() else { return };
+    let Some(site) = crate::sites::site(&url) else { return };
+    let allow = !ads_allowed(&url);
+    with_app(|a| if allow { a.ads_allowed.push(site.clone()) } else { a.ads_allowed.retain(|s| *s != site) });
+    if let Err(e) = crate::sites::allow_ads(&profile, &site, allow) {
+        notice(main_hwnd(), &format!("The choice holds until you close Crisp. It could not be saved: {e}"));
+    }
+    reload();
 }
 
 /// Marks blocking as settled and loads the tabs that were waiting.
@@ -1597,8 +1636,21 @@ unsafe extern "C" fn on_decide_action(page: Ref, action: Ref, listener: Ref, _us
         unsafe { (wk.WKFramePolicyListenerIgnore)(listener) };
         return;
     }
-    // SAFETY: action and listener are live for this callback.
-    unsafe { if (wk.WKNavigationActionShouldPerformDownload)(action) { (wk.WKFramePolicyListenerDownload)(listener) } else { (wk.WKFramePolicyListenerUse)(listener) } }
+    // A frame goes by the site of its tab.
+    let tab = if main_frame || new_window { to } else { wk.take_url(unsafe { (wk.WKPageCopyCommittedURL)(page) }) };
+    // SAFETY: action and listener are live for this callback; the policies are ours to release.
+    unsafe {
+        if (wk.WKNavigationActionShouldPerformDownload)(action) {
+            (wk.WKFramePolicyListenerDownload)(listener)
+        } else if ads_allowed(&tab) {
+            let policies = (wk.WKWebsitePoliciesCreate)();
+            (wk.WKWebsitePoliciesSetContentBlockersEnabled)(policies, false);
+            (wk.WKFramePolicyListenerUseWithPolicies)(listener, policies);
+            wk.release(policies);
+        } else {
+            (wk.WKFramePolicyListenerUse)(listener)
+        }
+    }
 }
 
 /// Shows the warning in place of the dangerous site a tab was about to open.
@@ -2357,6 +2409,8 @@ fn show_menu(by_keyboard: bool) {
     const TPM_RIGHTALIGN: u32 = 8;
     const THEME: u16 = u16::MAX;
     let Some((hwnd, button, new, closed)) = with_app(|a| (a.hwnd, a.c.menu, a.tabs.get(a.tabs.active()).is_some_and(Tab::is_new), !a.closed.is_empty())) else { return };
+    let (url, blocks) = with_app(|a| (a.tabs.get(a.tabs.active()).map(|t| t.url.clone()).unwrap_or_default(), !a.block.lists.is_empty())).unwrap_or_default();
+    let (can_block, ads) = (blocks && crate::sites::site(&url).is_some(), ads_allowed(&url));
     let (reopen, keeps) = (settings::load(&profile()).reopen_tabs, library::keeps());
     let entries = [
         (ID_NEW_TAB, "New tab\tCtrl+T"),
@@ -2380,6 +2434,7 @@ fn show_menu(by_keyboard: bool) {
         (ID_DOWNLOADS, "Downloads\tCtrl+J"),
         (ID_PASSWORDS, "Passwords"),
         (0, ""),
+        (ID_BLOCK_ADS, "Block ads on this site"),
         (ID_PRIVACY, "Privacy dashboard\tCtrl+Shift+D"),
         (ID_DELETE_DATA, "Delete browsing data...\tCtrl+Shift+Del"),
         (0, ""),
@@ -2408,6 +2463,8 @@ fn show_menu(by_keyboard: bool) {
                 // Without history nothing is written down that could be opened.
                 ID_TABS_AT_START if !keeps => (MF_GRAYED, id as usize),
                 ID_TABS_AT_START if reopen => (MF_CHECKED, id as usize),
+                ID_BLOCK_ADS if !can_block => (MF_GRAYED, id as usize),
+                ID_BLOCK_ADS if !ads => (MF_CHECKED, id as usize),
                 _ => (MF_STRING, id as usize),
             };
             AppendMenuW(m, flags, id, text.as_ptr());
@@ -2953,7 +3010,8 @@ fn update_chrome() {
             status.extend(downloads::status_note());
             status.extend(t.blocked_part.as_ref().map(|n| format!("Left out a part of this page: {n} is a dangerous site")));
             if a.block.ready && !a.block.note.is_empty() {
-                status.push(a.block.note.clone());
+                let ads = !a.block.lists.is_empty() && crate::sites::site(&t.url).is_some_and(|s| a.ads_allowed.contains(&s));
+                status.push(if ads { "Ads allowed on this site".to_string() } else { a.block.note.clone() });
             }
             let asleep = (0..).map_while(|i| a.tabs.get(i)).filter(|t| t.asleep).count();
             if asleep > 0 {
@@ -3502,6 +3560,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ID_FULL_SCREEN => toggle_full_screen(),
             ID_DELETE_DATA => delete_data(),
             ID_TABS_AT_START => toggle_tabs_at_start(),
+            ID_BLOCK_ADS => toggle_block_ads(),
             id => {
                 if let Some(&(choice, _)) = id.checked_sub(ID_THEMES).and_then(|i| THEMES.get(i as usize)) {
                     choose_theme(choice);
@@ -3557,7 +3616,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_RULES_BUILT => {
             // SAFETY: spawn_build posted this box and gave up ownership.
-            let built = unsafe { Box::from_raw(lp as *mut (String, Built)) };
+            let built = unsafe { Box::from_raw(lp as *mut ([String; 2], Built)) };
             compile_rules(&built.0, built.1);
         }
         WM_RULES_READY => rules_ready(wp, lp as Ref),

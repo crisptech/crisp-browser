@@ -137,7 +137,7 @@ pub fn error_page(failure: Failure, url: &str, domain: &str, code: i32) -> (Stri
         Failure::Blocked => (
             "blocked",
             format!("Crisp blocked <b>{}</b>.", escape(&host)),
-            "This address is on the ad and tracker filter lists. To open it anyway, start Crisp with --no-block.",
+            "This address is on the ad and tracker filter lists. To open it anyway, take the tick off \"Block ads on this site\" in the Menu.",
         ),
         Failure::Port => (
             "port not allowed",

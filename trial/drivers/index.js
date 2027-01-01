@@ -3,7 +3,7 @@ const { CrispDriver } = require('./crisp');
 const { BraveDriver } = require('./brave');
 
 function makeDriver(engine, opts = {}) {
-  if (engine === 'brave') return new BraveDriver();
+  if (engine === 'brave') return new BraveDriver(opts);
   // Loaded only when needed: the others run without Playwright.
   if (engine === 'webkit') return new (require('./playwright').PlaywrightDriver)(engine);
   if (engine === 'servo') return new ServoDriver(opts);

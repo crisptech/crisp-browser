@@ -179,6 +179,9 @@ webkit_api! {
     WKURLResponseCopyMIMEType: fn(Ref) -> Ref;
     WKURLResponseCopyURL: fn(Ref) -> Ref;
     WKFramePolicyListenerUse: fn(Ref);
+    WKFramePolicyListenerUseWithPolicies: fn(Ref, Ref);
+    WKWebsitePoliciesCreate: fn() -> Ref;
+    WKWebsitePoliciesSetContentBlockersEnabled: fn(Ref, bool);
     WKFramePolicyListenerDownload: fn(Ref);
     WKFramePolicyListenerIgnore: fn(Ref);
     WKDownloadSetClient: fn(Ref, *const c_void);

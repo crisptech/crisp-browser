@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.28.0 - 2026-12-31
+
+- Ads that a page builds itself are hidden now: ad boxes, sponsored blocks and the empty space around them. Until now Crisp only stopped
+  requests to ad servers. On 11 news and reading sites 0.27.0 left 26 ad boxes visible, 0.28.0 leaves none, and Brave leaves none either
+  (counted with EasyList, the list Crisp uses). Nothing else disappeared from these pages; every one was also looked at.
+- New in the Menu: "Block ads on this site". Take the tick off if a page looks broken: it loads again without any blocking, and Crisp
+  remembers the site until you set the tick again. The status bar shows what is active, for example "Blocking 116,936 rules, hiding 24,524".
+- The ad lists are from 2026-12-31, before from 2026-12-13.
+- What it costs: Speedometer 3.1 gives the same score (1.00 times, both versions at the same moment in 6 rounds), a saved Wikipedia article
+  loads as fast as before, and memory is the same. A page made to be the worst case, with 9,000 parts that all have a name or a link, loads
+  10% slower (about 4 ms).
+- Not yet: the ads inside YouTube's videos.
+- For developers: patch 0060 shares the hiding rules between pages, patch 0061 makes rules such as `a[href^="..."]` cheaper. New tests:
+  `trial\hide-shell.ps1` (18 checks, 0.27.0 passes 3) and `trial\run-ads.ps1`. Details: `docs/perf/0.28.0-hiding.md`.
+
 ## 0.27.0 - 2026-12-31
 
 - Text shows sooner. The first text in a font takes 1 to 2 ms instead of 3 to 10, and the first special sign on a page, such as an arrow

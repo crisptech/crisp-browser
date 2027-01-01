@@ -1,0 +1,308 @@
+diff --git a/Source/WebCore/dom/ExtensionStyleSheets.cpp b/Source/WebCore/dom/ExtensionStyleSheets.cpp
+index f8f56f3668..5d63130329 100644
+--- a/Source/WebCore/dom/ExtensionStyleSheets.cpp
++++ b/Source/WebCore/dom/ExtensionStyleSheets.cpp
+@@ -274,6 +274,15 @@ void ExtensionStyleSheets::maybeAddContentExtensionSheet(const String& identifie
+     document->styleScope().didChangeExtensionStyleSheets();
+ 
+ }
++
++bool ExtensionStyleSheets::isContentExtensionSheet(const CSSStyleSheet& sheet) const
++{
++    for (auto& contentExtensionSheet : m_contentExtensionSheets.values()) {
++        if (contentExtensionSheet.ptr() == &sheet)
++            return true;
++    }
++    return false;
++}
+ #endif // ENABLE(CONTENT_EXTENSIONS)
+ 
+ String ExtensionStyleSheets::contentForInjectedStyleSheet(CSSStyleSheet& styleSheet) const
+diff --git a/Source/WebCore/dom/ExtensionStyleSheets.h b/Source/WebCore/dom/ExtensionStyleSheets.h
+index f773634e07..ceeeccea5f 100644
+--- a/Source/WebCore/dom/ExtensionStyleSheets.h
++++ b/Source/WebCore/dom/ExtensionStyleSheets.h
+@@ -78,6 +78,7 @@ public:
+ #if ENABLE(CONTENT_EXTENSIONS)
+     void addDisplayNoneSelector(const String& identifier, const String& selector, uint32_t selectorID);
+     void maybeAddContentExtensionSheet(const String& identifier, StyleSheetContents&);
++    bool isContentExtensionSheet(const CSSStyleSheet&) const;
+ #endif
+ 
+     void injectPageSpecificUserStyleSheet(const UserStyleSheet&);
+diff --git a/Source/WebCore/style/ElementRuleCollector.cpp b/Source/WebCore/style/ElementRuleCollector.cpp
+index 9545aadf27..1e6c403412 100644
+--- a/Source/WebCore/style/ElementRuleCollector.cpp
++++ b/Source/WebCore/style/ElementRuleCollector.cpp
+@@ -103,6 +103,7 @@ ElementRuleCollector::ElementRuleCollector(const Element& element, const ScopeRu
+     : m_element(element)
+     , m_authorStyle(ruleSets.authorStyle())
+     , m_userStyle(ruleSets.userStyle())
++    , m_contentExtensionStyle(ruleSets.contentExtensionStyle())
+     , m_quirkStyle(ruleSets.quirkStyle())
+     , m_userAgentMediaQueryStyle(ruleSets.userAgentMediaQueryStyle())
+     , m_dynamicViewTransitionsStyle(ruleSets.dynamicViewTransitionsStyle())
+@@ -190,6 +191,11 @@ void ElementRuleCollector::collectMatchingRules(DeclarationOrigin origin)
+             if (isFirstMatchModeAndHasMatchedAnyRules())
+                 return;
+         }
++        if (m_contentExtensionStyle) {
++            collectMatchingRules(*m_contentExtensionStyle, MatchRequest { });
++            if (isFirstMatchModeAndHasMatchedAnyRules())
++                return;
++        }
+         break;
+ 
+     case DeclarationOrigin::Quirk:
+diff --git a/Source/WebCore/style/ElementRuleCollector.h b/Source/WebCore/style/ElementRuleCollector.h
+index af1667aaa5..4a8b78ebe8 100644
+--- a/Source/WebCore/style/ElementRuleCollector.h
++++ b/Source/WebCore/style/ElementRuleCollector.h
+@@ -132,6 +132,7 @@ private:
+     const Ref<const Element> m_element;
+     const Ref<const RuleSet> m_authorStyle;
+     const RefPtr<const RuleSet> m_userStyle;
++    const RefPtr<const RuleSet> m_contentExtensionStyle;
+     const RefPtr<const RuleSet> m_quirkStyle;
+     const RefPtr<const RuleSet> m_userAgentMediaQueryStyle;
+     const RefPtr<const RuleSet> m_dynamicViewTransitionsStyle;
+diff --git a/Source/WebCore/style/RuleFeature.cpp b/Source/WebCore/style/RuleFeature.cpp
+index 1cc591bd3a..8b6024874b 100644
+--- a/Source/WebCore/style/RuleFeature.cpp
++++ b/Source/WebCore/style/RuleFeature.cpp
+@@ -693,11 +693,12 @@ void RuleFeatureSet::collectPseudoElementFeatures(const RuleData& ruleData)
+     }
+ }
+ 
+-void RuleFeatureSet::add(const RuleFeatureSet& other)
++void RuleFeatureSet::add(const RuleFeatureSet& other, IdsAndClasses idsAndClasses)
+ {
+     RELEASE_ASSERT(isMainThread());
+ 
+-    idsInRules.addAll(other.idsInRules);
++    if (idsAndClasses == IdsAndClasses::Add)
++        idsInRules.addAll(other.idsInRules);
+     idsMatchingAncestorsInRules.addAll(other.idsMatchingAncestorsInRules);
+     attributeLowercaseLocalNamesInRules.addAll(other.attributeLowercaseLocalNamesInRules);
+     attributeLocalNamesInRules.addAll(other.attributeLocalNamesInRules);
+@@ -710,9 +711,10 @@ void RuleFeatureSet::add(const RuleFeatureSet& other)
+         }
+     };
+ 
+-    addMap(idRules, other.idRules);
+-
+-    addMap(classRules, other.classRules);
++    if (idsAndClasses == IdsAndClasses::Add) {
++        addMap(idRules, other.idRules);
++        addMap(classRules, other.classRules);
++    }
+     classesAffectingHost.addAll(other.classesAffectingHost);
+ 
+     addMap(attributeRules, other.attributeRules);
+diff --git a/Source/WebCore/style/RuleFeature.h b/Source/WebCore/style/RuleFeature.h
+index e910926d3e..a62bf87c67 100644
+--- a/Source/WebCore/style/RuleFeature.h
++++ b/Source/WebCore/style/RuleFeature.h
+@@ -163,7 +163,9 @@ struct SelectorDeduplicationKey {
+ };
+ 
+ struct RuleFeatureSet {
+-    void add(const RuleFeatureSet&);
++    enum class IdsAndClasses : bool { Skip, Add };
++    // With Skip, the ids and classes stay in the other set, which then has to be asked for them as well.
++    void add(const RuleFeatureSet&, IdsAndClasses = IdsAndClasses::Add);
+     void clear();
+     void shrinkToFit();
+ 
+diff --git a/Source/WebCore/style/StyleInvalidationFunctions.h b/Source/WebCore/style/StyleInvalidationFunctions.h
+index 430ecfffed..ff9eb230c5 100644
+--- a/Source/WebCore/style/StyleInvalidationFunctions.h
++++ b/Source/WebCore/style/StyleInvalidationFunctions.h
+@@ -79,7 +79,10 @@ inline void traverseRuleFeatures(Element& element, NOESCAPE const TraverseFuncti
+         return false;
+     };
+ 
+-    function(ruleSets.features(), mayAffectShadowTree());
++    bool affectsShadowTree = mayAffectShadowTree();
++    function(ruleSets.features(), affectsShadowTree);
++    if (RefPtr contentExtensionStyle = ruleSets.contentExtensionStyle())
++        function(contentExtensionStyle->features(), affectsShadowTree);
+ 
+     traverseRuleFeaturesInShadowTree(element, function);
+     traverseRuleFeaturesForSlotted(element, function);
+diff --git a/Source/WebCore/style/StyleScopeRuleSets.cpp b/Source/WebCore/style/StyleScopeRuleSets.cpp
+index 4c910d5fe9..e73682c43d 100644
+--- a/Source/WebCore/style/StyleScopeRuleSets.cpp
++++ b/Source/WebCore/style/StyleScopeRuleSets.cpp
+@@ -50,6 +50,7 @@
+ #include <JavaScriptCore/ConsoleTypes.h>
+ #include <ranges>
+ #include <wtf/MainThread.h>
++#include <wtf/NeverDestroyed.h>
+ #include <wtf/PointerComparison.h>
+ 
+ namespace WebCore::Style {
+@@ -103,6 +104,13 @@ RuleSet* ScopeRuleSets::userStyle() const
+     return m_userStyle.get();
+ }
+ 
++RuleSet* ScopeRuleSets::contentExtensionStyle() const
++{
++    if (m_usesSharedUserStyle)
++        return protect(m_styleResolver->document().styleScope())->resolver().ruleSets().contentExtensionStyle();
++    return m_contentExtensionStyle.get();
++}
++
+ RuleSet* ScopeRuleSets::quirkStyle() const
+ {
+     if (m_usesSharedUserStyle)
+@@ -130,6 +138,54 @@ RuleSet* ScopeRuleSets::styleForDeclarationOrigin(DeclarationOrigin origin)
+     return nullptr;
+ }
+ 
++#if ENABLE(CONTENT_EXTENSIONS)
++// A content rule list can have thousands of rules for every site, and they are the same in every document. Building the rule set and
++// copying its features took about 7 ms per document, so the last one is kept. Returns null if the rules depend on the document or
++// reach into shadow trees; they are then handled like any other user style sheet.
++static RefPtr<RuleSet> sharedContentExtensionStyle(StyleSheetContents& contents, const MQ::MediaQueryEvaluator& mediaQueryEvaluator)
++{
++    RELEASE_ASSERT(isMainThread());
++    static NeverDestroyed<RefPtr<StyleSheetContents>> lastContents;
++    static NeverDestroyed<RefPtr<RuleSet>> lastRuleSet;
++    if (lastContents.get() == &contents)
++        return lastRuleSet.get();
++
++    lastContents.get() = &contents;
++    lastRuleSet.get() = nullptr;
++
++    if (!contents.importRules().isEmpty() || !contents.namespaceRules().isEmpty() || !contents.layerRulesBeforeImportRules().isEmpty())
++        return nullptr;
++    for (auto& rule : contents.childRules()) {
++        if (!rule->isStyleRule())
++            return nullptr;
++    }
++
++    Ref ruleSet = RuleSet::create();
++    {
++        RuleSetBuilder builder(ruleSet, mediaQueryEvaluator, nullptr, RuleSetBuilder::ShrinkToFit::Enable);
++        builder.addRulesFromSheet(contents);
++    }
++
++    auto& features = ruleSet->features();
++    bool dependsOnShadowTrees = ruleSet->hasRulesMatchingShadowHost()
++        || ruleSet->hasHostPseudoClassRulesMatchingInShadowTree()
++        || ruleSet->hasUserAgentPartRules()
++        || !ruleSet->slottedPseudoElementRules().isEmpty()
++        || !ruleSet->partPseudoElementRules().isEmpty()
++#if ENABLE(VIDEO)
++        || !ruleSet->cuePseudoRules().isEmpty()
++#endif
++        || !features.classesAffectingHost.isEmpty()
++        || !features.attributesAffectingHost.isEmpty()
++        || !features.pseudoClassesAffectingHost.isEmpty();
++    if (dependsOnShadowTrees || features.hasClassPrefixRules)
++        return nullptr;
++
++    lastRuleSet.get() = ruleSet.copyRef();
++    return ruleSet;
++}
++#endif
++
+ void ScopeRuleSets::initializeUserStyle()
+ {
+     Ref styleResolver = m_styleResolver;
+@@ -156,7 +212,16 @@ void ScopeRuleSets::initializeUserStyle()
+ #else
+     collectRulesFromUserStyleSheets(extensionStyleSheets->injectedUserStyleSheets(), userStyle, mediaQueryEvaluator);
+ #endif
+-    collectRulesFromUserStyleSheets(extensionStyleSheets->documentUserStyleSheets(), userStyle, mediaQueryEvaluator);
++    auto documentUserStyleSheets = extensionStyleSheets->documentUserStyleSheets();
++#if ENABLE(CONTENT_EXTENSIONS)
++    documentUserStyleSheets.removeFirstMatching([&](auto& sheet) {
++        if (!extensionStyleSheets->isContentExtensionSheet(sheet))
++            return false;
++        m_contentExtensionStyle = sharedContentExtensionStyle(protect(sheet->contents()), mediaQueryEvaluator);
++        return !!m_contentExtensionStyle;
++    });
++#endif
++    collectRulesFromUserStyleSheets(documentUserStyleSheets, userStyle, mediaQueryEvaluator);
+ 
+     if (userStyle->ruleCount() > 0 || userStyle->pageRules().size() > 0)
+         m_userStyle = WTF::move(userStyle);
+@@ -309,6 +374,8 @@ void ScopeRuleSets::collectFeatures() const
+         m_features.add(m_authorStyle->features());
+     if (RefPtr userStyle = this->userStyle())
+         m_features.add(userStyle->features());
++    if (RefPtr contentExtensionStyle = this->contentExtensionStyle())
++        m_features.add(contentExtensionStyle->features(), RuleFeatureSet::IdsAndClasses::Skip);
+     if (RefPtr quirkStyle = this->quirkStyle())
+         m_features.add(quirkStyle->features());
+ 
+@@ -440,10 +507,17 @@ static Vector<InvalidationRuleSet> buildInvalidationRuleSets(const RuleFeatureVe
+ }
+ 
+ template<typename KeyType, typename Hash, typename HashTraits>
+-static Vector<InvalidationRuleSet>* ensureInvalidationRuleSets(const KeyType& key, HashMap<KeyType, std::unique_ptr<Vector<InvalidationRuleSet>>, Hash, HashTraits>& ruleSetMap, const HashMap<KeyType, std::unique_ptr<RuleFeatureVector>, Hash, HashTraits>& ruleFeatures)
++static Vector<InvalidationRuleSet>* ensureInvalidationRuleSets(const KeyType& key, HashMap<KeyType, std::unique_ptr<Vector<InvalidationRuleSet>>, Hash, HashTraits>& ruleSetMap, const HashMap<KeyType, std::unique_ptr<RuleFeatureVector>, Hash, HashTraits>& ruleFeatures, const RuleFeatureVector* sharedFeatures = nullptr)
+ {
+     return ruleSetMap.ensure(key, [&] () -> std::unique_ptr<Vector<InvalidationRuleSet>> {
+-        auto* features = ruleFeatures.get(key);
++        const RuleFeatureVector* features = ruleFeatures.get(key);
++        if (!features)
++            features = sharedFeatures;
++        else if (sharedFeatures) {
++            auto allFeatures = *features;
++            allFeatures.appendVector(*sharedFeatures);
++            return makeUnique<Vector<InvalidationRuleSet>>(buildInvalidationRuleSets(allFeatures));
++        }
+         if (!features)
+             return nullptr;
+ 
+@@ -453,12 +527,14 @@ static Vector<InvalidationRuleSet>* ensureInvalidationRuleSets(const KeyType& ke
+ 
+ const Vector<InvalidationRuleSet>* ScopeRuleSets::idInvalidationRuleSets(const AtomString& id) const
+ {
+-    return ensureInvalidationRuleSets(id, m_idInvalidationRuleSets, m_features.idRules);
++    RefPtr contentExtensionStyle = this->contentExtensionStyle();
++    return ensureInvalidationRuleSets(id, m_idInvalidationRuleSets, m_features.idRules, contentExtensionStyle ? contentExtensionStyle->features().idRules.get(id) : nullptr);
+ }
+ 
+ const Vector<InvalidationRuleSet>* ScopeRuleSets::classInvalidationRuleSets(const AtomString& className) const
+ {
+-    return ensureInvalidationRuleSets(className, m_classInvalidationRuleSets, m_features.classRules);
++    RefPtr contentExtensionStyle = this->contentExtensionStyle();
++    return ensureInvalidationRuleSets(className, m_classInvalidationRuleSets, m_features.classRules, contentExtensionStyle ? contentExtensionStyle->features().classRules.get(className) : nullptr);
+ }
+ 
+ const Vector<InvalidationRuleSet>* ScopeRuleSets::attributeInvalidationRuleSets(const AtomString& attributeName) const
+@@ -530,6 +606,9 @@ bool ScopeRuleSets::hasMatchingUserOrAuthorStyle(NOESCAPE const WTF::Function<bo
+     if (RefPtr userStyle = this->userStyle(); userStyle && predicate(*userStyle))
+         return true;
+ 
++    if (RefPtr contentExtensionStyle = this->contentExtensionStyle(); contentExtensionStyle && predicate(*contentExtensionStyle))
++        return true;
++
+     if (RefPtr quirkStyle = this->quirkStyle(); quirkStyle && predicate(*quirkStyle))
+         return true;
+ 
+diff --git a/Source/WebCore/style/StyleScopeRuleSets.h b/Source/WebCore/style/StyleScopeRuleSets.h
+index d5954f2c38..64942567e6 100644
+--- a/Source/WebCore/style/StyleScopeRuleSets.h
++++ b/Source/WebCore/style/StyleScopeRuleSets.h
+@@ -90,6 +90,8 @@ public:
+     NODELETE RuleSet* dynamicViewTransitionsStyle() const;
+     RuleSet& authorStyle() const { return *m_authorStyle; }
+     RuleSet* userStyle() const;
++    // The user rules that a content rule list has for every site. All documents share them, features() leaves out their ids and classes.
++    RuleSet* contentExtensionStyle() const;
+     RuleSet* quirkStyle() const;
+     RuleSet* styleForDeclarationOrigin(DeclarationOrigin);
+ 
+@@ -139,6 +141,7 @@ private:
+     mutable RefPtr<RuleSet> m_userAgentMediaQueryStyle;
+     mutable RefPtr<RuleSet> m_dynamicViewTransitionsStyle;
+     RefPtr<RuleSet> m_userStyle;
++    RefPtr<RuleSet> m_contentExtensionStyle;
+     RefPtr<RuleSet> m_quirkStyle;
+ 
+     const SingleThreadWeakRef<Resolver> m_styleResolver;

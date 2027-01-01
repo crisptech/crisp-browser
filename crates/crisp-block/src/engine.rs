@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::matcher::{host_matches, host_of, host_range, pattern_matches, registrable_domain};
-use crate::parse::{parse_line, CosmeticRule, NetworkRule, ParseStats, Parsed, ResourceType, ScriptletRule};
+use crate::parse::{parse_line, CosmeticRule, NetworkRule, ParseStats, Parsed, ResourceType, ScriptletRule, T_DOCUMENT, T_ELEMHIDE, T_GENERICHIDE};
 
 /// Outcome of checking one request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,11 +135,13 @@ fn applies(r: &NetworkRule, c: &Ctx) -> bool {
 }
 
 #[derive(Default)]
-struct Cosmetics {
-    rules: Vec<CosmeticRule>,
+pub(crate) struct Cosmetics {
+    pub(crate) rules: Vec<CosmeticRule>,
     generic: Vec<u32>,
     by_host: HashMap<String, Vec<u32>>,
-    exceptions: Vec<CosmeticRule>,
+    pub(crate) exceptions: Vec<CosmeticRule>,
+    /// Exceptions for whole pages (`$generichide`, `$elemhide`, `$document`).
+    pub(crate) pages: Vec<NetworkRule>,
 }
 
 fn host_applies(host: &str, inc: &[String], exc: &[String]) -> bool {
@@ -176,7 +178,12 @@ impl Engine {
                 Parsed::Skip => {}
                 Parsed::Network(r) if r.exception => {
                     self.stats.exception += 1;
-                    self.exceptions.add(r);
+                    if r.types & (T_GENERICHIDE | T_ELEMHIDE | T_DOCUMENT) != 0 {
+                        self.cosmetics.pages.push(r.clone());
+                    }
+                    if r.types & !(T_GENERICHIDE | T_ELEMHIDE) != 0 {
+                        self.exceptions.add(r);
+                    }
                 }
                 Parsed::Network(r) => {
                     self.stats.network += 1;
@@ -306,6 +313,10 @@ impl Engine {
 
     pub(crate) fn block_rules(&self) -> &[NetworkRule] {
         &self.blocks.rules
+    }
+
+    pub(crate) fn cosmetics(&self) -> &Cosmetics {
+        &self.cosmetics
     }
 
     pub(crate) fn exception_rules(&self) -> &[NetworkRule] {

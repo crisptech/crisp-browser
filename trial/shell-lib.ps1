@@ -106,9 +106,11 @@ function Pick($menu, $entry) {
   Key $menu 0x0D
   $true
 }
+# Without ad blocking, unless the script sets $filters to a filter list.
 function Start-Crisp($exe, $url, $profile, $more = '') {
   New-Item -ItemType Directory -Force "$profile\AppData\Local", "$profile\AppData\Roaming", "$profile\Temp" | Out-Null
-  $psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "`"$url`" --profile `"$profile\Crisp`" --no-block $more"
+  $blocking = if ($script:filters) { "--filters `"$script:filters`"" } else { '--no-block' }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo $exe, "`"$url`" --profile `"$profile\Crisp`" $blocking $more"
   $psi.UseShellExecute = $false
   $psi.EnvironmentVariables['USERPROFILE'] = $profile
   $psi.EnvironmentVariables['LOCALAPPDATA'] = "$profile\AppData\Local"
