@@ -5,17 +5,17 @@
                    "scaling costs little":  true
                },
     "scaled":  {
-                   "frames":  61,
+                   "frames":  62,
                    "latePerThousand":  0,
                    "moving":  true,
-                   "drawingSecondsPerMinute":  22.7,
-                   "allSecondsPerMinute":  38.9
+                   "drawingSecondsPerMinute":  21.3,
+                   "allSecondsPerMinute":  35.7
                },
     "ownSize":  {
-                    "frames":  62,
+                    "frames":  61,
                     "latePerThousand":  0,
                     "moving":  true,
-                    "drawingSecondsPerMinute":  22.6,
-                    "allSecondsPerMinute":  37.7
+                    "drawingSecondsPerMinute":  22.3,
+                    "allSecondsPerMinute":  37.8
                 }
 }

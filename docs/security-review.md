@@ -10,9 +10,9 @@ Found something? Report it privately: [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| Version | [0.28.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.28.0), tag `v0.28.0` |
-| Zip | `crisp-0.28.0-win64.zip`, SHA-256 `cb10b5d735c5a59f2b12dc6201d76521a81cb149c2e34fd701bbd38ebbdf1905` |
-| Engine | WebKit commit `3e4efe55b6c040253b91c68fe58c24a86f772aea` (2026-12-28) with the 61 patches in `patches/webkit/` |
+| Version | [0.29.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.29.0), tag `v0.29.0` |
+| Zip | `crisp-0.29.0-win64.zip`, SHA-256 `a1276202e30d1eca46f61a5bd8524c070e4ea06b0ac684e902673e3812e54b61` |
+| Engine | WebKit commit `3e4efe55b6c040253b91c68fe58c24a86f772aea` (2026-12-28) with the 62 patches in `patches/webkit/` |
 | Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
 | System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
 
@@ -110,7 +110,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.28.0 |
+| Test | Result with 0.29.0 |
 |---|---|
 | `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
@@ -197,7 +197,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.28.0 |
+| Test | Result with 0.29.0 |
 |---|---|
 | `trial\file-shell.ps1` | 6 of 6 |
 | `trial\file-shell.ps1 -Part ask` (needs the test hooks, see below) | 8 of 8 (0.23.3: 7) |
@@ -246,7 +246,7 @@ The second one asks the browser process for a private file in the name of every 
 
 **Tests**
 
-| Test | Result with 0.28.0 |
+| Test | Result with 0.29.0 |
 |---|---|
 | `trial\passwords-shell.ps1` | 31 of 31 |
 | `trial\import-shell.ps1` (with a stand-in for Windows' answer, in the test build only) | 25 of 25 |
@@ -298,7 +298,7 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 **Tests**
 
-| Test | Result with 0.28.0 |
+| Test | Result with 0.29.0 |
 |---|---|
 | `trial\update-shell.ps1` | 17 of 17 |
 | `trial\package-shell.ps1` | 9 of 9 |
@@ -315,22 +315,25 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 ## 5. The lists
 
-Three files decide whether a site is refused or warned about. All come with Crisp. The first two also have signed releases of their own, which
-the same button fetches; `crisp-known.bin` changes only with Crisp.
+Three files decide whether a site is refused or warned about, and a fourth names the fields in which YouTube lists its ads. All come with
+Crisp. Three also have signed releases of their own, which the same button fetches; `crisp-known.bin` changes only with Crisp.
 
 | List | Read by | Where |
 |---|---|---|
 | `crisp-revoked.bin`, revoked certificates | the network process | patch 0027: `platform/network/curl/RevokedCertificateList.h` and `CurlSSLVerifier.cpp` in `Source/WebCore` |
 | `crisp-dangerous.bin`, sites known for phishing and malware, and `crisp-known.bin`, the million best-known sites | `crisp.exe` | `crates/crisp-shell/src/sites.rs` |
+| `crisp-youtube.bin`, 4 names of fields in YouTube's answers | `crisp.exe`, which passes the names to the network process | `crates/crisp-shell/src/youtube.rs`; patch 0062: `NetworkProcess/AdFieldRenamer.h` in `Source/WebKit` |
 
 **Claims:** a damaged list never makes Crisp read outside the file. A site whose certificate is on the list is refused, with no way past it.
+The names of ad fields change text on youtube.com and youtube-nocookie.com only, whatever the file says, and only the last letter of a word in quotes.
 
 **Tests**
 
-| Test | Result with 0.28.0 |
+| Test | Result with 0.29.0 |
 |---|---|
 | `trial\revoked-shell.ps1` | 8 of 8 |
-| `trial\sites-shell.ps1` | 41 of 41 |
+| `trial\sites-shell.ps1` | 42 of 42 |
+| `trial\youtube-shell.ps1` (only YouTube's answers change, damaged and other lists) | 26 of 26 |
 | `trial\tls-shell.ps1` | 8 of 8 broken certificates and connections refused |
 | `trial\mixed-shell.ps1` (plain HTTP on HTTPS pages, patch 0034) | 33 of 33 |
 
@@ -361,11 +364,11 @@ For anything else, change the engine: add your code where the page process sends
 
 Crisp's own:
 
-- Command line: `--profile`, `--filters`, `--no-block`, `--revoked-list`, `--dangerous-sites`, `--known-sites`, `--ram-cap`,
+- Command line: `--profile`, `--filters`, `--no-block`, `--revoked-list`, `--dangerous-sites`, `--known-sites`, `--youtube-fields`, `--ram-cap`,
   `--no-site-isolation` and, for updates only, `--after-pid`.
 - Environment: `CRISP_WEBKIT_BIN` (the folder to load the engine from), `CRISP_TEST_UPDATE_URL` with
   `CRISP_TEST_UPDATE_KEY` (another update server and key, only for addresses that start with `http://127.0.0.1:`),
-  `CRISP_TEST_TEXT_SCALE`. `crisp.exe` sets `CRISP_REVOKED_LIST` for the network process itself.
+  `CRISP_TEST_TEXT_SCALE`. `crisp.exe` sets `CRISP_REVOKED_LIST` and `CRISP_AD_FIELDS` for the network process itself.
 
 WebKit reads more from the environment, among them `JSC_*` (JavaScript engine options), `CURL_COOKIE_JAR_PATH` and `WEBKIT_CURL_*`.
 

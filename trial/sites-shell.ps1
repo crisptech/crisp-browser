@@ -93,6 +93,7 @@ try {
   Keys 'ann'; Key (View) 9; Keys 'bankpass1'; Key (View) 13
   Wait { (Title) -eq 'in bank.test - Crisp' } 8 | Out-Null; Wait { (Bar) -like 'Save this password*' } 5 | Out-Null; Press 143
   Wait { Test-Path "$private\passwords.bin" } 5 | Out-Null
+  Check 'after Save the keyboard is in the page again' (Wait { (Keyboard) -eq 'page' } 3) (Keyboard)
   Visit 'https://stranger.test/page' 'page stranger.test'
   Check 'no note on a page without a password box' (-not (Bar)) "'$(Bar)'"
   Visit 'https://stranger.test/login' 'login stranger.test'; $said = Wait { Bar } 5
@@ -101,8 +102,8 @@ try {
   Start-Sleep -Milliseconds 3000   # time to read it
   Keys 'bob'; Key (View) 9; Keys 'otherpass2'; Start-Sleep -Milliseconds 700
   Check 'a new password there gets no warning' ((Bar) -eq (& $ask 'stranger.test')) "'$(Bar)'"
-  Key (View) 13
-  Check 'the note holds nothing back' (Wait { (Title) -eq 'in stranger.test - Crisp' } 6) (Title)
+  $typed = "keyboard: $(Keyboard), held keys: $([Keyb]::Held())"; Shot $main 'sites-typed' -private; Key (View) 13
+  Check 'the note holds nothing back' (Wait { (Title) -eq 'in stranger.test - Crisp' } 6) "$(Title), $typed"
   Start-Sleep -Milliseconds 500; if ((Bar) -like 'Save this*') { Press 145 }
   Visit 'https://stranger.test/login' 'login stranger.test'
   Check 'the note comes once' (-not (Wait { Bar } 2)) "'$(Bar)'"

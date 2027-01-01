@@ -561,8 +561,8 @@ fn layout() {
             y += cats_h + pad;
             let row_h = px(22.0);
             let bottom_y = h - pad - row_h;
-            // The update text can take two lines.
-            let update_h = px(30.0);
+            // The update text can take three lines.
+            let update_h = px(45.0);
             let update_y = bottom_y - pad - update_h;
             let btn_w = px(150.0);
             MoveWindow(d.update, pad, update_y, (inner - btn_w - pad).max(px(50.0)), update_h, 1);

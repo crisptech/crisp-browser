@@ -1,9 +1,9 @@
 {
-    "date":  "2026-12-31T18:42:37",
+    "date":  "2027-01-01T08:19:44",
     "passed":  21,
     "total":  21,
     "measured":  {
-                     "bytes":  377714
+                     "bytes":  377713
                  },
     "checks":  {
                    "the page is saved":  true,

@@ -1,5 +1,5 @@
 ﻿{
-    "zip":  "crisp-0.28.0-win64.zip",
+    "zip":  "crisp-0.29.0-win64.zip",
     "passed":  9,
     "of":  9,
     "checks":  {
@@ -15,10 +15,10 @@
                },
     "facts":  {
                   "zipMB":  112.7,
-                  "unzipMs":  1707,
-                  "files":  119,
+                  "unzipMs":  1343,
+                  "files":  120,
                   "unpackedMB":  232,
-                  "windowMs":  340,
+                  "windowMs":  106,
                   "title":  "Web browser - Wikipedia - Crisp",
                   "connection":  "Secure (HTTPS)",
                   "blocking":  "Blocking 116,936 rules",
@@ -45,7 +45,7 @@
                               },
                   "revokedSite":  "Not loaded: certificate revoked - Crisp",
                   "revokedSiteAttempts":  1,
-                  "afterMovingFiles":  "119 files, \u0027played 4.0 RB - Crisp\u0027",
+                  "afterMovingFiles":  "120 files, \u0027played 4.0 RB - Crisp\u0027",
                   "video":  "played 4.0 RB - Crisp"
               }
 }

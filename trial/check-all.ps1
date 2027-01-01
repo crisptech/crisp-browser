@@ -2,7 +2,7 @@
 # side by side, then the speed test alone because it measures time. About 5 minutes; each lane may use
 # 15% of the processor. Prints one line per check, writes results\check-all.json, and ends with
 # exit code 1 if anything failed. The full output of each check is in tmp\check-all\.
-# The print and import checks, the two mixed and the two sites checks need the test build as well (see mixed-shell.ps1).
+# The print, import and YouTube checks, the two mixed and the two sites checks need the test build as well (see mixed-shell.ps1).
 # Usage: powershell -File trial\check-all.ps1 [-Only theme,tls] [-Package] [-NoSpeed] [-Cpus 4-11] [-NormalPriority]
 #   -Only     just the checks whose name contains one of these words; results\check-all.json then marks them as rerun
 #   -Package  also the packaged zip in dist\ (scripts\package.ps1 first)
@@ -26,7 +26,7 @@ $lanes = @(
         @('audio', 'audio-shell', '', $passLine), @('audio-many', 'audio-shell', '-Clip many', $passLine), @('gpu', 'gpu-shell', '', $counted), @('smoke', 'smoke-shell', '', 'score (9\d|100)/100')),
     @(  @('revoked', 'revoked-shell', '', $counted), @('mixed-parts', 'mixed-shell', '-Part parts', $counted), @('sites-danger', 'sites-shell', '-Part danger', $counted), @('probe-page', 'probe-shell', '', 'this process: 7 of 7 blocked'),
         @('probe-gpu', 'probe-shell', '-Process gpu', 'this process: 7 of 7 blocked'), @('probe-network', 'probe-shell', '-Process network', 'this process: 6 of 7 blocked'),
-        @('file', 'file-shell', '', $counted), @('block', 'block-shell', '', $passLine), @('hide', 'hide-shell', '', $counted), @('fonts', 'fonts-shell', '', $counted), @('text', 'text-shell', '', $counted), @('blur', 'blur-shell', '', $passLine), @('frames-draw', 'frames-shell', '-Part draw', $counted),
+        @('file', 'file-shell', '', $counted), @('block', 'block-shell', '', $passLine), @('hide', 'hide-shell', '', $counted), @('youtube', 'youtube-shell', '', $counted), @('fonts', 'fonts-shell', '', $counted), @('text', 'text-shell', '', $counted), @('blur', 'blur-shell', '', $passLine), @('frames-draw', 'frames-shell', '-Part draw', $counted),
         @('fullscreen-page', 'fullscreen-shell', '-Part page', $counted), @('session-many', 'session-shell', '-Part many', $counted),
         @('cookie', 'cookie-shell', '', 'on disk: no; read back after restart: yes')),
     @(  @('passwords', 'passwords-shell', '', $counted), @('import', 'import-shell', '', $counted), @('dashboard', 'dashboard-shell', '', $counted), @('tls', 'tls-shell', '', '(?m)^(\d+) of \1 as expected'), @('update', 'update-shell', '', $counted), @('frames-change', 'frames-shell', '-Part change', $counted), @('apart', 'apart-shell', '-Part open', $counted),

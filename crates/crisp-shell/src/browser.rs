@@ -154,6 +154,8 @@ pub struct Options {
     /// Lists of dangerous and of well-known sites; None uses those next to crisp.exe.
     pub dangerous_sites: Option<PathBuf>,
     pub known_sites: Option<PathBuf>,
+    /// The names of YouTube's ad fields; None uses the file next to crisp.exe.
+    pub youtube_fields: Option<PathBuf>,
     /// Memory cap for the whole browser in MB for this run; 0 keeps every tab awake. `None`
     /// uses the cap saved in the profile (set in the dashboard), or the default.
     pub ram_cap_mb: Option<u64>,
@@ -2222,12 +2224,12 @@ fn show_login_bar() {
         if bar {
             leave_full_screen();
         }
-        layout();
-        // What is hidden now must not keep the keyboard.
+        // What is hidden now must not keep the keyboard. Windows hands it to the main window, which cannot pass it on during layout().
         // SAFETY: plain queries, live windows.
         unsafe {
-            let focus = GetFocus();
-            if IsWindowVisible(focus) == 0 && with_app(|a| a.c.login.all().contains(&focus)) == Some(true) {
+            let before = GetFocus();
+            layout();
+            if IsWindowVisible(before) == 0 && with_app(|a| a.c.login.all().contains(&before)) == Some(true) {
                 SetFocus(view);
             }
         }

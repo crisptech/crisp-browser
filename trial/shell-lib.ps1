@@ -67,6 +67,9 @@ function Shot($h, $name, [switch]$private) {
   $bmp.Save((Join-Path $PSScriptRoot "$(if ($private) { 'profiles' } else { 'results' })\$name.png")); $bmp.Dispose()
 }
 function Window($cls, $title = $null, $seconds = 10) { $h = Wait { $w = [U]::Top($script:main, $cls, $title); if ($w -ne [IntPtr]::Zero) { $w } } $seconds; if ($h) { $h } else { [IntPtr]::Zero } }
+# What has the keyboard in the browser: 'page', 'frame' or the number of a control. And what the user holds down, which reaches hidden windows too.
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Keyb { [StructLayout(LayoutKind.Sequential)] struct G { public int cb, flags; public IntPtr active, focus, capture, menu, move, caret; public int l, t, r, b; } [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t, ref G g); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p); [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k); public static IntPtr Focus(IntPtr w) { var g = new G(); g.cb = Marshal.SizeOf(g); GetGUIThreadInfo(GetWindowThreadProcessId(w, IntPtr.Zero), ref g); return g.focus; } public static string Held() { var s = ""; for (int k = 8; k < 255; k++) if (GetAsyncKeyState(k) < 0) s += k + " "; return s; } [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h); }'
+function Keyboard { $h = [Keyb]::Focus($script:main); if ($h -eq (View)) { 'page' } elseif ($h -eq $script:main) { 'frame' } else { "control $([Keyb]::GetDlgCtrlID($h))" } }
 function View { [U]::Under($script:main, 'WebKit2WebViewWindowClass') }
 function Title { [U]::Text($script:main) }
 # The second part of the status bar, which only its own process can hand out: its text goes into memory there.

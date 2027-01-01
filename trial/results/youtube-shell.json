@@ -1,0 +1,32 @@
+﻿{
+    "passed":  26,
+    "of":  26,
+    "checks":  {
+                   "the made-up sites work":  true,
+                   "the page finds no ad fields":  true,
+                   "nor in a text inside a script":  true,
+                   "the page\u0027s own scripts stay as they are":  true,
+                   "an answer to the player":  true,
+                   "names cut in two, at every place":  true,
+                   "one byte at a time":  true,
+                   "packed with gzip":  true,
+                   "packed with Brotli":  true,
+                   "3,000 names in 1 MB":  true,
+                   "names at the very end, empty answers":  true,
+                   "XMLHttpRequest":  true,
+                   "the same without waiting":  true,
+                   "from a worker":  true,
+                   "other kinds of text are left alone":  true,
+                   "other sites keep these names":  true,
+                   "plain HTTP is left alone":  true,
+                   "a video in another site\u0027s page":  true,
+                   "not where that site may show ads":  true,
+                   "behind a service worker":  true,
+                   "the switch works for such a page too":  true,
+                   "\"Block ads on this site\" off gives the real names":  true,
+                   "and on again takes them away, also from the cache":  true,
+                   "--no-block leaves the ads":  true,
+                   "the names come from the list":  true,
+                   "with a damaged list Crisp still works, with the ads":  true
+               }
+}

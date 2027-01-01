@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.29.0 - 2027-01-01
+
+- No more ads inside YouTube's videos. Crisp renames the fields that list a video's ads before the page sees them. In 32 videos, signed out,
+  0.28.0 played an ad in 4, each still running after 18 seconds; 0.29.0 played none.
+- The price: most YouTube videos start about 4 seconds later (typically 5.8 seconds, before 1.6; the longest wait was 17.8). YouTube's server
+  holds a video back when the ad that came with it is not watched. To have the old behaviour, take the tick off "Block ads on this site" in
+  the Menu on YouTube.
+- Not covered: ads sewn into the video itself (none seen), ads between Shorts, and signed-in accounts, which were not tested.
+- "Check for updates" also fetches new names for these fields, from a small signed file (78 bytes), so a change at YouTube does not need a
+  new version of Crisp.
+- Fixed: after pressing "Save" in the password bar, what you typed went nowhere until you clicked the page.
+- Speed is the same: Speedometer 3.1 gives 0.99 times the score of 0.28.0 (both versions at the same moment in 6 rounds, 0.95 to 1.04), and
+  loading a large local page takes as much work as before (1.00 times).
+- For developers: patch 0062, `--youtube-fields FILE`, `scripts\youtube-fields.py`, `trial\youtube-shell.ps1` (26 checks, 0.28.0 passes 8 of the
+  first 24) and `trial\run-youtube.ps1`.
+
 ## 0.28.0 - 2026-12-31
 
 - Ads that a page builds itself are hidden now: ad boxes, sponsored blocks and the empty space around them. Until now Crisp only stopped

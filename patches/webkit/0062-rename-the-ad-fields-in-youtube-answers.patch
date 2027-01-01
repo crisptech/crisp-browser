@@ -1,0 +1,408 @@
+diff --git a/Source/WebKit/NetworkProcess/AdFieldRenamer.h b/Source/WebKit/NetworkProcess/AdFieldRenamer.h
+new file mode 100644
+index 0000000000..b8800f8d8d
+--- /dev/null
++++ b/Source/WebKit/NetworkProcess/AdFieldRenamer.h
+@@ -0,0 +1,113 @@
++/*
++ * Copyright (C) 2026 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <algorithm>
++#include <cstdlib>
++#include <wtf/ASCIICType.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/StdLibExtras.h>
++#include <wtf/URL.h>
++#include <wtf/Vector.h>
++#include <wtf/text/StringView.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebKit {
++
++// YouTube describes the ads of a video in fields of its answers. Without these fields the player plays the video
++// only. This gives a field another name ("adSlots" becomes "adSlot_") while the answer streams through. The length
++// stays the same, and the page never sees the real name. The browser process names the fields in CRISP_AD_FIELDS;
++// all they can do is change the last letter of a quoted word in an answer of the sites below.
++class AdFieldRenamer {
++public:
++    static bool isForURL(const URL& url)
++    {
++        if (!url.protocolIs("https"_s) || fields().isEmpty())
++            return false;
++        auto host = url.host();
++        for (auto site : { "youtube.com"_s, "youtube-nocookie.com"_s }) {
++            if (host == site || (host.endsWith(site) && host[host.length() - site.length() - 1] == '.'))
++                return true;
++        }
++        return false;
++    }
++
++    static bool isForMIMEType(const String& type)
++    {
++        return equalLettersIgnoringASCIICase(type, "text/html"_s) || equalLettersIgnoringASCIICase(type, "application/json"_s);
++    }
++
++    // The next piece with the fields renamed. What may be the start of a field is kept for the next call.
++    Vector<uint8_t> rename(std::span<const uint8_t> piece)
++    {
++        Vector<uint8_t> data = std::exchange(m_kept, { });
++        data.append(piece);
++        size_t keepFrom = data.size();
++        for (size_t quote = 0; quote < data.size(); ++quote) {
++            if (data[quote] != '"')
++                continue;
++            auto rest = data.span().subspan(quote + 1);
++            for (auto& field : fields()) {
++                auto name = field.span();
++                size_t common = std::min(rest.size(), name.size());
++                if (!equalSpans(rest.first(common), name.first(common)))
++                    continue;
++                if (rest.size() <= name.size()) {
++                    keepFrom = std::min(keepFrom, quote);
++                    continue;
++                }
++                // A backslash: the answer is itself a text inside a script.
++                if (rest[name.size()] == '"' || rest[name.size()] == '\\')
++                    data[quote + name.size()] = '_';
++            }
++        }
++        m_kept.append(data.span().subspan(keepFrom));
++        data.shrink(keepFrom);
++        return data;
++    }
++
++    // What was kept when the answer ended.
++    Vector<uint8_t> finish() { return std::exchange(m_kept, { }); }
++
++private:
++    static const Vector<Vector<uint8_t>>& fields()
++    {
++        static NeverDestroyed<Vector<Vector<uint8_t>>> names = [] {
++            Vector<Vector<uint8_t>> names;
++            const char* list = getenv("CRISP_AD_FIELDS");
++            for (auto name : StringView::fromLatin1(list ? list : "").split(',')) {
++                if (name.length() >= 4 && name.length() <= 40 && names.size() < 32 && name.containsOnly<isASCIIAlpha>())
++                    names.append(Vector<uint8_t> { name.span8() });
++            }
++            return names;
++        }();
++        return names;
++    }
++
++    Vector<uint8_t> m_kept;
++};
++
++} // namespace WebKit
+diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoadParameters.h b/Source/WebKit/NetworkProcess/NetworkResourceLoadParameters.h
+index 709856c929..ac8ba864da 100644
+--- a/Source/WebKit/NetworkProcess/NetworkResourceLoadParameters.h
++++ b/Source/WebKit/NetworkProcess/NetworkResourceLoadParameters.h
+@@ -123,6 +123,7 @@ struct NetworkResourceLoadParameters {
+ #endif
+ #if ENABLE(CONTENT_EXTENSIONS)
+     std::optional<UserContentControllerIdentifier> userContentControllerIdentifier { };
++    bool contentRuleListsEnabled { true };
+ #endif
+ 
+ #if ENABLE(WK_WEB_EXTENSIONS)
+diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoadParameters.serialization.in b/Source/WebKit/NetworkProcess/NetworkResourceLoadParameters.serialization.in
+index 78ebb92d36..3566d47dcf 100644
+--- a/Source/WebKit/NetworkProcess/NetworkResourceLoadParameters.serialization.in
++++ b/Source/WebKit/NetworkProcess/NetworkResourceLoadParameters.serialization.in
+@@ -98,6 +98,7 @@ enum class WebKit::PreconnectOnly : bool;
+ #if ENABLE(CONTENT_EXTENSIONS)
+     URL mainDocumentURL;
+     std::optional<WebKit::UserContentControllerIdentifier> userContentControllerIdentifier;
++    bool contentRuleListsEnabled;
+ #endif
+ 
+ #if ENABLE(WK_WEB_EXTENSIONS)
+diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+index 660f61935f..986e9fe9f9 100644
+--- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.cpp
+@@ -245,9 +245,33 @@ bool NetworkResourceLoader::canUseCache(const ResourceRequest& request) const
+     if (m_connection->claimsSiteItDoesNotHost(request.firstPartyForCookies(), request.url()))
+         return false;
+ 
++    // Neither keep an answer with renamed fields nor use one that was kept with the real ones.
++    if (mayRenameAdFields(request.url()))
++        return false;
++
+     return true;
+ }
+ 
++// Pages and the data they ask for, not scripts or pictures.
++bool NetworkResourceLoader::mayRenameAdFields(const URL& url) const
++{
++#if ENABLE(CONTENT_EXTENSIONS)
++    if (!m_parameters.contentRuleListsEnabled)
++        return false;
++#endif
++    switch (m_parameters.options.destination) {
++    case FetchOptions::Destination::EmptyString:
++    case FetchOptions::Destination::Document:
++    case FetchOptions::Destination::Embed:
++    case FetchOptions::Destination::Iframe:
++    case FetchOptions::Destination::Json:
++    case FetchOptions::Destination::Object:
++        return AdFieldRenamer::isForURL(url);
++    default:
++        return false;
++    }
++}
++
+ bool NetworkResourceLoader::isAllowedToAskUserForCredentials() const
+ {
+     return m_isAllowedToAskUserForCredentials && m_networkLoadChecker->crossOriginEmbedderPolicyAllowsCredentials();
+@@ -1521,6 +1545,10 @@ void NetworkResourceLoader::didReceiveResponse(ResourceResponse&& receivedRespon
+         m_parameters.maximumBufferingTime = WebLoaderStrategy::mediaMaximumBufferingTime;
+     }
+ 
++    m_adFieldRenamer.reset();
++    if (!m_response.isMultipart() && AdFieldRenamer::isForMIMEType(m_response.mimeType()) && mayRenameAdFields(m_response.url()))
++        m_adFieldRenamer.emplace();
++
+     // For multipart/x-mixed-replace didReceiveResponseAsync gets called multiple times and buffering would require special handling.
+     if (!isSynchronous() && m_response.isMultipart())
+         m_bufferedData.reset();
+@@ -1844,6 +1872,18 @@ void NetworkResourceLoader::didReceiveBuffer(const WebCore::FragmentedSharedBuff
+     }
+ #endif
+ 
++    if (m_adFieldRenamer) {
++        auto renamed = m_adFieldRenamer->rename(buffer.makeContiguous()->span());
++        if (!renamed.isEmpty())
++            didReceiveFinalBuffer(SharedBuffer::create(WTF::move(renamed)));
++        return;
++    }
++    didReceiveFinalBuffer(buffer);
++}
++
++// The data as the page gets it.
++void NetworkResourceLoader::didReceiveFinalBuffer(const WebCore::FragmentedSharedBuffer& buffer)
++{
+     if (!m_numBytesReceived)
+         LOADER_RELEASE_LOG("didReceiveData: Started receiving data");
+     m_numBytesReceived += buffer.size();
+@@ -1878,6 +1918,11 @@ void NetworkResourceLoader::didFinishLoading(const NetworkLoadMetrics& originalN
+     }
+ #endif
+ 
++    if (m_adFieldRenamer) {
++        if (auto rest = m_adFieldRenamer->finish(); !rest.isEmpty())
++            didReceiveFinalBuffer(SharedBuffer::create(WTF::move(rest)));
++    }
++
+     // https://fetch.spec.whatwg.org/#navigation-tao-check
+     std::optional<NetworkLoadMetrics> navigationMetrics;
+     if (parameters().options.mode == FetchOptions::Mode::Navigate && originalNetworkLoadMetrics.hasCrossOriginRedirect
+diff --git a/Source/WebKit/NetworkProcess/NetworkResourceLoader.h b/Source/WebKit/NetworkProcess/NetworkResourceLoader.h
+index 11343179a9..59d0643012 100644
+--- a/Source/WebKit/NetworkProcess/NetworkResourceLoader.h
++++ b/Source/WebKit/NetworkProcess/NetworkResourceLoader.h
+@@ -26,6 +26,7 @@
+ 
+ #pragma once
+ 
++#include "AdFieldRenamer.h"
+ #include "DownloadID.h"
+ #include "MessageSender.h"
+ #include "NetworkCache.h"
+@@ -162,6 +163,7 @@ public:
+     void didFailLoading(const WebCore::ResourceError&) final;
+     void didBlockAuthenticationChallenge() final;
+     void didReceiveChallenge(const WebCore::AuthenticationChallenge&) final;
++    bool mayRenameAdFields(const URL&) const;
+     bool shouldCaptureExtraNetworkLoadMetrics() const final;
+ 
+ #if HAVE(BROKEN_MULTIPART_RESPONSE_FLOW_CONTROL)
+@@ -257,6 +259,7 @@ private:
+     void storeCompressionDictionaryIfNeeded(const WebCore::ResourceResponse&, RefPtr<WebCore::FragmentedSharedBuffer>&&);
+ 
+     bool canUseCache(const WebCore::ResourceRequest&) const;
++    void didReceiveFinalBuffer(const WebCore::FragmentedSharedBuffer&);
+     bool canUseCachedRedirect(const WebCore::ResourceRequest&) const;
+     WebCore::StoredCredentialsPolicy storedCredentialsPolicy() const;
+ 
+@@ -397,6 +400,7 @@ private:
+     WebCore::Timer m_bufferingTimer;
+     RefPtr<NetworkCache::Cache> m_cache;
+     WebCore::SharedBufferBuilder m_bufferedDataForCache;
++    std::optional<AdFieldRenamer> m_adFieldRenamer;
+     std::optional<NetworkCache::CompressionDictionaryEntry::Info> m_compressionDictionaryInfoForCache;
+     std::unique_ptr<NetworkCache::Entry> m_cacheEntryForValidation;
+     WebCore::ResourceRequest m_requestForCacheEntryValidation;
+diff --git a/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerFetchTask.cpp b/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerFetchTask.cpp
+index 9583a453a1..c388309a89 100644
+--- a/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerFetchTask.cpp
++++ b/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerFetchTask.cpp
+@@ -144,7 +144,7 @@ ServiceWorkerFetchTask::ServiceWorkerFetchTask(WebSWServerConnection& swServerCo
+         NetworkLoadParameters parameters = loader.parameters().networkLoadParameters();
+         parameters.request = m_currentRequest;
+         protect(loader.networkLoadChecker())->applyCredentialsPolicy(parameters.request, parameters.storedCredentialsPolicy);
+-        m_preloader = ServiceWorkerNavigationPreloader::create(*session, WTF::move(parameters), registration.navigationPreloadState(), loader.shouldCaptureExtraNetworkLoadMetrics());
++        m_preloader = ServiceWorkerNavigationPreloader::create(*session, WTF::move(parameters), registration.navigationPreloadState(), loader.shouldCaptureExtraNetworkLoadMetrics(), loader.mayRenameAdFields(m_currentRequest.url()));
+         session->addNavigationPreloaderTask(*this);
+ 
+         protect(m_preloader)->waitForResponse([weakThis = WeakPtr { *this }] {
+diff --git a/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerNavigationPreloader.cpp b/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerNavigationPreloader.cpp
+index d2be0a8534..4cead2f4a8 100644
+--- a/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerNavigationPreloader.cpp
++++ b/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerNavigationPreloader.cpp
+@@ -42,16 +42,17 @@ using namespace WebCore;
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(ServiceWorkerNavigationPreloader);
+ 
+-Ref<ServiceWorkerNavigationPreloader> ServiceWorkerNavigationPreloader::create(NetworkSession& session, NetworkLoadParameters&& parameters, const WebCore::NavigationPreloadState& state, bool shouldCaptureExtraNetworkLoadMetrics)
++Ref<ServiceWorkerNavigationPreloader> ServiceWorkerNavigationPreloader::create(NetworkSession& session, NetworkLoadParameters&& parameters, const WebCore::NavigationPreloadState& state, bool shouldCaptureExtraNetworkLoadMetrics, bool mayRenameAdFields)
+ {
+-    return adoptRef(*new ServiceWorkerNavigationPreloader(session, WTF::move(parameters), state, shouldCaptureExtraNetworkLoadMetrics));
++    return adoptRef(*new ServiceWorkerNavigationPreloader(session, WTF::move(parameters), state, shouldCaptureExtraNetworkLoadMetrics, mayRenameAdFields));
+ }
+ 
+-ServiceWorkerNavigationPreloader::ServiceWorkerNavigationPreloader(NetworkSession& session, NetworkLoadParameters&& parameters, const WebCore::NavigationPreloadState& state, bool shouldCaptureExtraNetworkLoadMetrics)
++ServiceWorkerNavigationPreloader::ServiceWorkerNavigationPreloader(NetworkSession& session, NetworkLoadParameters&& parameters, const WebCore::NavigationPreloadState& state, bool shouldCaptureExtraNetworkLoadMetrics, bool mayRenameAdFields)
+     : m_session(session)
+     , m_parameters(WTF::move(parameters))
+     , m_state(state)
+     , m_requestIncludesCredentials(m_parameters.storedCredentialsPolicy == StoredCredentialsPolicy::Use ? IncludesCredentials::Yes : IncludesCredentials::No)
++    , m_mayRenameAdFields(mayRenameAdFields)
+     , m_shouldCaptureExtraNetworkLoadMetrics(shouldCaptureExtraNetworkLoadMetrics)
+     , m_startTime(MonotonicTime::now())
+ {
+@@ -71,7 +72,8 @@ void ServiceWorkerNavigationPreloader::start()
+         return;
+     }
+ 
+-    if (RefPtr cache = session->cache()) {
++    // The copy in the cache may have been kept with the real names, see NetworkResourceLoader::canUseCache().
++    if (RefPtr cache = m_mayRenameAdFields ? nullptr : session->cache()) {
+         NetworkCache::GlobalFrameID globalID { *m_parameters.webPageProxyID, *m_parameters.webPageID, *m_parameters.webFrameID };
+         cache->retrieve(m_parameters.request, m_parameters.storedCredentialsPolicy, globalID, m_parameters.isNavigatingToAppBoundDomain, m_parameters.allowPrivacyProxy, m_parameters.advancedPrivacyProtections, [weakThis = WeakPtr { *this }](auto&& entry, auto&&) mutable {
+             RefPtr protectedThis = weakThis.get();
+@@ -184,6 +186,8 @@ void ServiceWorkerNavigationPreloader::didReceiveResponse(ResourceResponse&& res
+ 
+     m_response = WTF::move(response);
+     m_response.setRedirected(false);
++    if (m_mayRenameAdFields && AdFieldRenamer::isForURL(m_response.url()) && AdFieldRenamer::isForMIMEType(m_response.mimeType()))
++        m_adFieldRenamer.emplace();
+     m_response.setRequestIncludesCredentials(m_requestIncludesCredentials);
+     m_responseCompletionHandler = WTF::move(completionHandler);
+ 
+@@ -193,8 +197,14 @@ void ServiceWorkerNavigationPreloader::didReceiveResponse(ResourceResponse&& res
+ 
+ void ServiceWorkerNavigationPreloader::didReceiveBuffer(const FragmentedSharedBuffer& buffer)
+ {
+-    if (m_bodyCallback)
++    if (!m_bodyCallback)
++        return;
++    if (!m_adFieldRenamer) {
+         m_bodyCallback(RefPtr { &buffer });
++        return;
++    }
++    if (auto renamed = m_adFieldRenamer->rename(buffer.makeContiguous()->span()); !renamed.isEmpty())
++        m_bodyCallback(RefPtr<const FragmentedSharedBuffer> { SharedBuffer::create(WTF::move(renamed)) });
+ }
+ 
+ void ServiceWorkerNavigationPreloader::didFinishLoading(const NetworkLoadMetrics& networkLoadMetrics)
+@@ -202,6 +212,10 @@ void ServiceWorkerNavigationPreloader::didFinishLoading(const NetworkLoadMetrics
+     RELEASE_LOG(ServiceWorker, "ServiceWorkerNavigationPreloader::didFinishLoading %p", this);
+ 
+     m_networkLoadMetrics = networkLoadMetrics;
++    if (m_adFieldRenamer && m_bodyCallback) {
++        if (auto rest = m_adFieldRenamer->finish(); !rest.isEmpty())
++            m_bodyCallback(RefPtr<const FragmentedSharedBuffer> { SharedBuffer::create(WTF::move(rest)) });
++    }
+     didComplete();
+ }
+ 
+diff --git a/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerNavigationPreloader.h b/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerNavigationPreloader.h
+index bd5765fb19..d3356f3dc5 100644
+--- a/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerNavigationPreloader.h
++++ b/Source/WebKit/NetworkProcess/ServiceWorker/ServiceWorkerNavigationPreloader.h
+@@ -27,6 +27,7 @@
+ 
+ #include "DownloadID.h"
+ #include "NetworkCacheEntry.h"
++#include "AdFieldRenamer.h"
+ #include "NetworkLoadClient.h"
+ #include "NetworkLoadParameters.h"
+ #include <WebCore/NavigationPreloadState.h>
+@@ -49,7 +50,7 @@ class ServiceWorkerNavigationPreloader final : public NetworkLoadClient, public
+     WTF_MAKE_TZONE_ALLOCATED(ServiceWorkerNavigationPreloader);
+     WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(ServiceWorkerNavigationPreloader);
+ public:
+-    static Ref<ServiceWorkerNavigationPreloader> create(NetworkSession&, NetworkLoadParameters&&, const WebCore::NavigationPreloadState&, bool shouldCaptureExtraNetworkLoadMetrics);
++    static Ref<ServiceWorkerNavigationPreloader> create(NetworkSession&, NetworkLoadParameters&&, const WebCore::NavigationPreloadState&, bool shouldCaptureExtraNetworkLoadMetrics, bool mayRenameAdFields);
+     ~ServiceWorkerNavigationPreloader();
+ 
+     void ref() const final { RefCounted::ref(); }
+@@ -73,7 +74,7 @@ public:
+     MonotonicTime startTime() const { return m_startTime; }
+ 
+ private:
+-    ServiceWorkerNavigationPreloader(NetworkSession&, NetworkLoadParameters&&, const WebCore::NavigationPreloadState&, bool shouldCaptureExtraNetworkLoadMetrics);
++    ServiceWorkerNavigationPreloader(NetworkSession&, NetworkLoadParameters&&, const WebCore::NavigationPreloadState&, bool shouldCaptureExtraNetworkLoadMetrics, bool mayRenameAdFields);
+ 
+     // NetworkLoadClient.
+     void didSendData(uint64_t bytesSent, uint64_t totalBytesToBeSent) final { }
+@@ -107,6 +108,8 @@ private:
+     ResponseCallback m_responseCallback;
+     BodyCallback m_bodyCallback;
+ 
++    std::optional<AdFieldRenamer> m_adFieldRenamer;
++    const bool m_mayRenameAdFields;
+     bool m_isStarted { false };
+     bool m_isCancelled { false };
+     bool m_shouldCaptureExtraNetworkLoadMetrics { false };
+diff --git a/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp b/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp
+index 413e401b9a..cd2d6b21da 100644
+--- a/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp
++++ b/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp
+@@ -70,6 +70,7 @@
+ #include <WebCore/PendingStreamState.h>
+ #include <WebCore/PermissionsPolicy.h>
+ #include <WebCore/PlatformStrategies.h>
++#include <WebCore/RemoteFrame.h>
+ #include <WebCore/ReferrerPolicy.h>
+ #include <WebCore/ResourceLoader.h>
+ #include <WebCore/SecurityOrigin.h>
+@@ -394,6 +395,13 @@ static void addParametersShared(const LocalFrame* frame, NetworkResourceLoadPara
+     RefPtr policySourceDocumentLoader = policySourceDocumentLoaderForFrame(*frame, isMainFrameNavigation);
+ 
+     parameters.allowPrivacyProxy = policySourceDocumentLoader ? policySourceDocumentLoader->allowPrivacyProxy() : mainFrame->allowPrivacyProxy();
++#if ENABLE(CONTENT_EXTENSIONS)
++    // Off for a site where the user turned ad blocking off, in its frames too.
++    if (policySourceDocumentLoader)
++        parameters.contentRuleListsEnabled = policySourceDocumentLoader->contentExtensionEnablement().first == ContentExtensionDefaultEnablement::Enabled;
++    else if (RefPtr remoteMainFrame = dynamicDowncast<RemoteFrame>(mainFrame))
++        parameters.contentRuleListsEnabled = remoteMainFrame->contentExtensionEnablement().first == ContentExtensionDefaultEnablement::Enabled;
++#endif
+ 
+     if (RefPtr framePolicySourceDocumentLoader = frame->loader().loaderForWebsitePolicies(isMainFrameNavigation ? FrameLoader::CanIncludeCurrentDocumentLoader::No : FrameLoader::CanIncludeCurrentDocumentLoader::Yes)) {
+         if (String referrer = framePolicySourceDocumentLoader->preferences().overrideReferrerForAllRequests; !referrer.isNull())

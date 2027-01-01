@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2026-12-31 with WebKit commit 3e4efe55b (0.28.0):
+All of these checks passed again on 2027-01-01 with WebKit commit 3e4efe55b (0.29.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -36,7 +36,7 @@ All of these checks passed again on 2026-12-31 with WebKit commit 3e4efe55b (0.2
 | Saved passwords | Kept on this PC only, in `Private\passwords.bin`, encrypted with Windows DPAPI for your account, sites and user names included; each password is encrypted once more by itself and opened only to be filled in, shown or compared. Offered only after you sign in, and only on HTTPS pages (and servers on this PC). Filled in only after you click, and only on the exact site it was saved for: same host name and port. The page's own scripts cannot see or reach the part of Crisp that fills the form. In 20 seconds of pressing "Fill in" while two sites kept replacing each other, the right one got its password and the other never did (`trial\passwords-shell.ps1`, 31 of 31). Since 0.24.0 Windows asks who is there before Crisp shows a password or exports them (`trial\import-shell.ps1`, 25 of 25). **Gaps:** as with cookies, other programs running as you can ask Windows to open the file; the question does not stop them. Someone at your unlocked PC can still have a password filled in on its site. The checks answer the question with a stand-in. Windows' real one was tried by hand once, on 2026-12-25, with a Windows password: Cancel, a wrong one, then the right one. A PIN has not been tried (this PC has none). A script a hostile page managed to run on the right site can read what you fill in there, as in other browsers. No one outside Crisp Tech has checked this code. | Encrypted; synced if you turn Brave Sync on |
 | HTTP vs HTTPS indicator | Status bar: "Secure (HTTPS)", "Not secure (HTTP)" or "Not loaded". | Yes |
 | Plain HTTP on HTTPS pages | **Blocked, or asked first.** Of 33 ways a page can ask for a part (scripts, styles, pictures, video, frames, sockets, workers and more) none got through over plain HTTP, whether asked for directly, through a redirect or from nested frames; pictures, video and sound are tried over HTTPS instead. Data that a page sends while you leave it, and requests a page waits for (synchronous XMLHttpRequest), no longer follow a redirect to plain HTTP (4 of 4 kinds did in 0.18.0). A form or a download that would go over plain HTTP asks first, with "Do not send" or "Do not save" chosen (0.18.0 never asked). `trial\mixed-shell.ps1`, 33 of 33. **Gap:** on a page that is not secure itself, a file that passes a plain site inside a frame, or from a link that says "download", is not asked about when a secure site delivers it. Nor is a form that puts what you typed into the address (a search, for example) when the secure site it went to sends you on to a plain one. | Not measured |
-| Phishing and malware warnings | **On this PC, with gaps.** Crisp looks every page and frame up in a list of 867,757 dangerous names it carries, and shows a warning instead of opening one (`trial\sites-shell.ps1`, 41 of 41). It also notes when a site that is not among the million best-known asks for a password. Nobody is told which sites you visit. **Gaps:** phishing sites last hours to days, and the list is only as new as your last update. Of the sites CERT Polska reported in one day, that day's list had 96.8% and the list of the day before 0.9%; for the rest there is only the note. Pictures and scripts that a good page loads from a dangerous site are not checked. See "Dangerous sites" below. | Yes, with Safe Browsing, renewed all the time |
+| Phishing and malware warnings | **On this PC, with gaps.** Crisp looks every page and frame up in a list of 867,757 dangerous names it carries, and shows a warning instead of opening one (`trial\sites-shell.ps1`, 42 of 42). It also notes when a site that is not among the million best-known asks for a password. Nobody is told which sites you visit. **Gaps:** phishing sites last hours to days, and the list is only as new as your last update. Of the sites CERT Polska reported in one day, that day's list had 96.8% and the list of the day before 0.9%; for the rest there is only the note. Pictures and scripts that a good page loads from a dangerous site are not checked. See "Dangerous sites" below. | Yes, with Safe Browsing, renewed all the time |
 | Other sites' cookies | **Blocked.** What a page loads from another site (ads, trackers, embedded players) takes no cookies along and can set none, and a frame of another site does not see what that site stored when you visited it (`trial\cross-shell.ps1 -Part cookies`, 12 of 12; 0.23.3 let all of them through except cookies marked SameSite). The price: a few embedded sign-ins, comment boxes and players do not know you. Pages you go to yourself keep their cookies, and a frame that is sent back to the site of its page is signed in there. | Blocked |
 | Cookies on disk | Encrypted: each value with AES-256-GCM, the key wrapped with Windows DPAPI for your account. A test cookie's value was in plain text on disk in 0.1.0 and is not now, and cookies saved by 0.1.0 are encrypted (and their old copies wiped) on the first start (`trial\cookie-shell.ps1`). Costs 0.21 µs per cookie written and 0.14 µs per cookie read (`trial\cookie-crypto-bench.ps1`). Like Brave's, this protects against copying the profile to another PC or account, not against malware running as you, which can ask Windows to unwrap the key. Cookie names and sites are not encrypted. | Encrypted |
 | Deleting what sites stored | Yes, for all sites at once: cookies, site storage, databases, service workers and stored copies of pages. Checked in the page and by searching the profile's files, with a second page that never stopped writing (`trial\clear-shell.ps1`, 10 of 10; up to 0.24.0 the only way was to delete the profile folder by hand). Not for a single site or a time span. | Yes, also for one site or the last hour |
@@ -75,16 +75,16 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.28.0: 119 files, 118.2 MB zipped, 243.3 MB unpacked): `crisp.exe`,
+- Contents (0.29.0: 120 files, 118.2 MB zipped, 243.3 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
   certificates (`crisp-revoked.bin`), dangerous sites (`crisp-dangerous.bin`) and well-known ones
-  (`crisp-known.bin`), README, CHANGELOG,
+  (`crisp-known.bin`), the names of YouTube's ad fields (`crisp-youtube.bin`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (4,450 places in 0.28.0), so the zip does not carry the builder's
+  path of the same length (4,450 places in 0.29.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -120,11 +120,11 @@ network). Pressing the button:
    your tabs (up to 0.24.0 only the one you were looking at); it waits for the old one to close, then deletes `.old`.
 
 When Crisp is already the newest version, the same button then asks github.com for the newest lists
-of revoked certificates and of dangerous sites (`crisp-revoked.txt`, `crisp-dangerous.txt` and their
-`.sig`, signed with the same key) and offers those that are newer than yours. A list (26.8 and
-3.7 MB) must match its signed size and SHA-256, and Crisp uses it after a restart. An update never
-replaces a newer list with an older one. A list 30 days old gets a note in the status bar, like an
-old build.
+of revoked certificates, of dangerous sites and of YouTube's ad fields (`crisp-revoked.txt`, `crisp-dangerous.txt`,
+`crisp-youtube.txt` and their `.sig`, signed with the same key) and offers those that are newer than yours. A list (26.8 MB,
+3.7 MB and 78 bytes) must match its signed size and SHA-256, and Crisp uses it after a restart. An update never
+replaces a newer list with an older one. The first two get a note in the status bar when they are 30 days old, like an
+old build. The third stays good until YouTube changes the names.
 
 A signature proves who made a file, not that it is the newest one. So `crisp-update.txt` says when it was signed, and
 Crisp remembers the newest date it has seen for it and for each list. An older file is refused, and the dashboard says so. When
@@ -177,6 +177,8 @@ not finish or undo it).
    `-DangerousList third_party\sites\crisp-dangerous.bin` for `crisp-dangerous.txt`, `.sig` and `.bin`
    in the release `dangerous-sites`. New phishing sites are missing from an old list, so this one
    gains most from being renewed often.
+   When YouTube renames its ad fields, change the names in `scripts\youtube-fields.py`, run it, and do the same with
+   `-YouTubeList data\crisp-youtube.bin` for `crisp-youtube.txt`, `.sig` and `.bin` in the release `youtube-ads`.
 
 ### Revoked certificates
 
@@ -254,10 +256,11 @@ the list of that day, the last two on 2026-12-28 with the list Crisp carries now
 | Path | What it is |
 |---|---|
 | `crates/crisp-guard` | The privacy and safety monitor behind the dashboard. Built. |
-| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) updates on request (`src/update.rs`), downloads (`src/downloads.rs`), the right-click menu (`src/menu.rs`) the list of revoked certificates (`src/revoked.rs`) and the lists of dangerous and well-known sites (`src/sites.rs`). v0 works; see below. |
+| `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) updates on request (`src/update.rs`), downloads (`src/downloads.rs`), the right-click menu (`src/menu.rs`) the list of revoked certificates (`src/revoked.rs`) the lists of dangerous and well-known sites (`src/sites.rs`) and the names of YouTube's ad fields (`src/youtube.rs`). v0 works; see below. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. crisp-shell blocks requests and hides elements with it; scriptlets are not wired in yet. |
-| `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`), `site-lists.py` (builds the lists of dangerous and well-known sites; needs the WebKit build), `trim-link-cache.py` (deletes what the linker's cache no longer needs; every WebKit build runs it). |
+| `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`), `site-lists.py` (builds the lists of dangerous and well-known sites; needs the WebKit build), `youtube-fields.py` (writes the names of YouTube's ad fields), `trim-link-cache.py` (deletes what the linker's cache no longer needs; every WebKit build runs it). |
+| `data/` | `crisp-youtube.bin`, the names of YouTube's ad fields. |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
 | `docs/` | `security-review.md` (the brief for someone who wants to look for holes in Crisp) and measurements in `perf/`. |
 | `SECURITY.md` | How to report a security problem privately. |
@@ -363,7 +366,7 @@ Invoke-WebRequest https://easylist.to/easylist/easyprivacy.txt -OutFile target\r
 
 Without them the status bar says "Ad blocking off" and pages load unfiltered.
 
-`crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--revoked-list FILE] [--dangerous-sites FILE] [--known-sites FILE] [--no-site-isolation]`
+`crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB] [--revoked-list FILE] [--dangerous-sites FILE] [--known-sites FILE] [--youtube-fields FILE] [--no-site-isolation]`
 
 - `URL`: a web address or search words, the same as the address bar.
 - `--profile DIR`: where settings, bookmarks, history, cookies, cache and site data are kept. Default
@@ -371,7 +374,7 @@ Without them the status bar says "Ad blocking off" and pages load unfiltered.
 - `--filters FILE`: a filter list (Adblock Plus or uBlock Origin syntax) for ad and tracker
   blocking. Repeat it for more lists. Default: every `*.txt` file in the `filters\` folder next
   to `crisp.exe`.
-- `--no-block`: turn ad and tracker blocking off, everywhere and for this run. For one site, use the Menu.
+- `--no-block`: turn ad and tracker blocking off, also in YouTube's videos, everywhere and for this run. For one site, use the Menu.
 - `--ram-cap MB`: memory for the whole browser, all its processes together, for this run
   (default: the cap set in the privacy dashboard, or 1000). `--ram-cap 0` keeps every tab
   awake. It does not change the saved setting.
@@ -380,6 +383,8 @@ Without them the status bar says "Ad blocking off" and pages load unfiltered.
 - `--dangerous-sites FILE`, `--known-sites FILE`: the lists of dangerous and of well-known sites to use.
   Default: `crisp-dangerous.bin` and `crisp-known.bin` next to `crisp.exe`. A build from source has none
   until you run `scripts\site-lists.py` and copy them there.
+- `--youtube-fields FILE`: the names of the fields in which YouTube lists a video's ads. Default: `crisp-youtube.bin`
+  next to `crisp.exe`; a build from source finds it in `data\` and needs a copy there.
 - `--no-site-isolation`: run frames from other sites in the process of the page around them, as up to 0.22.0. Saves
   memory, and gives up the protection described under "Security status".
 - WebKit2.dll is found through the `CRISP_WEBKIT_BIN` folder, next to `crisp.exe`, or in this
@@ -400,8 +405,14 @@ once and keeps them in the profile (`ContentRules`); later starts reuse them unt
 loading, so no page is fetched unfiltered, and the status bar shows how many rules are active. If a page looks broken, take the tick
 off "Block ads on this site" in the Menu: the page loads again without any blocking, its frames too, and Crisp remembers the site (in
 `Private\ads-allowed.txt`) until you set the tick again. Warnings about dangerous sites stay on. Hiding rules for a single site go by
-the address of the tab, so they do not reach into a frame that has rules under its own name, and ads inside YouTube's videos are
-not blocked.
+the address of the tab, so they do not reach into a frame that has rules under its own name.
+
+Ads inside YouTube's videos: Crisp renames the fields in which YouTube lists a video's ads before the page sees them, so the player
+finds none (patch 0062). The price is a wait. When YouTube offers an ad and it is not watched, its server holds the video back, mostly for
+5 to 6 seconds and for 18 at most in our tests. No choice of fields changed that, and neither did the trick other blockers have used (a
+request that claims to be for an inline player: YouTube then refused to play the video, 4 of 4). The switch above turns this off for YouTube too.
+Not covered: ads sewn into the video itself (none in 32 videos here), ads between Shorts, and signed-in accounts, which were not tested;
+YouTube may show those a message about ad blockers.
 
 Tab sleeping: every 5 seconds the browser adds up the memory of all its processes (private
 working set, the figure Task Manager shows). Over the RAM cap, the background tabs used least
@@ -585,7 +596,7 @@ full screen, and also when the video is scaled down in the window while other pr
 AV1 and Opus through Media Source (YouTube offers H.264 instead), and playback speeds other than
 1x with sound (they play silently).
 
-Not yet: folder uploads, scriptlets (small scripts of a filter list, which YouTube's video ads need), and an idle traffic test
+Not yet: folder uploads, scriptlets (small scripts of a filter list), and an idle traffic test
 started from the dashboard (run `crisp-guard idle` for now).
 
 Measured (one run each; `trial\smoke-shell.ps1`, `trial\tabs-shell.ps1`, `trial\ram-shell.ps1`,
@@ -712,7 +723,22 @@ elements that EasyList would hide and that take up space, on the first screen an
 | The other 7 | 0 | 0 | 0 |
 
 EasyList is the list Crisp uses, so the count favours Crisp. The pictures were looked at too: no article, picture or menu is missing. The
-only text that went is npr.org's "Sponsor Message" and "Become an NPR sponsor". Not measured yet: YouTube ads.
+only text that went is npr.org's "Sponsor Message" and "Become an NPR sponsor".
+
+Ads in YouTube's videos (2027-01-01, both versions at the same moment, signed out, 2 rounds with 8 well-known videos and a recommended one after
+each, 20 seconds per video, `trial\run-youtube.ps1`):
+
+| | Crisp 0.28.0 | Crisp 0.29.0 |
+|---|---|---|
+| Videos where an ad played | 4 of 32, each still running after 18 seconds | 0 of 32 |
+| Answers that still list ads | 27 of 32 | 0 of 32 |
+| Time until the video itself runs, typical (median) | 1.6 s | 5.8 s |
+| The longest | not within 20 s (the 4 with an ad) | 17.8 s |
+| Average, with 20 s for the 4 that had not started | 4.0 s | 6.8 s |
+| Robot checks, messages about ad blockers | 0 | 0 |
+
+So nobody has to watch an ad any more, but most videos start about 4 seconds later. YouTube stops offering ads for a while after one has been
+watched; Crisp never watches one, so it is offered one nearly every time.
 
 - The first start compiles the rules in 3.7 seconds (0.27.0: 3.1) while tabs wait; later starts reuse them and are ready in 37 ms
   (0.27.0: 33 ms, 6 runs each). The compiled lists take 52.6 MB in the profile (0.27.0: 43.5).
@@ -722,6 +748,8 @@ only text that went is npr.org's "Sponsor Message" and "Become an NPR sponsor". 
   without (2 runs each).
 - `trial\block-shell.ps1` checks blocking on a local page: a script matched by the list is
   blocked, one that is not still loads, and both load with `--no-block`.
+- `trial\youtube-shell.ps1` checks the renaming of YouTube's ad fields on this PC, without YouTube (26 checks, about 30 seconds): names cut
+  in two at every place, packed answers, service workers, another site with the same names, which must stay as it is, the switch, and damaged lists.
 - `trial\hide-shell.ps1` checks hiding on made-up sites (18 checks): rules for every site and for one, exceptions, pages where hiding must
   stay off, frames, shadow trees, elements that arrive or change later, and the switch for one site, also after a restart.
 
@@ -732,7 +760,7 @@ Security checks (the results feed the "Security status" table above):
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors, and
   `-NormalPriority` helps when other programs are busy: at low priority the checks then fail for want of processor time). They are muted through
   Windows' volume mixer, which remembers that for the copy tested. `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (52 runs in four lanes side by side, about 7
+- `trial\check-all.ps1` runs all of these that way (53 runs in four lanes side by side, about 8
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -794,7 +822,7 @@ Security checks (the results feed the "Security status" table above):
   made-up logins and files: other and damaged files, what is left out, a login that is there already, deleting the file and when not to, every answer to
   the question, and a second profile that takes the exported file and fills one in. Windows' real question wants your own password, so the
   script never opens it: the test build takes the answer from a file. Releases have no such switch, and the script checks that.
-- `trial\sites-shell.ps1`: the warning in place of dangerous sites and the note at the password box (41 checks,
+- `trial\sites-shell.ps1`: the warning in place of dangerous sites and the note at the password box (42 checks,
   about a minute in two halves side by side): 11 ways to get to a dangerous site, none of which may send it a request, the way
   back and the way on, frames, a file, a reused password, three ways for a page to try out passwords, and what is remembered. The sites and lists are made up, and it
   needs the test build.
@@ -1167,6 +1195,12 @@ each time.
 0061 makes a rule such as `a[href^="https://ad."]` cheaper for every link it does not match: the length and one letter are compared on the
 spot, and only if they fit is a function called to compare the rest.
 
+0062 takes the ads out of YouTube's videos. Together with a video YouTube sends a description of it, and some of its fields list the ads to
+play. The network process gives these fields another name of the same length while the answer arrives, so the player finds no ads. No script
+runs in the page and nothing in the page is changed that YouTube could look for. It happens on youtube.com and youtube-nocookie.com only, over
+HTTPS only, in pages and JSON answers only; those limits are fixed in the engine, and the list (`crisp-youtube.bin`) can only hold names.
+"Block ads on this site" and `--no-block` turn it off. Such answers are not kept in the cache, so the switch always gives the real page.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 25 GB of disk.
@@ -1208,7 +1242,7 @@ python scripts\webkit-update.py fetch     # downloads the newest commit
 python scripts\webkit-update.py fit       # merges the patches inside git's database; nothing on disk changes
 python scripts\webkit-update.py switch    # moves the source, keeps a copy of the built programs
 powershell -File scripts\build-webkit.ps1 -AsIs
-powershell -File trial\check-all.ps1      # every browser check, off the screen, about 4 minutes
+powershell -File trial\check-all.ps1      # every browser check, off the screen, about 8 minutes
 python scripts\webkit-update.py finish    # writes the patches for the new commit and proves them
 ```
 
@@ -1260,7 +1294,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    site list at least as well as the trial's WebKit, 0 self-initiated connections, 0 Google
    contact.
 3. **Daily use:** RAM cap with tab sleeping (done: 685 MB with 20 tabs), ad blocking that beats
-   Brave on measured counts (requests and what is left on the page: done; YouTube ads: not yet), local-only bookmarks (done), history (done), downloads (done) and settings,
+   Brave on measured counts (requests, what is left on the page, and ads in YouTube's videos: done; Brave's wait on YouTube was not measured), local-only bookmarks (done), history (done), downloads (done) and settings,
    saved passwords (done), themes (the classic Win95-style look and a dark one are done; others may follow), and the basics for safe
    sign-in: a certificate error page (done), an HTTPS indicator (done), plain HTTP on HTTPS pages blocked (done), encrypted cookies
    (done), Control Flow Guard (done) and Arbitrary Code Guard

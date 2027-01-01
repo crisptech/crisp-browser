@@ -7,10 +7,11 @@
 //! built into crisp.exe (`update-key.pub`), so a changed file, a different server or a replaced
 //! zip is refused. Requests go through Windows' WinHTTP with TLS 1.2 or newer and no cookies.
 //!
-//! When Crisp itself is the newest version, the same button asks for `crisp-revoked.txt` and
-//! `crisp-dangerous.txt` and their `.sig`, signed with the same key: they name the newest lists of
-//! revoked certificates (`crisp-revoked.bin`, see revoked.rs) and of dangerous sites
-//! (`crisp-dangerous.bin`, see sites.rs), which are published more often than Crisp. Only a list made
+//! When Crisp itself is the newest version, the same button asks for `crisp-revoked.txt`,
+//! `crisp-dangerous.txt` and `crisp-youtube.txt` and their `.sig`, signed with the same key: they name the
+//! newest lists of revoked certificates (`crisp-revoked.bin`, see revoked.rs), of dangerous sites
+//! (`crisp-dangerous.bin`, see sites.rs) and of YouTube's ad fields (`crisp-youtube.bin`, see
+//! youtube.rs), which are published more often than Crisp. Only a list made
 //! later than the installed one is offered, and only one that matches the signed SHA-256 goes in.
 //!
 //! Installing happens in place: the zip is downloaded into `<app>\.update`, checked against the
@@ -163,16 +164,18 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
 pub enum List {
     Revoked,
     Dangerous,
+    YouTube,
 }
 
 impl List {
-    const ALL: [List; 2] = [List::Revoked, List::Dangerous];
+    const ALL: [List; 3] = [List::Revoked, List::Dangerous, List::YouTube];
 
     /// Its signed file on github.com, without the ending. Also the first word in that file.
     fn name(self) -> &'static str {
         match self {
             List::Revoked => "crisp-revoked",
             List::Dangerous => "crisp-dangerous",
+            List::YouTube => "crisp-youtube",
         }
     }
 
@@ -180,6 +183,7 @@ impl List {
         match self {
             List::Revoked => "revoked-list",
             List::Dangerous => "dangerous-sites",
+            List::YouTube => "youtube-ads",
         }
     }
 
@@ -187,6 +191,7 @@ impl List {
         match self {
             List::Revoked => crate::revoked::FILE,
             List::Dangerous => crate::sites::DANGEROUS_FILE,
+            List::YouTube => crate::youtube::FILE,
         }
     }
 
@@ -194,6 +199,7 @@ impl List {
         match self {
             List::Revoked => "revoked certificates",
             List::Dangerous => "dangerous sites",
+            List::YouTube => "YouTube ads",
         }
     }
 
@@ -202,6 +208,7 @@ impl List {
         match self {
             List::Revoked => crate::revoked::info(path).map(|i| i.made),
             List::Dangerous => crate::sites::made(path),
+            List::YouTube => crate::youtube::read(path).map(|f| f.made),
         }
     }
 
@@ -210,6 +217,7 @@ impl List {
         match self {
             List::Revoked => crate::revoked::active().map(|i| i.made),
             List::Dangerous => crate::sites::dangerous_made(),
+            List::YouTube => crate::youtube::made(),
         }
     }
 
@@ -218,7 +226,7 @@ impl List {
     }
 }
 
-pub fn lists_in_use() -> [(List, Option<u64>); 2] {
+pub fn lists_in_use() -> [(List, Option<u64>); 3] {
     List::ALL.map(|l| (l, l.in_use()))
 }
 
@@ -229,7 +237,8 @@ pub fn old_list_note(now: u64) -> Option<String> {
 
 fn list_age_note(list: List, made: u64, now: u64) -> Option<String> {
     let days = age_days(made, now);
-    (days >= REMIND_AFTER_DAYS).then(|| format!("The list of {} is {days} days old: check for updates in the Privacy window", list.what()))
+    // The names of YouTube's ad fields stay good until YouTube changes them.
+    (list != List::YouTube && days >= REMIND_AFTER_DAYS).then(|| format!("The list of {} is {days} days old: check for updates in the Privacy window", list.what()))
 }
 
 /// What a list's signed file says about the newest one.
@@ -371,8 +380,8 @@ fn fetch_signed(manifest: &str, signature: &str, key: &[u8; 64], what: &str) -> 
 
 /// The newest dates this copy has seen on signed files: the update file's, then each list's. Kept in the settings,
 /// because a signature alone does not say that a file is the newest one: somebody could show an old one again.
-pub type Seen = [u64; 3];
-static SEEN: std::sync::Mutex<Seen> = std::sync::Mutex::new([0; 3]);
+pub type Seen = [u64; 4];
+static SEEN: std::sync::Mutex<Seen> = std::sync::Mutex::new([0; 4]);
 
 /// Gives the updater the dates from the settings, once at the start.
 pub fn remember(seen: Seen) {
@@ -425,6 +434,8 @@ pub fn check_list(src: &Source, list: List, installed: Option<u64>) -> Result<(O
     let file = src.list_file(list);
     let m = parse_list_manifest(list, &fetch_signed(&file, &file.replace(".txt", ".sig"), &src.key, "list")?)?;
     let doubt = check_date("list", 1 + list as usize, Some(m.made), 0)?;
+    // Old is normal for this one, see list_age_note.
+    let doubt = doubt.filter(|_| list != List::YouTube || m.made > now_unix());
     Ok(((m.made > installed.unwrap_or(0)).then_some(m), doubt))
 }
 
@@ -1131,9 +1142,13 @@ pub fn describe(s: &State, has_key: bool, installable: bool, lists: &[(List, Opt
     }
 }
 
-/// "the list of revoked certificates (2026-12-20) and the list of dangerous sites (2026-12-23)"
+/// "the list of revoked certificates (2026-12-20), the list of dangerous sites (2026-12-23) and the list of YouTube ads (2026-12-31)"
 fn names(lists: impl Iterator<Item = (List, String)>) -> String {
-    lists.map(|(l, note)| format!("the list of {} ({note})", l.what())).collect::<Vec<_>>().join(" and ")
+    let all: Vec<_> = lists.map(|(l, note)| format!("the list of {} ({note})", l.what())).collect();
+    match all.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => all.concat(),
+    }
 }
 
 fn capital(s: &str) -> String {
@@ -1306,6 +1321,7 @@ mod tests {
         assert_eq!(age_note(1_000 * day, 1_030 * day).unwrap(), "This Crisp is 30 days old: check for updates in the Privacy window");
         assert_eq!(age_note(0, 1_030 * day), None, "no build time recorded");
         assert_eq!(list_age_note(List::Dangerous, 1_000 * day, 1_029 * day), None);
+        assert_eq!(list_age_note(List::YouTube, 1_000 * day, 1_400 * day), None);
         assert!(list_age_note(List::Revoked, 1_000 * day, 1_030 * day).unwrap().starts_with("The list of revoked certificates is 30 days old"));
     }
 
@@ -1331,7 +1347,7 @@ mod tests {
         assert!(describe(&State::Idle, true, true, &lists).0.contains("Revoked certificates as of 2026-12-16, dangerous sites as of 2026-12-17."));
         let l: Vec<_> = List::ALL.iter().map(|&l| parse_list_manifest(l, &list_text(l, 1_797_379_200)).unwrap()).collect();
         let d = describe(&State::ListsAvailable(l.clone(), None), true, true, &[]);
-        assert!(d.0.ends_with("Newer: the list of revoked certificates (2026-12-16, 1.2 KB) and the list of dangerous sites (2026-12-16, 1.2 KB), signature checked."), "{}", d.0);
+        assert!(d.0.ends_with("Newer: the list of revoked certificates (2026-12-16, 1.2 KB), the list of dangerous sites (2026-12-16, 1.2 KB) and the list of YouTube ads (2026-12-16, 1.2 KB), signature checked."), "{}", d.0);
         assert_eq!(d.1, Some("Download and install"));
         assert_eq!(describe(&State::ListsAvailable(l, None), true, false, &[]).1, Some("Check again"));
         let d = describe(&State::ListsInstalled(vec![(List::Dangerous, 1_797_379_200)]), true, true, &[]);
@@ -1366,7 +1382,11 @@ mod tests {
         for list in List::ALL {
             let made = |dir: &Path| list.made(&dir.join(list.file())).unwrap();
             let put = |dir: &Path, at| {
-                let data = if list == List::Revoked { crate::revoked::empty_list(at, 1) } else { crate::sites::test_list(true, &["evil.test"], at) };
+                let data = match list {
+                    List::Revoked => crate::revoked::empty_list(at, 1),
+                    List::Dangerous => crate::sites::test_list(true, &["evil.test"], at),
+                    List::YouTube => crate::youtube::test_list(at, &["adSlots"]),
+                };
                 fs::write(dir.join(list.file()), data).unwrap();
             };
             put(&app, 200);

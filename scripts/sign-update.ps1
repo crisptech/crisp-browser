@@ -18,10 +18,13 @@
 # -DangerousList does the same for the list of dangerous sites (crisp-dangerous.txt and .sig, release
 # "dangerous-sites", also a pre-release):
 #        powershell -File scripts\sign-update.ps1 -DangerousList third_party\sites\crisp-dangerous.bin
+# -YouTubeList does it for the names of YouTube's ad fields (crisp-youtube.txt and .sig, release "youtube-ads"):
+#        powershell -File scripts\sign-update.ps1 -YouTubeList data\crisp-youtube.bin
 param(
     [string]$Zip = '',
     [string]$RevokedList = '',
     [string]$DangerousList = '',
+    [string]$YouTubeList = '',
     [string]$BaseUrl = '',
     [string]$KeyFile = '',
     [string]$PublicKey = '',
@@ -31,15 +34,15 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Core, System.Security
 $repo = Split-Path $PSScriptRoot -Parent
-if ($RevokedList -and $DangerousList) { throw 'one list at a time' }
-$ListFile = "$RevokedList$DangerousList"
+if (@($RevokedList, $DangerousList, $YouTubeList | Where-Object { $_ }).Count -gt 1) { throw 'one list at a time' }
+$ListFile = "$RevokedList$DangerousList$YouTubeList"
 if (-not $Zip -and -not $ListFile) { $Zip = (Get-ChildItem (Join-Path $repo 'dist') -Filter 'crisp-*-win64.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName }
 if (-not $ListFile -and (-not $Zip -or -not (Test-Path $Zip))) { throw 'no zip: run scripts\package.ps1 first' }
 if (-not $KeyFile) { $KeyFile = Join-Path $repo 'keys\crisp-update.key' }
 if (-not $PublicKey) { $PublicKey = Join-Path $repo 'crates\crisp-shell\update-key.pub' }
 if (-not $OutDir) { $OutDir = if ($ListFile) { Join-Path $repo 'dist' } else { Split-Path $Zip -Parent } }
 if ($ListFile) {
-    $name, $magic, $release = if ($RevokedList) { 'crisp-revoked', 'CRISPREV', 'revoked-list' } else { 'crisp-dangerous', 'CRISPSIT', 'dangerous-sites' }
+    $name, $magic, $release = if ($RevokedList) { 'crisp-revoked', 'CRISPREV', 'revoked-list' } elseif ($YouTubeList) { 'crisp-youtube', 'CRISPYTB', 'youtube-ads' } else { 'crisp-dangerous', 'CRISPSIT', 'dangerous-sites' }
     $list = [IO.File]::ReadAllBytes((Resolve-Path $ListFile).Path)
     # The two lists of sites differ in the number after the format: 1 is the dangerous ones.
     if ([Text.Encoding]::ASCII.GetString($list, 0, 8) -ne $magic -or ($DangerousList -and [BitConverter]::ToInt32($list, 12) -ne 1)) { throw "$ListFile is not the kind of list you said" }

@@ -7,7 +7,7 @@
 # Microsoft allows apps to ship), WebKit's page resources (media controls, icons, site quirks;
 # not the Web Inspector, which Crisp does not use), the list of revoked certificates
 # (third_party\revoked, at most 7 days old), the lists of dangerous sites (at most 7 days old too) and
-# well-known ones (third_party\sites), the filter lists in third_party\filters if present,
+# well-known ones (third_party\sites), the names of YouTube's ad fields (data), the filter lists in third_party\filters if present,
 # README, CHANGELOG, LICENSE and the licences of everything bundled.
 #
 # Usage: powershell -File scripts\package.ps1 [-NoFilters] [-NoRevokedList] [-NoSiteLists]
@@ -159,6 +159,8 @@ if (-not $NoSiteLists) {
     Copy-Item "$sites\crisp-dangerous.bin", "$sites\crisp-known.bin" $stage
     "dangerous sites as of $($sitesMade[0].ToString('yyyy-MM-dd')), well-known sites as of $($sitesMade[1].ToString('yyyy-MM-dd'))"
 }
+# The names of YouTube's ad fields (scripts\youtube-fields.py): part of this repository, and good until YouTube changes them.
+Copy-Item (Join-Path $repo 'data\crisp-youtube.bin') $stage
 $filters = Get-ChildItem (Join-Path $repo 'third_party\filters') -Filter *.txt -ErrorAction SilentlyContinue
 if ($filters -and -not $NoFilters) {
     New-Item -ItemType Directory -Force (Join-Path $stage 'filters') | Out-Null

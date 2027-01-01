@@ -31,7 +31,7 @@ pub struct Settings {
     pub seen: crate::update::Seen,
 }
 
-const SEEN_KEYS: [&str; 3] = ["newest-update-seen", "newest-revoked-list-seen", "newest-dangerous-list-seen"];
+const SEEN_KEYS: [&str; 4] = ["newest-update-seen", "newest-revoked-list-seen", "newest-dangerous-list-seen", "newest-youtube-list-seen"];
 
 /// Reads settings text. Unknown keys, comments and bad values are skipped, so a file written
 /// by a newer Crisp still loads.
@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let s = Settings { ram_cap_mb: Some(750), download_folder: Some(PathBuf::from(r"C:\My = files\new")), download_without_asking: true, no_history: true, show_without_asking: true, reopen_tabs: true, theme: theme::Choice::Dark, seen: [1_797_379_200, 0, 7] };
+        let s = Settings { ram_cap_mb: Some(750), download_folder: Some(PathBuf::from(r"C:\My = files\new")), download_without_asking: true, no_history: true, show_without_asking: true, reopen_tabs: true, theme: theme::Choice::Dark, seen: [1_797_379_200, 0, 7, 0] };
         assert_eq!(parse(&render(&s)), s);
         assert_eq!(parse(&render(&Settings::default())), Settings::default());
     }

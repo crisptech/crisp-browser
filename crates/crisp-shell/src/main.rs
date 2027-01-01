@@ -1,14 +1,15 @@
 //! crisp: the Crisp browser.
 //!
 //! Usage: `crisp [URL] [--profile DIR] [--filters FILE]... [--no-block] [--ram-cap MB]
-//! [--revoked-list FILE] [--dangerous-sites FILE] [--known-sites FILE] [--no-site-isolation]`
+//! [--revoked-list FILE] [--dangerous-sites FILE] [--known-sites FILE] [--youtube-fields FILE]
+//! [--no-site-isolation]`
 //!
 //! - `URL`: page to open (anything the address bar accepts, including a search).
 //! - `--profile DIR`: where cookies, cache and site data are kept.
 //!   Default `%LOCALAPPDATA%\Crisp\Profile`.
 //! - `--filters FILE`: filter list (Adblock Plus / uBlock Origin syntax) for ad and tracker
 //!   blocking. Repeat for more lists. Default: every `*.txt` in `filters\` next to crisp.exe.
-//! - `--no-block`: turn ad and tracker blocking off.
+//! - `--no-block`: turn ad and tracker blocking off, in YouTube's videos too.
 //! - `--ram-cap MB`: memory for the whole browser for this run (default: the cap set in the
 //!   privacy dashboard, or 1000). Above it, the tabs used least recently go to sleep: their
 //!   pages close and load again, with history and scroll position, when selected.
@@ -17,6 +18,8 @@
 //!   `crisp-revoked.bin` next to crisp.exe.
 //! - `--dangerous-sites FILE`, `--known-sites FILE`: lists of sites (scripts\site-lists.py). Default:
 //!   `crisp-dangerous.bin` and `crisp-known.bin` next to crisp.exe.
+//! - `--youtube-fields FILE`: the names of the fields in which YouTube lists a video's ads
+//!   (scripts\youtube-fields.py). Default: `crisp-youtube.bin` next to crisp.exe.
 //! - `--no-site-isolation`: keep frames from other sites in the page's own process, and draw without
 //!   the GPU process (as before 0.23.0). Only for finding out whether a problem comes from there.
 //!
@@ -64,6 +67,7 @@ mod upload;
 mod verify;
 mod webkit;
 mod win32;
+mod youtube;
 
 use std::path::PathBuf;
 
@@ -75,7 +79,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     let mut no_block = false;
     let mut ram_cap_mb = None;
     let mut revoked_list = None;
-    let (mut dangerous_sites, mut known_sites) = (None, None);
+    let (mut dangerous_sites, mut known_sites, mut youtube_fields) = (None, None, None);
     let mut after_pid = None;
     let mut args = args.peekable();
     while let Some(a) = args.next() {
@@ -87,6 +91,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
             "--revoked-list" => revoked_list = Some(PathBuf::from(args.next().ok_or("--revoked-list needs a file")?)),
             "--dangerous-sites" => dangerous_sites = Some(PathBuf::from(args.next().ok_or("--dangerous-sites needs a file")?)),
             "--known-sites" => known_sites = Some(PathBuf::from(args.next().ok_or("--known-sites needs a file")?)),
+            "--youtube-fields" => youtube_fields = Some(PathBuf::from(args.next().ok_or("--youtube-fields needs a file")?)),
             "--ram-cap" => {
                 let v = args.next().ok_or("--ram-cap needs a size in MB")?;
                 ram_cap_mb = Some(v.parse().map_err(|_| format!("--ram-cap needs a size in MB, not {v}"))?);
@@ -105,13 +110,14 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<browser::Options, St
     if let Some(pid) = after_pid {
         update::wait_for(pid);
     }
-    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), site_isolation, filters, ram_cap_mb, revoked_list, dangerous_sites, known_sites })
+    Ok(browser::Options { url, profile: profile.unwrap_or_else(browser::default_profile), site_isolation, filters, ram_cap_mb, revoked_list, dangerous_sites, known_sites, youtube_fields })
 }
 
 fn main() {
     passwords::keep_out_of_crash_reports();
     let opts = parse_args(std::env::args().skip(1)).and_then(|o| revoked::use_list(o.revoked_list.clone()).map(|_| o));
     let opts = opts.and_then(|o| sites::use_lists(o.dangerous_sites.clone(), o.known_sites.clone()).map(|_| o));
+    let opts = opts.and_then(|o| youtube::use_list(o.youtube_fields.clone(), !o.filters.is_empty()).map(|_| o));
     let opts = match opts {
         Ok(o) => o,
         Err(e) => {
