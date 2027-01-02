@@ -85,7 +85,7 @@ $env:CXX = 'clang-cl'
 $tuning = if ($Record) { '-DENABLE_LLVM_PROFILE_GENERATION=ON -DUSE_PGO_PROFILE=OFF' }
     elseif ($ProfileFile) { "-DLTO_MODE=thin -DENABLE_LLVM_PROFILE_GENERATION=OFF -DUSE_PGO_PROFILE=ON -DPGO_PROFILE_PATH=$($ProfileFile -replace '\\', '/')" }
     else { '-DLTO_MODE=thin -DENABLE_LLVM_PROFILE_GENERATION=OFF -DUSE_PGO_PROFILE=OFF' }
-$buildArgs = "--release --no-skia --skip-library-update --generate-project-only --cmakeargs=`"-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON -DENABLE_CONTENT_EXTENSIONS=ON -DENABLE_MEDIA_SOURCE=ON -DENABLE_MHTML=ON $tuning -DENABLE_API_TESTS=OFF -DENABLE_LAYOUT_TESTS=OFF -DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$cache\buildtrees`""
+$buildArgs = "--release --no-skia --skip-library-update --generate-project-only --cmakeargs=`"-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON -DENABLE_CONTENT_EXTENSIONS=ON -DENABLE_MEDIA_SOURCE=ON -DENABLE_WEB_AUDIO=ON -DENABLE_MHTML=ON $tuning -DENABLE_API_TESTS=OFF -DENABLE_LAYOUT_TESTS=OFF -DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=$cache\buildtrees`""
 $cmd = "call `"$vcvars`" >nul && cd /d `"$src`" && perl Tools\Scripts\build-webkit $buildArgs > `"$log`" 2>&1"
 if ($Clean) { $cmd += " && ninja -C `"$out`" -t clean >> `"$log`" 2>&1" }
 $cmd += " && ninja -C `"$out`" -k 0 -j $Jobs >> `"$log`" 2>&1"

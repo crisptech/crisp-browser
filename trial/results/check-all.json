@@ -1,14 +1,14 @@
 {
-    "date":  "2027-01-01T08:24:37",
-    "minutes":  8.2,
-    "passed":  54,
-    "total":  54,
-    "speed":  "JavaScript 55 ms, DOM 81 ms",
+    "date":  "2027-01-01T21:50:22",
+    "minutes":  10.5,
+    "passed":  56,
+    "total":  56,
+    "speed":  "JavaScript 56 ms, DOM 86 ms",
     "checks":  [
                    {
                        "name":  "apart",
                        "pass":  true,
-                       "seconds":  12
+                       "seconds":  13
                    },
                    {
                        "name":  "audio",
@@ -33,27 +33,27 @@
                    {
                        "name":  "clear",
                        "pass":  true,
-                       "seconds":  21
+                       "seconds":  22
                    },
                    {
                        "name":  "cookie",
                        "pass":  true,
-                       "seconds":  8
+                       "seconds":  9
                    },
                    {
                        "name":  "cross-cookies",
                        "pass":  true,
-                       "seconds":  5
+                       "seconds":  6
                    },
                    {
                        "name":  "dashboard",
                        "pass":  true,
-                       "seconds":  93
+                       "seconds":  94
                    },
                    {
                        "name":  "downloads",
                        "pass":  true,
-                       "seconds":  81
+                       "seconds":  82
                    },
                    {
                        "name":  "drop",
@@ -78,12 +78,12 @@
                    {
                        "name":  "frames-draw",
                        "pass":  true,
-                       "seconds":  38
+                       "seconds":  39
                    },
                    {
                        "name":  "fullscreen-ends",
                        "pass":  true,
-                       "seconds":  22
+                       "seconds":  21
                    },
                    {
                        "name":  "fullscreen-page",
@@ -93,17 +93,17 @@
                    {
                        "name":  "gpu",
                        "pass":  true,
-                       "seconds":  2
+                       "seconds":  8
                    },
                    {
                        "name":  "guards",
                        "pass":  true,
-                       "seconds":  5
+                       "seconds":  7
                    },
                    {
                        "name":  "hide",
                        "pass":  true,
-                       "seconds":  8
+                       "seconds":  9
                    },
                    {
                        "name":  "import",
@@ -113,12 +113,12 @@
                    {
                        "name":  "library",
                        "pass":  true,
-                       "seconds":  12
+                       "seconds":  13
                    },
                    {
                        "name":  "mitigations",
                        "pass":  true,
-                       "seconds":  9
+                       "seconds":  10
                    },
                    {
                        "name":  "mixed-asks",
@@ -138,7 +138,7 @@
                    {
                        "name":  "package",
                        "pass":  true,
-                       "seconds":  36,
+                       "seconds":  44,
                        "rerun":  true
                    },
                    {
@@ -154,7 +154,7 @@
                    {
                        "name":  "print",
                        "pass":  true,
-                       "seconds":  18
+                       "seconds":  19
                    },
                    {
                        "name":  "probe-gpu",
@@ -164,7 +164,7 @@
                    {
                        "name":  "probe-network",
                        "pass":  true,
-                       "seconds":  9
+                       "seconds":  10
                    },
                    {
                        "name":  "probe-page",
@@ -179,7 +179,7 @@
                    {
                        "name":  "revoked",
                        "pass":  true,
-                       "seconds":  21
+                       "seconds":  36
                    },
                    {
                        "name":  "save",
@@ -204,7 +204,7 @@
                    {
                        "name":  "session-crash",
                        "pass":  true,
-                       "seconds":  26
+                       "seconds":  27
                    },
                    {
                        "name":  "session-many",
@@ -244,23 +244,22 @@
                    {
                        "name":  "theme",
                        "pass":  true,
-                       "seconds":  45
+                       "seconds":  44
                    },
                    {
                        "name":  "timer",
                        "pass":  true,
-                       "seconds":  26
+                       "seconds":  25
                    },
                    {
                        "name":  "tls",
                        "pass":  true,
-                       "seconds":  63
+                       "seconds":  191
                    },
                    {
                        "name":  "update",
                        "pass":  true,
-                       "seconds":  35,
-                       "rerun":  true
+                       "seconds":  66
                    },
                    {
                        "name":  "upload",
@@ -270,12 +269,22 @@
                    {
                        "name":  "video",
                        "pass":  true,
-                       "seconds":  10
+                       "seconds":  11
+                   },
+                   {
+                       "name":  "webaudio",
+                       "pass":  true,
+                       "seconds":  55
+                   },
+                   {
+                       "name":  "webaudio-quiet",
+                       "pass":  true,
+                       "seconds":  53
                    },
                    {
                        "name":  "youtube",
                        "pass":  true,
-                       "seconds":  28
+                       "seconds":  29
                    }
                ]
 }

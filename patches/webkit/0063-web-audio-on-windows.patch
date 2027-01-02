@@ -1,0 +1,2550 @@
+diff --git a/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml b/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml
+index b1b2d38b3d..4d0acefca6 100644
+--- a/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml
++++ b/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml
+@@ -7734,6 +7734,14 @@ WebAudioEnabled:
+   mediaPlaybackRelated: true
+   securityOverridableValues: [ false ]
+ 
++WebAudioRequiresUserGesture:
++  type: bool
++  status: embedder
++  condition: ENABLE(WEB_AUDIO)
++  defaultValue:
++    "PLATFORM(WIN)": true
++    default: false
++
+ WebAuthenticationASEnabled:
+   type: bool
+   status: embedder
+diff --git a/Source/WebCore/Modules/webaudio/AudioContext.cpp b/Source/WebCore/Modules/webaudio/AudioContext.cpp
+index b92d98321e..474cc8834e 100644
+--- a/Source/WebCore/Modules/webaudio/AudioContext.cpp
++++ b/Source/WebCore/Modules/webaudio/AudioContext.cpp
+@@ -80,7 +80,7 @@ namespace WebCore {
+ 
+ #if OS(WINDOWS)
+ // Don't allow more than this number of simultaneous AudioContexts talking to hardware.
+-constexpr unsigned maxHardwareContexts = 4;
++constexpr unsigned maxHardwareContexts = 128;
+ #endif
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(AudioContext);
+@@ -102,6 +102,11 @@ static bool shouldDocumentAllowWebAudioToAutoPlay(const Document& document)
+     if (document.quirks().shouldAutoplayWebAudioForArbitraryUserGesture() && document.mainFrameDocumentHasHadUserInteraction())
+         return true;
+     RefPtr window = document.window();
++#if PLATFORM(WIN)
++    // Any click or key on the page so far, as in other browsers, not only one in the last seconds.
++    if (window && window->hasStickyActivation())
++        return true;
++#endif
+     return window && window->hasTransientActivation();
+ }
+ 
+@@ -168,7 +173,7 @@ void AudioContext::constructCommon()
+ {
+     ASSERT(document());
+     RefPtr page = document()->page();
+-    if (!page || page->requiresUserGestureForAudioPlayback())
++    if (!page || page->requiresUserGestureForAudioPlayback() || document()->settings().webAudioRequiresUserGesture())
+         addBehaviorRestriction(BehaviorRestrictionFlags::RequireUserGestureForAudioStartRestriction);
+ 
+ #if PLATFORM(COCOA)
+@@ -1074,8 +1079,10 @@ void AudioContext::defaultDestinationWillBecomeConnected()
+ {
+     // We might need to interrupt if we previously overrode a background interruption.
+     RefPtr manager = mediaSessionManagerIfExists();
+-    if (manager && (!manager->isApplicationInBackground() || m_mediaSession->state() == PlatformMediaSession::State::Interrupted)) {
+-        manager->updateNowPlayingInfoIfNecessary();
++    // No manager: nothing has played yet, and nothing was interrupted.
++    if (!manager || !manager->isApplicationInBackground() || m_mediaSession->state() == PlatformMediaSession::State::Interrupted) {
++        if (manager)
++            manager->updateNowPlayingInfoIfNecessary();
+         return;
+     }
+ 
+diff --git a/Source/WebCore/PlatformWin.cmake b/Source/WebCore/PlatformWin.cmake
+index f895ebe46b..189b4216db 100644
+--- a/Source/WebCore/PlatformWin.cmake
++++ b/Source/WebCore/PlatformWin.cmake
+@@ -23,6 +23,7 @@ endif ()
+ list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
+     "${WEBCORE_DIR}/accessibility/win"
+     "${WEBCORE_DIR}/page/win"
++    "${WEBCORE_DIR}/platform/audio/win"
+     "${WEBCORE_DIR}/platform/graphics/egl"
+     "${WEBCORE_DIR}/platform/graphics/opengl"
+     "${WEBCORE_DIR}/platform/graphics/opentype"
+@@ -55,6 +56,11 @@ list(APPEND WebCore_SOURCES
+     platform/StaticPasteboard.cpp
+ 
+     platform/audio/PlatformMediaSessionManager.cpp
++    platform/audio/win/AudioBusWin.cpp
++    platform/audio/win/AudioDestinationWin.cpp
++    platform/audio/win/AudioFileReaderWin.cpp
++    platform/audio/win/FFTFrameWin.cpp
++    platform/audio/win/OggToWebM.cpp
+ 
+     platform/generic/KeyedDecoderGeneric.cpp
+     platform/generic/KeyedEncoderGeneric.cpp
+@@ -88,6 +94,7 @@ list(APPEND WebCore_SOURCES
+     platform/graphics/win/IntRectWin.cpp
+     platform/graphics/win/IntSizeWin.cpp
+     platform/graphics/win/MediaFoundationAudioOutput.cpp
++    platform/graphics/win/MediaFoundationAudioSourceProvider.cpp
+     platform/graphics/win/MediaFoundationLoaderByteStream.cpp
+     platform/graphics/win/MediaFoundationMSEDecoder.cpp
+     platform/graphics/win/MediaPlayerPrivateMediaFoundation.cpp
+@@ -167,6 +174,7 @@ list(APPEND WebCore_LIBRARIES
+     crypt32
+     iphlpapi
+     ole32
++    shlwapi
+     usp10
+     ws2_32
+ )
+@@ -186,6 +194,10 @@ set(iconFiles
+ 
+ file(COPY ${iconFiles} DESTINATION ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/WebKit.resources/icons)
+ 
++if (ENABLE_WEB_AUDIO)
++    file(COPY platform/audio/resources/Composite.wav DESTINATION ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/WebKit.resources/audio)
++endif ()
++
+ add_custom_command(
+     OUTPUT ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/WebKit.resources/quirks/QuirkTable.jsonl
+     MAIN_DEPENDENCY ${WebCore_DERIVED_SOURCES_DIR}/QuirkTable.jsonl
+diff --git a/Source/WebCore/platform/audio/HRTFElevation.cpp b/Source/WebCore/platform/audio/HRTFElevation.cpp
+index 1e8fdd8adb..d1b3de9307 100644
+--- a/Source/WebCore/platform/audio/HRTFElevation.cpp
++++ b/Source/WebCore/platform/audio/HRTFElevation.cpp
+@@ -49,6 +49,11 @@ namespace WebCore {
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(HRTFElevation);
+ 
++#if PLATFORM(WIN) && !defined(USE_CONCATENATED_IMPULSE_RESPONSES)
++// One file instead of 240. Only used here, so it is not in PlatformUse.h.
++#define USE_CONCATENATED_IMPULSE_RESPONSES 1
++#endif
++
+ #if USE(CONCATENATED_IMPULSE_RESPONSES)
+ // Total number of components of an HRTF database.
+ constexpr size_t TotalNumberOfResponses = 240;
+diff --git a/Source/WebCore/platform/audio/win/AudioBusWin.cpp b/Source/WebCore/platform/audio/win/AudioBusWin.cpp
+new file mode 100644
+index 0000000000..6d64f519ab
+--- /dev/null
++++ b/Source/WebCore/platform/audio/win/AudioBusWin.cpp
+@@ -0,0 +1,49 @@
++/*
++ * Copyright (C) 2027 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "AudioBus.h"
++
++#if ENABLE(WEB_AUDIO)
++
++#include "AudioFileReader.h"
++#include "PlatformResource.h"
++#include "WebCoreBundleWin.h"
++#include <wtf/FileSystem.h>
++
++namespace WebCore {
++
++// The measurements behind sound from a place in space (HRTFElevation.cpp).
++RefPtr<AudioBus> AudioBus::loadPlatformResource(StringView name, float sampleRate)
++{
++    auto data = FileSystem::readEntireFile(webKitBundlePath(name, "wav"_s, "audio"_s).impl());
++    if (!data)
++        return nullptr;
++    return createBusFromInMemoryAudioFile(data->span(), false, sampleRate);
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO)
+diff --git a/Source/WebCore/platform/audio/win/AudioDestinationWin.cpp b/Source/WebCore/platform/audio/win/AudioDestinationWin.cpp
+new file mode 100644
+index 0000000000..f298cc8ccb
+--- /dev/null
++++ b/Source/WebCore/platform/audio/win/AudioDestinationWin.cpp
+@@ -0,0 +1,291 @@
++/*
++ * Copyright (C) 2027 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "AudioDestinationWin.h"
++
++#if ENABLE(WEB_AUDIO)
++
++#include "AudioBus.h"
++#include "AudioUtilities.h"
++#include "MultiChannelResampler.h"
++#include "SharedAudioDestination.h"
++#include <windows.h>
++#include <wtf/MainThread.h>
++#include <wtf/StdLibExtras.h>
++
++namespace WebCore {
++
++// Windows converts this to what the device plays.
++static constexpr unsigned outputSampleRate = 48000;
++static constexpr unsigned outputChannels = 2;
++// What a page is told. The true delay is close to it, and would say something about the PC.
++static constexpr unsigned reportedLatencyFrames = outputSampleRate * 40 / 1000;
++
++// How much is kept ready for the browser process, which takes 10 ms at a time. It grows when the device ran dry.
++static constexpr uint64_t minimumReadyFrames = 6 * AudioUtilities::renderQuantumSize;
++static constexpr uint64_t maximumReadyFrames = 32 * AudioUtilities::renderQuantumSize;
++static constexpr uint64_t readyFramesStep = 2 * AudioUtilities::renderQuantumSize;
++static constexpr double pollMilliseconds = 3;
++
++// After this long without any sound the device rests, and the clock of the PC keeps the page's time.
++static constexpr uint64_t silentFramesBeforeRest = 30 * outputSampleRate;
++static constexpr double restPollMilliseconds = 10;
++// At most this much is caught up after the thread was held up.
++static constexpr uint64_t maximumCatchUpFrames = outputSampleRate / 10;
++static constexpr Seconds retryInterval = 2_s;
++
++Ref<AudioDestination> AudioDestination::create(const CreationOptions& options)
++{
++    return SharedAudioDestination::create(options, [](const CreationOptions& options) -> Ref<AudioDestination> {
++        return adoptRef(*new AudioDestinationWin(options));
++    });
++}
++
++float AudioDestination::hardwareSampleRate()
++{
++    return outputSampleRate;
++}
++
++unsigned long AudioDestination::maxChannelCount()
++{
++    return outputChannels;
++}
++
++static std::unique_ptr<MultiChannelResampler> createResampler(float sampleRate, unsigned channels, Function<void(AudioBus&, size_t)>&& provideInput)
++{
++    if (sampleRate == outputSampleRate)
++        return nullptr;
++    return makeUnique<MultiChannelResampler>(static_cast<double>(sampleRate) / outputSampleRate, channels, AudioUtilities::renderQuantumSize, WTF::move(provideInput));
++}
++
++AudioDestinationWin::AudioDestinationWin(const CreationOptions& options)
++    : AudioDestination(options)
++    , m_bus(AudioBus::create(options.numberOfOutputChannels, AudioUtilities::renderQuantumSize))
++    // Owned by this object and only calls back from process().
++    , m_resampler(createResampler(options.sampleRate, options.numberOfOutputChannels, [this](AudioBus& bus, size_t frames) {
++        callRenderCallback(bus, frames, { Seconds { std::max<double>(0, static_cast<double>(m_renderedFrames) - reportedLatencyFrames) / outputSampleRate }, MonotonicTime::now() });
++    }))
++{
++    m_interleaved.grow(AudioUtilities::renderQuantumSize * options.numberOfOutputChannels);
++}
++
++AudioDestinationWin::~AudioDestinationWin() = default;
++
++unsigned AudioDestinationWin::framesPerBuffer() const
++{
++    return AudioUtilities::renderQuantumSize;
++}
++
++MediaTime AudioDestinationWin::outputLatency() const
++{
++    return MediaTime(reportedLatencyFrames, outputSampleRate);
++}
++
++void AudioDestinationWin::setIsPlaying(bool isPlaying)
++{
++    ASSERT(isMainThread());
++    if (m_isPlaying == isPlaying)
++        return;
++    m_isPlaying = isPlaying;
++    Locker locker { m_callbackLock };
++    if (m_callback)
++        m_callback->isPlayingDidChange();
++}
++
++void AudioDestinationWin::start(Function<void(Function<void()>&&)>&& dispatchToRenderThread, CompletionHandler<void(bool)>&& completionHandler)
++{
++    ASSERT(isMainThread());
++    // SharedAudioDestination brings each context's rendering to the thread it belongs on.
++    ASSERT_UNUSED(dispatchToRenderThread, !dispatchToRenderThread);
++    if (!m_isPlaying) {
++        unsigned generation = m_generation.load(std::memory_order_relaxed);
++        Thread::create("Web Audio"_s, [protectedThis = Ref { *this }, generation] {
++            protectedThis->run(generation);
++        }, ThreadType::Audio, Thread::QOS::UserInteractive);
++        setIsPlaying(true);
++    }
++    callOnMainThread([completionHandler = WTF::move(completionHandler)]() mutable {
++        completionHandler(true);
++    });
++}
++
++void AudioDestinationWin::stop(CompletionHandler<void(bool)>&& completionHandler)
++{
++    ASSERT(isMainThread());
++    if (m_isPlaying) {
++        m_generation.fetch_add(1, std::memory_order_release);
++        setIsPlaying(false);
++    }
++    callOnMainThread([completionHandler = WTF::move(completionHandler)]() mutable {
++        completionHandler(true);
++    });
++}
++
++void AudioDestinationWin::renderQuantum()
++{
++    if (m_resampler)
++        m_resampler->process(m_bus, AudioUtilities::renderQuantumSize);
++    else {
++        callRenderCallback(m_bus, AudioUtilities::renderQuantumSize,
++            { Seconds { std::max<double>(0, static_cast<double>(m_renderedFrames) - reportedLatencyFrames) / outputSampleRate }, MonotonicTime::now() });
++    }
++    m_renderedFrames += AudioUtilities::renderQuantumSize;
++}
++
++// False when there is nothing to hear.
++bool AudioDestinationWin::interleave()
++{
++    unsigned channels = m_bus->numberOfChannels();
++    float loudest = 0;
++    for (unsigned channel = 0; channel < channels; ++channel) {
++        auto source = m_bus->channel(channel)->span();
++        for (size_t frame = 0; frame < AudioUtilities::renderQuantumSize; ++frame) {
++            float sample = source[frame];
++            // Full scale is the most there is to play, and a page can make anything of it, also no number.
++            sample = std::isfinite(sample) ? std::clamp(sample, -1.0f, 1.0f) : 0;
++            m_interleaved[frame * channels + channel] = sample;
++            loudest = std::max(loudest, std::abs(sample));
++        }
++    }
++    return loudest;
++}
++
++void AudioDestinationWin::run(unsigned generation)
++{
++    Locker renderLocker { m_renderLock };
++    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
++    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
++    auto pause = [&](double milliseconds) {
++        LARGE_INTEGER due;
++        due.QuadPart = -static_cast<LONGLONG>(milliseconds * 10000);
++        if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
++            WaitForSingleObject(timer, 1000);
++        else
++            Sleep(1);
++    };
++
++    RefPtr<MediaFoundationAudioOutput> output;
++    MonotonicTime retryAt;
++    uint64_t readyFrames = minimumReadyFrames;
++    uint32_t timesDry = 0;
++    bool outputRuns = false;
++    uint64_t silentFrames = 0;
++    // A quantum is in m_interleaved and not written yet.
++    bool waiting = false;
++
++    // While the device rests (or there is none).
++    bool resting = false;
++    MonotonicTime restStart;
++    uint64_t restFrames = 0;
++    auto rest = [&] {
++        resting = true;
++        restStart = MonotonicTime::now();
++        restFrames = 0;
++    };
++    auto release = [&] {
++        if (output)
++            output->stop();
++        output = nullptr;
++        outputRuns = false;
++    };
++
++    while (isCurrent(generation)) {
++        if (resting) {
++            auto due = static_cast<uint64_t>((MonotonicTime::now() - restStart).seconds() * outputSampleRate);
++            if (due > restFrames + maximumCatchUpFrames)
++                restFrames = due - maximumCatchUpFrames;
++            bool heard = false;
++            while (restFrames < due && !heard && isCurrent(generation)) {
++                renderQuantum();
++                // With no device to play it on, the sound is lost and only the time goes on.
++                heard = interleave() && MonotonicTime::now() >= retryAt;
++                restFrames += AudioUtilities::renderQuantumSize;
++            }
++            if (!heard) {
++                pause(restPollMilliseconds);
++                continue;
++            }
++            resting = false;
++            silentFrames = 0;
++            waiting = true;
++        } else if (output) {
++            renderQuantum();
++            waiting = true;
++            silentFrames = interleave() ? 0 : silentFrames + AudioUtilities::renderQuantumSize;
++        }
++
++        if (!output) {
++            output = MediaFoundationAudioOutput::create(outputSampleRate, m_bus->numberOfChannels(), MediaFoundationAudioOutput::Delay::Short);
++            timesDry = 0;
++            if (!output) {
++                retryAt = MonotonicTime::infinity();
++                rest();
++                continue;
++            }
++            if (!waiting)
++                continue;
++        }
++
++        // A new ring always has room for the first quantum.
++        output->write(m_interleaved.span());
++        waiting = false;
++
++        if (silentFrames >= silentFramesBeforeRest) {
++            release();
++            rest();
++            continue;
++        }
++
++        while (isCurrent(generation)) {
++            if (output->hasFailed()) {
++                // Unplugged, or never there. Try again in a while: Windows may have another one by then.
++                release();
++                retryAt = MonotonicTime::now() + retryInterval;
++                rest();
++                break;
++            }
++            if (uint32_t dry = output->timesDry(); dry != timesDry) {
++                timesDry = dry;
++                readyFrames = std::min(readyFrames + readyFramesStep, maximumReadyFrames);
++            }
++            if (output->queuedFrames() < readyFrames)
++                break;
++            if (!outputRuns) {
++                output->start();
++                outputRuns = true;
++            }
++            pause(pollMilliseconds);
++        }
++    }
++
++    release();
++    if (timer)
++        CloseHandle(timer);
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO)
+diff --git a/Source/WebCore/platform/audio/win/AudioDestinationWin.h b/Source/WebCore/platform/audio/win/AudioDestinationWin.h
+new file mode 100644
+index 0000000000..e7cb00755c
+--- /dev/null
++++ b/Source/WebCore/platform/audio/win/AudioDestinationWin.h
+@@ -0,0 +1,86 @@
++/*
++ * Copyright (C) 2027 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <wtf/Platform.h>
++#if ENABLE(WEB_AUDIO)
++
++#include "AudioDestination.h"
++#include "AudioIOCallback.h"
++#include "MediaFoundationAudioOutput.h"
++#include <atomic>
++#include <wtf/ThreadSafeRefCounted.h>
++#include <wtf/Threading.h>
++
++namespace WebCore {
++
++class AudioBus;
++class MultiChannelResampler;
++
++// Plays Web Audio. A page process in an AppContainer has no audio device, so a thread of its own renders the page's
++// sound a little ahead into a MediaFoundationAudioOutput, which the browser process plays. SharedAudioDestination puts
++// all contexts of a page process with the same format in one of these.
++//
++// What a page can learn here is the same on every PC: 48 kHz, two channels, and a fixed delay.
++class AudioDestinationWin final : public AudioDestination, public ThreadSafeRefCounted<AudioDestinationWin, WTF::DestructionThread::Main> {
++public:
++    explicit AudioDestinationWin(const CreationOptions&);
++    ~AudioDestinationWin();
++
++    void ref() const final { ThreadSafeRefCounted::ref(); }
++    void deref() const final { ThreadSafeRefCounted::deref(); }
++
++private:
++    void start(Function<void(Function<void()>&&)>&& dispatchToRenderThread, CompletionHandler<void(bool)>&&) final;
++    void stop(CompletionHandler<void(bool)>&&) final;
++    bool isPlaying() final { return m_isPlaying; }
++    unsigned framesPerBuffer() const final;
++    MediaTime outputLatency() const final;
++
++    void setIsPlaying(bool);
++
++    // Render thread.
++    void run(unsigned generation);
++    bool isCurrent(unsigned generation) const { return m_generation.load(std::memory_order_acquire) == generation; }
++    void renderQuantum();
++    bool interleave();
++
++    // Main thread. A start gets a thread of its own; a stop makes its number out of date, and the thread ends by itself:
++    // waiting for it here could wait for a worklet that waits for the main thread.
++    bool m_isPlaying { false };
++    std::atomic<unsigned> m_generation { 0 };
++
++    // Held by the thread that renders, so that one on its way out and the next one never do so together.
++    Lock m_renderLock;
++    const Ref<AudioBus> m_bus;
++    const std::unique_ptr<MultiChannelResampler> m_resampler;
++    Vector<float> m_interleaved;
++    uint64_t m_renderedFrames { 0 };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO)
+diff --git a/Source/WebCore/platform/audio/win/AudioFileReaderWin.cpp b/Source/WebCore/platform/audio/win/AudioFileReaderWin.cpp
+new file mode 100644
+index 0000000000..27e162b36f
+--- /dev/null
++++ b/Source/WebCore/platform/audio/win/AudioFileReaderWin.cpp
+@@ -0,0 +1,372 @@
++/*
++ * Copyright (C) 2027 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "AudioFileReader.h"
++
++#if ENABLE(WEB_AUDIO)
++
++#include "AudioBus.h"
++#include "COMPtr.h"
++#include "OggToWebM.h"
++#include <optional>
++#include <wtf/StdLibExtras.h>
++#include <wtf/UnalignedAccess.h>
++#include <wtf/Vector.h>
++
++#if USE(MEDIA_FOUNDATION)
++#include "MediaPlayerPrivateMediaFoundation.h"
++#include <mfapi.h>
++#include <mfidl.h>
++#include <mfreadwrite.h>
++#include <shlwapi.h>
++#endif
++
++namespace WebCore {
++
++// What an AudioBuffer takes (BaseAudioContext::isSupportedSampleRate, AudioContext::maxNumberOfChannels).
++static constexpr uint32_t minimumFileSampleRate = 3000;
++static constexpr uint32_t maximumFileSampleRate = 384000;
++static constexpr uint32_t maximumFileChannels = 32;
++// A small file can unpack to very much: stop at 1 GB of samples.
++static constexpr size_t maximumSamples = 256 * 1024 * 1024;
++
++static RefPtr<AudioBus> createBus(size_t frames, uint32_t channels, uint32_t sampleRate)
++{
++    if (!frames || !channels || channels > maximumFileChannels || sampleRate < minimumFileSampleRate || sampleRate > maximumFileSampleRate || frames > maximumSamples / channels)
++        return nullptr;
++    Ref bus = AudioBus::create(channels, frames);
++    bus->setSampleRate(sampleRate);
++    return bus;
++}
++
++static uint32_t littleEndian(std::span<const uint8_t> bytes)
++{
++    uint32_t value = 0;
++    for (size_t i = bytes.size(); i; --i)
++        value = value << 8 | bytes[i - 1];
++    return value;
++}
++
++// Uncompressed WAV files are read here: exactly, and without Media Foundation. Anything else is left to it.
++static RefPtr<AudioBus> readWAV(std::span<const uint8_t> data)
++{
++    if (data.size() < 12 || !spanHasPrefix(data, "RIFF"_span) || !spanHasPrefix(data.subspan(8), "WAVE"_span))
++        return nullptr;
++    data = data.subspan(12);
++
++    uint32_t format = 0, channels = 0, sampleRate = 0, bits = 0;
++    while (data.size() >= 8) {
++        auto name = data.first(4);
++        // A cut-off file, or one written to a pipe, has what it has.
++        size_t length = std::min<size_t>(littleEndian(data.subspan(4, 4)), data.size() - 8);
++        auto chunk = data.subspan(8, length);
++        if (spanHasPrefix(name, "fmt "_span)) {
++            if (length < 16)
++                return nullptr;
++            format = littleEndian(chunk.first(2));
++            channels = littleEndian(chunk.subspan(2, 2));
++            sampleRate = littleEndian(chunk.subspan(4, 4));
++            bits = littleEndian(chunk.subspan(14, 2));
++            if (format == 0xFFFE) {
++                // WAVE_FORMAT_EXTENSIBLE: the format is the start of the GUID.
++                if (length < 40)
++                    return nullptr;
++                format = littleEndian(chunk.subspan(24, 2));
++            }
++        } else if (spanHasPrefix(name, "data"_span)) {
++            bool isInteger = format == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32);
++            bool isFloat = format == 3 && (bits == 32 || bits == 64);
++            if ((!isInteger && !isFloat) || !channels)
++                return nullptr;
++            size_t sampleBytes = bits / 8;
++            size_t frameBytes = sampleBytes * channels;
++            size_t frames = length / frameBytes;
++            RefPtr bus = createBus(frames, channels, sampleRate);
++            if (!bus)
++                return nullptr;
++            for (uint32_t channel = 0; channel < channels; ++channel) {
++                auto destination = bus->channel(channel)->mutableSpan();
++                for (size_t frame = 0; frame < frames; ++frame) {
++                    auto sample = chunk.subspan(frame * frameBytes + channel * sampleBytes, sampleBytes);
++                    if (isFloat)
++                        destination[frame] = bits == 32 ? WTF::unalignedLoad<float>(sample.data()) : static_cast<float>(WTF::unalignedLoad<double>(sample.data()));
++                    else if (bits == 8)
++                        destination[frame] = (sample[0] - 128) / 128.0f;
++                    else {
++                        // To the top of 32 bits, where the sign is.
++                        auto value = static_cast<int32_t>(littleEndian(sample) << (32 - bits));
++                        destination[frame] = static_cast<float>(value / 2147483648.0);
++                    }
++                }
++            }
++            return bus;
++        }
++        // Chunks start at even addresses.
++        data = data.subspan(std::min(8 + length + (length & 1), data.size()));
++    }
++    return nullptr;
++}
++
++#if USE(MEDIA_FOUNDATION)
++
++// Everything else Windows can read: MP3, AAC, FLAC, and Opus or Vorbis with the packages Windows comes with.
++static RefPtr<AudioBus> readWithMediaFoundation(std::span<const uint8_t> data)
++{
++    if (data.empty() || data.size() > std::numeric_limits<UINT>::max())
++        return nullptr;
++    MediaPlayerPrivateMediaFoundation::registerStoreDecoders();
++
++    COMPtr<IStream> stream = adoptCOM(SHCreateMemStream(data.data(), static_cast<UINT>(data.size())));
++    COMPtr<IMFByteStream> byteStream;
++    if (!stream || FAILED(MFCreateMFByteStreamOnStream(stream.get(), &byteStream)))
++        return nullptr;
++    COMPtr<IMFSourceReader> reader;
++    if (FAILED(MFCreateSourceReaderFromByteStream(byteStream.get(), nullptr, &reader)))
++        return nullptr;
++
++    COMPtr<IMFMediaType> wanted;
++    if (FAILED(MFCreateMediaType(&wanted)))
++        return nullptr;
++    wanted->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
++    wanted->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float);
++    static constexpr DWORD firstAudio = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
++    reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
++    if (FAILED(reader->SetCurrentMediaType(firstAudio, nullptr, wanted.get())) || FAILED(reader->SetStreamSelection(firstAudio, TRUE)))
++        return nullptr;
++
++    uint32_t channels = 0, sampleRate = 0;
++    auto readFormat = [&] {
++        COMPtr<IMFMediaType> type;
++        if (FAILED(reader->GetCurrentMediaType(firstAudio, &type)))
++            return false;
++        channels = MFGetAttributeUINT32(type.get(), MF_MT_AUDIO_NUM_CHANNELS, 0);
++        sampleRate = MFGetAttributeUINT32(type.get(), MF_MT_AUDIO_SAMPLES_PER_SECOND, 0);
++        return channels && channels <= maximumFileChannels && MFGetAttributeUINT32(type.get(), MF_MT_AUDIO_BITS_PER_SAMPLE, 32) == 32;
++    };
++    if (!readFormat())
++        return nullptr;
++
++    Vector<float> samples;
++    while (true) {
++        DWORD flags = 0;
++        COMPtr<IMFSample> sample;
++        if (FAILED(reader->ReadSample(firstAudio, 0, nullptr, &flags, nullptr, &sample)) || (flags & MF_SOURCE_READERF_ERROR))
++            break;
++        if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) {
++            // Some decoders only know the format after the first packet. Later changes end the sound.
++            if (!samples.isEmpty() || !readFormat())
++                break;
++        }
++        if (sample) {
++            COMPtr<IMFMediaBuffer> buffer;
++            BYTE* bytes = nullptr;
++            DWORD length = 0;
++            if (FAILED(sample->ConvertToContiguousBuffer(&buffer)) || FAILED(buffer->Lock(&bytes, nullptr, &length)))
++                break;
++            size_t count = length / (sizeof(float) * channels) * channels;
++            bool fits = samples.size() + count <= maximumSamples && samples.tryAppend(unsafeMakeSpan(reinterpret_cast<const float*>(bytes), count));
++            buffer->Unlock();
++            if (!fits)
++                return nullptr;
++        }
++        if (flags & MF_SOURCE_READERF_ENDOFSTREAM)
++            break;
++    }
++
++    size_t frames = samples.size() / channels;
++    RefPtr bus = createBus(frames, channels, sampleRate);
++    if (!bus)
++        return nullptr;
++    for (uint32_t channel = 0; channel < channels; ++channel) {
++        auto destination = bus->channel(channel)->mutableSpan();
++        for (size_t frame = 0; frame < frames; ++frame)
++            destination[frame] = samples[frame * channels + channel];
++    }
++    return bus;
++}
++
++// Encoders add silence at both ends, and files say how much. Without removing it, looped music would pause at every turn.
++struct Ends {
++    double startSeconds { 0 };
++    std::optional<double> lengthSeconds;
++};
++
++static uint32_t bigEndian(std::span<const uint8_t> bytes)
++{
++    uint32_t value = 0;
++    for (uint8_t byte : bytes)
++        value = value << 8 | byte;
++    return value;
++}
++
++// MP3: the first frame is silent and holds a note by the encoder (Xing and LAME).
++static std::optional<Ends> endsOfMP3(std::span<const uint8_t> data)
++{
++    if (data.size() > 10 && spanHasPrefix(data, "ID3"_span)) {
++        size_t tag = 10 + (static_cast<size_t>(data[6] & 127) << 21 | (data[7] & 127) << 14 | (data[8] & 127) << 7 | (data[9] & 127));
++        data = data.subspan(std::min(tag, data.size()));
++    }
++    // Layer III only: MPEG 1, 2 or 2.5.
++    if (data.size() < 200 || data[0] != 0xFF || (data[1] & 0xE6) != 0xE2)
++        return std::nullopt;
++    unsigned version = data[1] >> 3 & 3;
++    unsigned rateIndex = data[2] >> 2 & 3;
++    if (version == 1 || rateIndex == 3)
++        return std::nullopt;
++    static constexpr std::array<unsigned, 3> rates { 44100, 48000, 32000 };
++    double sampleRate = rates[rateIndex] / (version == 3 ? 1 : version == 2 ? 2 : 4);
++    unsigned frameSize = version == 3 ? 1152 : 576;
++    bool isMono = data[3] >> 6 == 3;
++    data = data.subspan(4 + (version == 3 ? (isMono ? 17 : 32) : (isMono ? 9 : 17)));
++    if (!spanHasPrefix(data, "Xing"_span) && !spanHasPrefix(data, "Info"_span))
++        return std::nullopt;
++    uint32_t flags = bigEndian(data.subspan(4, 4));
++    if (!(flags & 1))
++        return std::nullopt;
++    uint32_t frames = bigEndian(data.subspan(8, 4));
++    size_t note = 8 + 4 + (flags & 2 ? 4 : 0) + (flags & 4 ? 100 : 0) + (flags & 8 ? 4 : 0);
++    if (data.size() < note + 24 || !data[note])
++        return std::nullopt;
++    unsigned delay = data[note + 21] << 4 | data[note + 22] >> 4;
++    unsigned padding = (data[note + 22] & 15) << 8 | data[note + 23];
++    double length = static_cast<double>(frames) * frameSize - delay - padding;
++    if (length <= 0)
++        return std::nullopt;
++    // Decoding delays the sound by 529 samples more, of which Media Foundation's decoder removes 528.
++    return Ends { (frameSize + delay + 1) / sampleRate, length / sampleRate };
++}
++
++// MP4: an edit list says which part of the sound track is played.
++static std::optional<Ends> endsOfMP4(std::span<const uint8_t> data)
++{
++    if (data.size() < 12 || !spanHasPrefix(data.subspan(4), "ftyp"_span))
++        return std::nullopt;
++    auto find = [](std::span<const uint8_t> data, std::span<const char> name, unsigned skip = 0) -> std::span<const uint8_t> {
++        while (data.size() >= 8) {
++            size_t size = bigEndian(data.first(4));
++            size_t header = 8;
++            if (size == 1 && data.size() >= 16) {
++                // A size of more than 32 bits is not in memory.
++                if (bigEndian(data.subspan(8, 4)))
++                    return { };
++                size = bigEndian(data.subspan(12, 4));
++                header = 16;
++            } else if (!size)
++                size = data.size();
++            if (size < header || size > data.size())
++                return { };
++            if (spanHasPrefix(data.subspan(4), name) && !skip--)
++                return data.subspan(header, size - header);
++            data = data.subspan(size);
++        }
++        return { };
++    };
++    // The time scale comes after two dates, of 32 or 64 bits.
++    auto timeScale = [](std::span<const uint8_t> header) -> double {
++        size_t position = !header.empty() && header[0] == 1 ? 20 : 12;
++        return header.size() >= position + 4 ? bigEndian(header.subspan(position, 4)) : 0;
++    };
++    auto movie = find(data, "moov"_span);
++    double movieScale = timeScale(find(movie, "mvhd"_span));
++    for (unsigned i = 0; i < 16; ++i) {
++        auto track = find(movie, "trak"_span, i);
++        if (track.empty())
++            return std::nullopt;
++        auto media = find(track, "mdia"_span);
++        auto handler = find(media, "hdlr"_span);
++        if (handler.size() < 12 || !spanHasPrefix(handler.subspan(8), "soun"_span))
++            continue;
++        double mediaScale = timeScale(find(media, "mdhd"_span));
++        auto edits = find(find(track, "edts"_span), "elst"_span);
++        // One edit, with 32-bit times.
++        if (edits.size() < 20 || edits[0] || bigEndian(edits.subspan(4, 4)) != 1 || !movieScale || !mediaScale)
++            return std::nullopt;
++        uint32_t length = bigEndian(edits.subspan(8, 4));
++        uint32_t start = bigEndian(edits.subspan(12, 4));
++        if (start == std::numeric_limits<uint32_t>::max())
++            return std::nullopt;
++        return Ends { start / mediaScale, length ? std::optional<double> { length / movieScale } : std::nullopt };
++    }
++    return std::nullopt;
++}
++
++static RefPtr<AudioBus> trim(RefPtr<AudioBus>&& bus, const Ends& ends)
++{
++    if (!bus)
++        return nullptr;
++    size_t available = bus->length();
++    size_t start = std::min<double>(std::round(ends.startSeconds * bus->sampleRate()), available);
++    size_t end = available;
++    if (ends.lengthSeconds)
++        end = start + std::min<double>(std::round(*ends.lengthSeconds * bus->sampleRate()), available - start);
++    // A note that leaves next to nothing is wrong.
++    if ((!start && end == available) || end - start < 128)
++        return WTF::move(bus);
++    return AudioBus::createBufferFromRange(*bus, start, end);
++}
++
++static RefPtr<AudioBus> decodeWithMediaFoundation(std::span<const uint8_t> data)
++{
++    Ends ends;
++    auto ogg = webMFromOgg(data);
++    if (ogg) {
++        data = ogg->file.span();
++        ends.lengthSeconds = static_cast<double>(ogg->frames) / ogg->sampleRate;
++    } else if (auto found = endsOfMP3(data))
++        ends = *found;
++    else if (auto found = endsOfMP4(data))
++        ends = *found;
++
++    bool initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
++    RefPtr<AudioBus> bus;
++    if (SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) {
++        bus = readWithMediaFoundation(data);
++        MFShutdown();
++    }
++    if (initialized)
++        CoUninitialize();
++    return trim(WTF::move(bus), ends);
++}
++
++#endif // USE(MEDIA_FOUNDATION)
++
++RefPtr<AudioBus> createBusFromInMemoryAudioFile(std::span<const uint8_t> data, bool mixToMono, float sampleRate)
++{
++    RefPtr bus = readWAV(data);
++#if USE(MEDIA_FOUNDATION)
++    if (!bus)
++        bus = decodeWithMediaFoundation(data);
++#endif
++    if (!bus)
++        return nullptr;
++    if (bus->sampleRate() == sampleRate && (!mixToMono || bus->numberOfChannels() == 1))
++        return bus;
++    return AudioBus::createBySampleRateConverting(*bus, mixToMono, sampleRate);
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO)
+diff --git a/Source/WebCore/platform/audio/win/FFTFrameWin.cpp b/Source/WebCore/platform/audio/win/FFTFrameWin.cpp
+new file mode 100644
+index 0000000000..7a814b4b87
+--- /dev/null
++++ b/Source/WebCore/platform/audio/win/FFTFrameWin.cpp
+@@ -0,0 +1,230 @@
++/*
++ * Copyright (C) 2027 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "FFTFrame.h"
++
++#if ENABLE(WEB_AUDIO)
++
++#include "VectorMath.h"
++#include <array>
++#include <numbers>
++#include <wtf/Lock.h>
++#include <wtf/MathExtras.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/Vector.h>
++
++// The Fourier transform of a real signal, through a complex one of half the length: Stockham's radix-2 algorithm, which
++// needs no reordering pass. Plain arithmetic only, so the results are the same to the bit on every processor.
++//
++// The results are unscaled. Bins 0 to size / 2 - 1 are stored, and the one at half the sample rate, which has no imaginary
++// part, takes the place of bin 0's: FFTFrame::multiply() and the rest of WebCore expect it there.
++
++namespace WebCore {
++
++static constexpr unsigned minimumFFTPower = 2;
++static constexpr unsigned maximumFFTPower = 24;
++
++// cos and -sin of 2 * pi * i / size, for i below size / 2.
++struct Twiddles {
++    WTF_DEPRECATED_MAKE_STRUCT_FAST_ALLOCATED(Twiddles);
++
++    Vector<float> real;
++    Vector<float> imaginary;
++};
++
++static const Twiddles& twiddles(unsigned power)
++{
++    static Lock lock;
++    static NeverDestroyed<std::array<std::unique_ptr<Twiddles>, maximumFFTPower + 1>> tables;
++    Locker locker { lock };
++    auto& table = tables.get()[power];
++    if (!table) {
++        table = makeUnique<Twiddles>();
++        size_t count = (static_cast<size_t>(1) << power) / 2;
++        table->real.grow(count);
++        table->imaginary.grow(count);
++        for (size_t i = 0; i < count; ++i) {
++            double angle = std::numbers::pi * i / count;
++            table->real[i] = static_cast<float>(std::cos(angle));
++            table->imaginary[i] = static_cast<float>(-std::sin(angle));
++        }
++    }
++    // Tables are never changed or freed.
++    return *table;
++}
++
++static std::span<float> scratch(size_t size)
++{
++    static thread_local Vector<float> buffer;
++    if (buffer.size() < size)
++        buffer.grow(size);
++    return buffer.mutableSpan().first(size);
++}
++
++// A complex transform of size values. The input is in real and imaginary, which are overwritten, as are the two others.
++// Returns where the result is. The table is the one for twice the size.
++static std::pair<float*, float*> transform(size_t size, float* real, float* imaginary, float* otherReal, float* otherImaginary, const Twiddles& table)
++{
++    WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++    const float* cosines = table.real.span().data();
++    const float* sines = table.imaginary.span().data();
++    for (size_t half = size / 2, width = 1; half; half /= 2, width *= 2) {
++        for (size_t block = 0; block < half; ++block) {
++            float cosine = cosines[2 * block * width];
++            float sine = sines[2 * block * width];
++            const float* firstReal = real + block * width;
++            const float* firstImaginary = imaginary + block * width;
++            const float* secondReal = firstReal + half * width;
++            const float* secondImaginary = firstImaginary + half * width;
++            float* __restrict sumReal = otherReal + 2 * block * width;
++            float* __restrict sumImaginary = otherImaginary + 2 * block * width;
++            float* __restrict differenceReal = sumReal + width;
++            float* __restrict differenceImaginary = sumImaginary + width;
++            for (size_t i = 0; i < width; ++i) {
++                float a = firstReal[i], b = firstImaginary[i], c = secondReal[i], d = secondImaginary[i];
++                sumReal[i] = a + c;
++                sumImaginary[i] = b + d;
++                float x = a - c, y = b - d;
++                differenceReal[i] = x * cosine - y * sine;
++                differenceImaginary[i] = x * sine + y * cosine;
++            }
++        }
++        std::swap(real, otherReal);
++        std::swap(imaginary, otherImaginary);
++    }
++    return { real, imaginary };
++    WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++}
++
++FFTFrame::FFTFrame(unsigned fftSize)
++    : m_FFTSize(fftSize)
++    , m_log2FFTSize(WTF::fastLog2(fftSize))
++    , m_realData(fftSize / 2)
++    , m_imagData(fftSize / 2)
++{
++    // All callers check the size they get from a page.
++    RELEASE_ASSERT(fftSize >= (1u << minimumFFTPower) && fftSize == (1u << m_log2FFTSize) && m_log2FFTSize <= maximumFFTPower);
++    twiddles(m_log2FFTSize);
++}
++
++FFTFrame::FFTFrame()
++    : m_FFTSize(0)
++    , m_log2FFTSize(0)
++{
++}
++
++FFTFrame::FFTFrame(const FFTFrame& frame)
++    : m_FFTSize(frame.m_FFTSize)
++    , m_log2FFTSize(frame.m_log2FFTSize)
++    , m_realData(frame.m_FFTSize / 2)
++    , m_imagData(frame.m_FFTSize / 2)
++{
++    memcpySpan(m_realData.span(), frame.m_realData.span());
++    memcpySpan(m_imagData.span(), frame.m_imagData.span());
++}
++
++FFTFrame::~FFTFrame() = default;
++
++void FFTFrame::initialize()
++{
++}
++
++int FFTFrame::minFFTSize()
++{
++    return 1 << minimumFFTPower;
++}
++
++int FFTFrame::maxFFTSize()
++{
++    return 1 << maximumFFTPower;
++}
++
++void FFTFrame::doFFT(std::span<const float> data)
++{
++    RELEASE_ASSERT(m_FFTSize && data.size() >= m_FFTSize);
++    size_t half = m_FFTSize / 2;
++    auto& table = twiddles(m_log2FFTSize);
++    auto buffer = scratch(4 * half);
++    auto real = buffer.first(half);
++    auto imaginary = buffer.subspan(half, half);
++    for (size_t i = 0; i < half; ++i) {
++        real[i] = data[2 * i];
++        imaginary[i] = data[2 * i + 1];
++    }
++    auto [resultReal, resultImaginary] = transform(half, real.data(), imaginary.data(), buffer.subspan(2 * half).data(), buffer.subspan(3 * half).data(), table);
++    auto zReal = unsafeMakeSpan(resultReal, half);
++    auto zImaginary = unsafeMakeSpan(resultImaginary, half);
++
++    auto outReal = m_realData.span();
++    auto outImaginary = m_imagData.span();
++    outReal[0] = zReal[0] + zImaginary[0];
++    outImaginary[0] = zReal[0] - zImaginary[0];
++    for (size_t i = 1; i < half; ++i) {
++        float a = zReal[i], b = zImaginary[i], c = zReal[half - i], d = zImaginary[half - i];
++        float evenReal = (a + c) * 0.5f, evenImaginary = (b - d) * 0.5f;
++        float oddReal = (b + d) * 0.5f, oddImaginary = (c - a) * 0.5f;
++        float cosine = table.real[i], sine = table.imaginary[i];
++        outReal[i] = evenReal + oddReal * cosine - oddImaginary * sine;
++        outImaginary[i] = evenImaginary + oddReal * sine + oddImaginary * cosine;
++    }
++}
++
++void FFTFrame::doInverseFFT(std::span<float> data)
++{
++    RELEASE_ASSERT(m_FFTSize && data.size() >= m_FFTSize);
++    size_t half = m_FFTSize / 2;
++    auto& table = twiddles(m_log2FFTSize);
++    auto buffer = scratch(4 * half);
++    // Real and imaginary change places on the way in and out: that makes the forward transform the inverse one.
++    auto zImaginary = buffer.first(half);
++    auto zReal = buffer.subspan(half, half);
++    auto inReal = m_realData.span();
++    auto inImaginary = m_imagData.span();
++    // Each half of the two sums is left out here, and so the transform of half the size is scaled by 1 / size.
++    zReal[0] = inReal[0] + inImaginary[0];
++    zImaginary[0] = inReal[0] - inImaginary[0];
++    for (size_t i = 1; i < half; ++i) {
++        float a = inReal[i], b = inImaginary[i], c = inReal[half - i], d = -inImaginary[half - i];
++        float evenReal = a + c, evenImaginary = b + d;
++        float x = a - c, y = b - d;
++        float cosine = table.real[i], sine = -table.imaginary[i];
++        float oddReal = x * cosine - y * sine, oddImaginary = x * sine + y * cosine;
++        zReal[i] = evenReal - oddImaginary;
++        zImaginary[i] = evenImaginary + oddReal;
++    }
++    auto [resultImaginary, resultReal] = transform(half, zImaginary.data(), zReal.data(), buffer.subspan(2 * half).data(), buffer.subspan(3 * half).data(), table);
++    auto outReal = unsafeMakeSpan(resultReal, half);
++    auto outImaginary = unsafeMakeSpan(resultImaginary, half);
++    float scale = 1.0f / m_FFTSize;
++    for (size_t i = 0; i < half; ++i) {
++        data[2 * i] = outReal[i] * scale;
++        data[2 * i + 1] = outImaginary[i] * scale;
++    }
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO)
+diff --git a/Source/WebCore/platform/audio/win/OggToWebM.cpp b/Source/WebCore/platform/audio/win/OggToWebM.cpp
+new file mode 100644
+index 0000000000..b8b597a3c7
+--- /dev/null
++++ b/Source/WebCore/platform/audio/win/OggToWebM.cpp
+@@ -0,0 +1,244 @@
++/*
++ * Copyright (C) 2027 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "OggToWebM.h"
++
++#if ENABLE(WEB_AUDIO)
++
++#include <bit>
++#include <wtf/StdLibExtras.h>
++#include <wtf/text/ASCIILiteral.h>
++
++namespace WebCore {
++
++static uint64_t littleEndian(std::span<const uint8_t> bytes)
++{
++    uint64_t value = 0;
++    for (size_t i = bytes.size(); i; --i)
++        value = value << 8 | bytes[i - 1];
++    return value;
++}
++
++namespace {
++
++// One Ogg page (RFC 3533).
++struct Page {
++    std::span<const uint8_t> segments; // Sizes of the pieces of packets in data.
++    std::span<const uint8_t> data;
++    uint64_t position { 0 }; // In samples, at the end of the last packet that ends here. All ones: none does.
++    uint32_t stream { 0 };
++};
++
++// Writes WebM elements with the sizes of their contents, which are always kept in 8 bytes.
++class Element {
++public:
++    Element(Vector<uint8_t>& file, uint32_t name)
++        : m_file(file)
++    {
++        for (int shift = 24; shift >= 0; shift -= 8) {
++            if (name >> shift)
++                m_file.append(static_cast<uint8_t>(name >> shift));
++        }
++        m_start = m_file.size();
++        m_file.appendList(std::initializer_list<uint8_t> { 1, 0, 0, 0, 0, 0, 0, 0 });
++    }
++    ~Element()
++    {
++        uint64_t size = m_file.size() - m_start - 8;
++        for (size_t i = 7; i; --i, size >>= 8)
++            m_file[m_start + i] = static_cast<uint8_t>(size);
++    }
++
++    static void number(Vector<uint8_t>& file, uint32_t name, uint64_t value)
++    {
++        Element element(file, name);
++        for (int shift = 56; shift >= 0; shift -= 8)
++            file.append(static_cast<uint8_t>(value >> shift));
++    }
++    static void bytes(Vector<uint8_t>& file, uint32_t name, std::span<const uint8_t> value)
++    {
++        Element element(file, name);
++        file.append(value);
++    }
++
++private:
++    Vector<uint8_t>& m_file;
++    size_t m_start;
++};
++
++} // namespace
++
++static std::optional<Page> takePage(std::span<const uint8_t>& data)
++{
++    static constexpr size_t headerSize = 27;
++    if (data.size() < headerSize || !spanHasPrefix(data, "OggS"_span) || data[4])
++        return std::nullopt;
++    size_t segments = data[26];
++    if (data.size() < headerSize + segments)
++        return std::nullopt;
++    Page page;
++    page.position = littleEndian(data.subspan(6, 8));
++    page.stream = static_cast<uint32_t>(littleEndian(data.subspan(14, 4)));
++    page.segments = data.subspan(headerSize, segments);
++    size_t size = 0;
++    for (uint8_t segment : page.segments)
++        size += segment;
++    // A file that was cut off ends with a page that is not whole.
++    if (data.size() < headerSize + segments + size)
++        return std::nullopt;
++    page.data = data.subspan(headerSize + segments, size);
++    data = data.subspan(headerSize + segments + size);
++    return page;
++}
++
++std::optional<WebMFromOgg> webMFromOgg(std::span<const uint8_t> data)
++{
++    struct Packet {
++        size_t start;
++        size_t size;
++        uint64_t milliseconds;
++    };
++    Vector<uint8_t> contents; // Of all packets, one after the other.
++    Vector<Packet> packets;
++    std::optional<uint32_t> stream;
++    bool isOpus = false;
++    uint32_t sampleRate = 0;
++    uint64_t lastPosition = 0;
++    size_t packetStart = 0;
++
++    while (auto page = takePage(data)) {
++        if (!stream) {
++            // Every stream of the file begins with a page of its own. The first one with sound is taken.
++            bool opus = page->data.size() >= 19 && spanHasPrefix(page->data, "OpusHead"_span);
++            bool vorbis = page->data.size() >= 30 && spanHasPrefix(page->data, "\x01vorbis"_span);
++            if (!opus && !vorbis)
++                continue;
++            stream = page->stream;
++            isOpus = opus;
++            sampleRate = opus ? 48000 : static_cast<uint32_t>(littleEndian(page->data.subspan(12, 4)));
++            if (!sampleRate)
++                return std::nullopt;
++        }
++        if (page->stream != *stream)
++            continue;
++        size_t firstPacket = packets.size();
++        auto rest = page->data;
++        for (uint8_t size : page->segments) {
++            contents.append(rest.first(size));
++            rest = rest.subspan(size);
++            if (size < 255) {
++                packets.append({ packetStart, contents.size() - packetStart, 0 });
++                packetStart = contents.size();
++            }
++        }
++        size_t count = packets.size() - firstPacket;
++        if (count && page->position != std::numeric_limits<uint64_t>::max()) {
++            // More than a day is not a sound effect, and would not fit below.
++            if (page->position < lastPosition || page->position / sampleRate > 86400)
++                return std::nullopt;
++            uint64_t length = page->position - lastPosition;
++            for (size_t i = 0; i < count; ++i)
++                packets[firstPacket + i].milliseconds = (lastPosition + length * i / count) * 1000 / sampleRate;
++            lastPosition = page->position;
++        }
++    }
++
++    auto packet = [&](size_t i) { return contents.span().subspan(packets[i].start, packets[i].size); };
++    size_t headers = isOpus ? 2 : 3;
++    // The page with the first packet was long enough, but a broken file may split it into several.
++    if (!stream || packets.size() <= headers || packets[0].size < (isOpus ? 19 : 30))
++        return std::nullopt;
++    uint8_t channels = isOpus ? packet(0)[9] : packet(0)[11];
++    uint64_t skipped = isOpus ? littleEndian(packet(0).subspan(10, 2)) : 0;
++
++    WebMFromOgg result;
++    result.sampleRate = sampleRate;
++    result.frames = lastPosition > skipped ? lastPosition - skipped : 0;
++    auto& file = result.file;
++    file.reserveInitialCapacity(contents.size() + 20 * packets.size() + 1024);
++    {
++        Element header(file, 0x1A45DFA3);
++        Element::number(file, 0x4286, 1); // EBMLVersion
++        Element::number(file, 0x42F7, 1); // EBMLReadVersion
++        Element::number(file, 0x42F2, 4); // EBMLMaxIDLength
++        Element::number(file, 0x42F3, 8); // EBMLMaxSizeLength
++        Element::bytes(file, 0x4282, byteCast<uint8_t>("webm"_span)); // DocType
++        Element::number(file, 0x4287, 4); // DocTypeVersion
++        Element::number(file, 0x4285, 2); // DocTypeReadVersion
++    }
++    {
++        Element segment(file, 0x18538067);
++        {
++            Element info(file, 0x1549A966);
++            Element::number(file, 0x2AD7B1, 1000000); // TimestampScale: milliseconds
++        }
++        {
++            Element tracks(file, 0x1654AE6B);
++            Element track(file, 0xAE);
++            Element::number(file, 0xD7, 1); // TrackNumber
++            Element::number(file, 0x73C5, 1); // TrackUID
++            Element::number(file, 0x83, 2); // TrackType: audio
++            Element::bytes(file, 0x86, isOpus ? byteCast<uint8_t>("A_OPUS"_span) : byteCast<uint8_t>("A_VORBIS"_span));
++            if (isOpus) {
++                Element::number(file, 0x56AA, skipped * 1000000000 / 48000); // CodecDelay
++                Element::number(file, 0x56BB, 80000000); // SeekPreRoll
++                Element::bytes(file, 0x63A2, packet(0)); // CodecPrivate
++            } else {
++                // The three header packets, with the sizes of the first two.
++                Element codecPrivate(file, 0x63A2);
++                file.append(2);
++                for (size_t i = 0; i < 2; ++i) {
++                    for (size_t rest = packets[i].size; rest >= 255; rest -= 255)
++                        file.append(static_cast<uint8_t>(255));
++                    file.append(static_cast<uint8_t>(packets[i].size % 255));
++                }
++                for (size_t i = 0; i < 3; ++i)
++                    file.append(packet(i));
++            }
++            Element audio(file, 0xE1);
++            auto rate = std::bit_cast<uint64_t>(static_cast<double>(sampleRate));
++            Element::number(file, 0xB5, rate); // SamplingFrequency, a floating point number
++            Element::number(file, 0x9F, channels);
++        }
++        for (size_t i = headers; i < packets.size();) {
++            // Times within a cluster have 16 bits.
++            Element cluster(file, 0x1F43B675);
++            uint64_t start = packets[i].milliseconds;
++            Element::number(file, 0xE7, start);
++            for (; i < packets.size() && packets[i].milliseconds >= start && packets[i].milliseconds - start < 5000; ++i) {
++                Element block(file, 0xA3);
++                auto time = static_cast<uint16_t>(packets[i].milliseconds - start);
++                file.appendList(std::initializer_list<uint8_t> { 0x81, static_cast<uint8_t>(time >> 8), static_cast<uint8_t>(time), 0x80 });
++                file.append(packet(i));
++            }
++        }
++    }
++    return result;
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO)
+diff --git a/Source/WebCore/platform/audio/win/OggToWebM.h b/Source/WebCore/platform/audio/win/OggToWebM.h
+new file mode 100644
+index 0000000000..232f813e9e
+--- /dev/null
++++ b/Source/WebCore/platform/audio/win/OggToWebM.h
+@@ -0,0 +1,46 @@
++/*
++ * Copyright (C) 2027 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(WEB_AUDIO)
++
++#include <optional>
++#include <span>
++#include <wtf/Vector.h>
++
++namespace WebCore {
++
++// Media Foundation decodes Opus and Vorbis but does not read Ogg files. It does read WebM.
++struct WebMFromOgg {
++    Vector<uint8_t> file;
++    uint64_t frames { 0 }; // The true length, without what the encoder added at the end.
++    uint32_t sampleRate { 0 };
++};
++std::optional<WebMFromOgg> webMFromOgg(std::span<const uint8_t>);
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO)
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.cpp b/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.cpp
+index c6b1e72445..6e24eeaabd 100644
+--- a/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.cpp
+@@ -37,10 +37,10 @@ void MediaFoundationAudioOutput::setFactory(Factory factory)
+     audioOutputFactory = factory;
+ }
+ 
+-RefPtr<MediaFoundationAudioOutput> MediaFoundationAudioOutput::create(uint32_t sampleRate, uint32_t channels)
++RefPtr<MediaFoundationAudioOutput> MediaFoundationAudioOutput::create(uint32_t sampleRate, uint32_t channels, Delay delay)
+ {
+     auto factory = audioOutputFactory.load();
+-    return factory ? factory(sampleRate, channels) : nullptr;
++    return factory ? factory(sampleRate, channels, delay) : nullptr;
+ }
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.h b/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.h
+index 90989ed8fc..a4fb00113b 100644
+--- a/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.h
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationAudioOutput.h
+@@ -37,10 +37,12 @@ namespace WebCore {
+ // Samples are 32-bit float, interleaved.
+ class MediaFoundationAudioOutput : public ThreadSafeRefCounted<MediaFoundationAudioOutput> {
+ public:
+-    using Factory = RefPtr<MediaFoundationAudioOutput> (*)(uint32_t sampleRate, uint32_t channels);
++    // Videos are played with some sound in reserve. Web Audio answers to what the user does: as little as will do.
++    enum class Delay : bool { Normal, Short };
++    using Factory = RefPtr<MediaFoundationAudioOutput> (*)(uint32_t sampleRate, uint32_t channels, Delay);
+     WEBCORE_EXPORT static void setFactory(Factory);
+     // Null when no factory is installed or the output could not be made.
+-    static RefPtr<MediaFoundationAudioOutput> create(uint32_t sampleRate, uint32_t channels);
++    static RefPtr<MediaFoundationAudioOutput> create(uint32_t sampleRate, uint32_t channels, Delay = Delay::Normal);
+ 
+     virtual ~MediaFoundationAudioOutput() = default;
+ 
+@@ -54,8 +56,19 @@ public:
+     virtual std::optional<uint64_t> playedFrames() = 0;
+     // Frames written since the last flush.
+     virtual uint64_t writtenFrames() = 0;
++    // For Web Audio: frames written that the device has not taken yet, how often it ran dry, and whether it is gone.
++    virtual size_t queuedFrames() = 0;
++    virtual uint32_t timesDry() = 0;
++    virtual bool hasFailed() = 0;
+ 
++    // A page can route a media element's sound through Web Audio. The output then goes on without being heard, as the
++    // element's clock, and Web Audio reads the sound here: what the device plays by the time Web Audio is heard. Returns
++    // the frames read, none while the element is not playing.
++    virtual size_t readTapped(std::span<float> interleavedFrames) = 0;
+     // Main thread.
++    virtual void setTapped(bool) = 0;
++
++    // Main thread; a Web Audio output is its render thread's alone.
+     virtual void start() = 0;
+     virtual void stop() = 0;
+     // Drops everything written; counts restart at 0.
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationAudioSourceProvider.cpp b/Source/WebCore/platform/graphics/win/MediaFoundationAudioSourceProvider.cpp
+new file mode 100644
+index 0000000000..406e06a624
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationAudioSourceProvider.cpp
+@@ -0,0 +1,112 @@
++/*
++ * Copyright (C) 2027 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaFoundationAudioSourceProvider.h"
++
++#if ENABLE(WEB_AUDIO) && USE(MEDIA_FOUNDATION)
++
++#include "AudioBus.h"
++#include <wtf/MainThread.h>
++#include <wtf/TZoneMallocInlines.h>
++
++namespace WebCore {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaFoundationAudioSourceProvider);
++
++void MediaFoundationAudioSourceProvider::setOutput(RefPtr<MediaFoundationAudioOutput>&& output, uint32_t sampleRate, uint32_t channels)
++{
++    ASSERT(isMainThread());
++    RefPtr<MediaFoundationAudioOutput> previous;
++    {
++        Locker locker { m_lock };
++        if (output == m_output)
++            return;
++        if (output)
++            output->setTapped(!!m_client);
++        previous = std::exchange(m_output, WTF::move(output));
++        m_sampleRate = sampleRate;
++        m_channels = channels;
++    }
++    originChanged();
++}
++
++void MediaFoundationAudioSourceProvider::setClient(WeakPtr<AudioSourceProviderClient>&& client)
++{
++    ASSERT(isMainThread());
++    m_client = WTF::move(client);
++    {
++        Locker locker { m_lock };
++        if (m_output)
++            m_output->setTapped(!!m_client);
++    }
++    originChanged();
++}
++
++void MediaFoundationAudioSourceProvider::originChanged()
++{
++    ASSERT(isMainThread());
++    uint32_t sampleRate, channels;
++    {
++        Locker locker { m_lock };
++        if (!m_output)
++            return;
++        sampleRate = m_sampleRate;
++        channels = m_channels;
++    }
++    // Not under the lock: the client takes its own, which the audio thread holds when it comes here.
++    if (RefPtr client = m_client.get())
++        client->setFormat(channels, sampleRate);
++}
++
++void MediaFoundationAudioSourceProvider::provideInput(AudioBus& bus, size_t framesToProcess)
++{
++    // The audio thread does not wait for the main one.
++    if (!m_lock.tryLock()) {
++        bus.zero();
++        return;
++    }
++    Locker locker { AdoptLock, m_lock };
++    if (!m_output || !m_channels || bus.numberOfChannels() != m_channels || framesToProcess > bus.length()) {
++        bus.zero();
++        return;
++    }
++    if (m_interleaved.size() < framesToProcess * m_channels)
++        m_interleaved.grow(framesToProcess * m_channels);
++    size_t frames = m_output->readTapped(m_interleaved.mutableSpan().first(framesToProcess * m_channels));
++    if (!frames) {
++        bus.zero();
++        return;
++    }
++    for (uint32_t channel = 0; channel < m_channels; ++channel) {
++        auto destination = bus.channel(channel)->mutableSpan();
++        for (size_t frame = 0; frame < framesToProcess; ++frame)
++            destination[frame] = frame < frames ? m_interleaved[frame * m_channels + channel] : 0;
++    }
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && USE(MEDIA_FOUNDATION)
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationAudioSourceProvider.h b/Source/WebCore/platform/graphics/win/MediaFoundationAudioSourceProvider.h
+new file mode 100644
+index 0000000000..a3b1b6bce8
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationAudioSourceProvider.h
+@@ -0,0 +1,63 @@
++/*
++ * Copyright (C) 2027 Crisp Tech
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(WEB_AUDIO) && USE(MEDIA_FOUNDATION)
++
++#include "AudioSourceProvider.h"
++#include "AudioSourceProviderClient.h"
++#include "MediaFoundationAudioOutput.h"
++#include <wtf/Lock.h>
++#include <wtf/TZoneMalloc.h>
++#include <wtf/Vector.h>
++
++namespace WebCore {
++
++// Hands the sound of a media player to Web Audio (MediaElementAudioSourceNode).
++class MediaFoundationAudioSourceProvider final : public AudioSourceProvider {
++    WTF_MAKE_TZONE_ALLOCATED(MediaFoundationAudioSourceProvider);
++public:
++    // Main thread. The player's output changed; null when there is none.
++    void setOutput(RefPtr<MediaFoundationAudioOutput>&&, uint32_t sampleRate, uint32_t channels);
++    // Main thread. Where the media came from changed: the client asks again whether the page may hear it.
++    void originChanged();
++
++private:
++    void setClient(WeakPtr<AudioSourceProviderClient>&&) final;
++    void provideInput(AudioBus&, size_t framesToProcess) final;
++
++    WeakPtr<AudioSourceProviderClient> m_client; // Main thread.
++
++    Lock m_lock;
++    RefPtr<MediaFoundationAudioOutput> m_output WTF_GUARDED_BY_LOCK(m_lock);
++    uint32_t m_sampleRate WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    uint32_t m_channels WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    Vector<float> m_interleaved WTF_GUARDED_BY_LOCK(m_lock);
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && USE(MEDIA_FOUNDATION)
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.cpp b/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.cpp
+index 77e442cb01..216a642b30 100644
+--- a/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.cpp
+@@ -33,6 +33,7 @@
+ #include "ParsedContentRange.h"
+ #include "ResourceRequest.h"
+ #include "ResourceResponse.h"
++#include "SecurityOrigin.h"
+ #include "SharedBuffer.h"
+ #include <mfapi.h>
+ #include <mferror.h>
+@@ -65,7 +66,7 @@ public:
+     void detach() { m_stream = nullptr; }
+ 
+ private:
+-    void responseReceived(PlatformMediaResource&, const ResourceResponse& response, CompletionHandler<void(ShouldContinuePolicyCheck)>&& completionHandler) final
++    void responseReceived(PlatformMediaResource& resource, const ResourceResponse& response, CompletionHandler<void(ShouldContinuePolicyCheck)>&& completionHandler) final
+     {
+         int status = response.httpStatusCode();
+         // Local files and blobs have no status: treat them as a full response.
+@@ -74,8 +75,10 @@ private:
+         auto& contentRange = response.contentRange();
+         int64_t rangeStart = contentRange.isValid() ? contentRange.firstBytePosition() : -1;
+         int64_t rangeLength = contentRange.isValid() && contentRange.instanceLength() != ParsedContentRange::unknownLength ? contentRange.instanceLength() : -1;
+-        if (m_stream)
++        if (m_stream) {
++            m_stream->noteOrigin(response, resource.didPassAccessControlCheck());
+             m_stream->didReceiveResponse(m_requestNumber, status, response.expectedContentLength(), rangeStart, rangeLength);
++        }
+         completionHandler(status < httpStatus400BadRequest ? ShouldContinuePolicyCheck::Yes : ShouldContinuePolicyCheck::No);
+     }
+ 
+@@ -529,6 +532,37 @@ void MediaFoundationLoaderByteStream::startRequestOnMainThread(unsigned requestN
+     m_resource->setClient(m_client.copyRef());
+ }
+ 
++// Each request of a file can be sent somewhere else, so all answers count, for good.
++void MediaFoundationLoaderByteStream::noteOrigin(const ResourceResponse& response, bool passedAccessControl)
++{
++    ASSERT(isMainThread());
++    bool changed = !m_receivedOrigin;
++    m_receivedOrigin = true;
++    if (!passedAccessControl && std::exchange(m_passedAccessControl, false))
++        changed = true;
++    // Opaque: a redirect on the way left the page's site, even if it came back.
++    if (response.tainting() == ResourceResponse::Tainting::Opaque && !std::exchange(m_opaque, true))
++        changed = true;
++    if (response.url().protocolIsInHTTPFamily() && m_origins.add(SecurityOriginData::fromURL(response.url())).isNewEntry)
++        changed = true;
++    if (changed && m_originHandler)
++        m_originHandler();
++}
++
++std::optional<bool> MediaFoundationLoaderByteStream::isCrossOrigin(const SecurityOrigin& origin) const
++{
++    ASSERT(isMainThread());
++    if (m_opaque)
++        return true;
++    for (auto& data : m_origins) {
++        if (!origin.isSameOriginDomain(data.securityOrigin()))
++            return true;
++    }
++    if (m_origins.isEmpty())
++        return std::nullopt;
++    return false;
++}
++
+ void MediaFoundationLoaderByteStream::didReceiveResponse(unsigned requestNumber, int httpStatusCode, long long expectedContentLength, int64_t contentRangeStart, int64_t contentRangeLength)
+ {
+     ASSERT(isMainThread());
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.h b/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.h
+index 6261518d0e..2f224de87e 100644
+--- a/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.h
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationLoaderByteStream.h
+@@ -85,7 +85,14 @@ public:
+     HRESULT STDMETHODCALLTYPE GetParameters(DWORD*, DWORD*) final;
+     HRESULT STDMETHODCALLTYPE Invoke(IMFAsyncResult*) final;
+ 
++    // Main thread. Whether a page of this origin may look at or listen to the media; nothing when no answer over HTTP
++    // has come. The handler hears of every change.
++    std::optional<bool> isCrossOrigin(const SecurityOrigin&) const;
++    bool didPassAccessControlCheck() const { return m_receivedOrigin && m_passedAccessControl; }
++    void setOriginHandler(Function<void()>&& handler) { m_originHandler = WTF::move(handler); }
++
+     // Called by the loader client on the main thread.
++    void noteOrigin(const ResourceResponse&, bool passedAccessControl);
+     void didReceiveResponse(unsigned requestNumber, int httpStatusCode, long long expectedContentLength, int64_t contentRangeStart, int64_t contentRangeLength);
+     void didReceiveData(unsigned requestNumber, std::span<const uint8_t>);
+     void didFinish(unsigned requestNumber, bool failed);
+@@ -116,6 +123,11 @@ private:
+     RefPtr<PlatformMediaResource> m_resource;
+     RefPtr<MediaFoundationLoaderByteStreamClient> m_client;
+     Function<void(bool)> m_responseHandler;
++    Function<void()> m_originHandler;
++    HashSet<SecurityOriginData> m_origins;
++    bool m_receivedOrigin { false };
++    bool m_passedAccessControl { true };
++    bool m_opaque { false };
+ 
+     Lock m_lock;
+     Condition m_condition;
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp
+index c2ca934449..c95d4b93a4 100644
+--- a/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.cpp
+@@ -715,6 +715,12 @@ uint32_t MediaFoundationMSEDecoder::audioSampleRate()
+     return m_audioSampleRate;
+ }
+ 
++uint32_t MediaFoundationMSEDecoder::audioChannels()
++{
++    Locker locker { m_lock };
++    return m_audioChannels;
++}
++
+ std::optional<MediaTime> MediaFoundationMSEDecoder::audioStartTime()
+ {
+     Locker locker { m_lock };
+diff --git a/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.h b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.h
+index 1b4e1f5d37..a09255568b 100644
+--- a/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.h
++++ b/Source/WebCore/platform/graphics/win/MediaFoundationMSEDecoder.h
+@@ -165,6 +165,7 @@ public:
+     // Sound, main thread.
+     RefPtr<MediaFoundationAudioOutput> audioOutput();
+     uint32_t audioSampleRate();
++    uint32_t audioChannels();
+     // Media time of the first sound frame written since the last flush.
+     std::optional<MediaTime> audioStartTime();
+     bool audioDone();
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp
+index c9b084a38e..f8404071d8 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.cpp
+@@ -128,6 +128,9 @@ void MediaPlayerPrivateMediaFoundationMSE::shutdown()
+     if (m_audio)
+         m_audio->stop();
+     m_audio = nullptr;
++#if ENABLE(WEB_AUDIO)
++    m_audioSourceProvider.setOutput(nullptr, 0, 0);
++#endif
+     if (auto decoder = std::exchange(m_videoDecoder, nullptr))
+         decoder->setClient(nullptr);
+     if (auto decoder = std::exchange(m_audioDecoder, nullptr))
+@@ -179,6 +182,9 @@ void MediaPlayerPrivateMediaFoundationMSE::decoderRemoved(MediaFoundationMSEDeco
+         if (m_audio)
+             m_audio->stop();
+         m_audio = nullptr;
++#if ENABLE(WEB_AUDIO)
++        m_audioSourceProvider.setOutput(nullptr, 0, 0);
++#endif
+         m_audioClockDone = true;
+         m_audioDecoder = nullptr;
+         decoder.setClient(nullptr);
+@@ -573,6 +579,9 @@ void MediaPlayerPrivateMediaFoundationMSE::decoderAudioOutputChanged()
+         m_audio->stop();
+     m_audio = WTF::move(audio);
+     m_audioClockDone = !m_audio;
++#if ENABLE(WEB_AUDIO)
++    m_audioSourceProvider.setOutput(m_audio.copyRef(), m_audioDecoder->audioSampleRate(), m_audioDecoder->audioChannels());
++#endif
+     if (!m_audio)
+         return;
+     m_audio->setVolume(m_muted ? 0 : m_volume);
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h
+index 6127718e61..31f4a6461d 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationMSE.h
+@@ -28,6 +28,7 @@
+ #if ENABLE(MEDIA_SOURCE) && USE(MEDIA_FOUNDATION) && USE(CAIRO)
+ 
+ #include "MediaFoundationMSEDecoder.h"
++#include "MediaFoundationAudioSourceProvider.h"
+ #include "MediaPlayerPrivate.h"
+ #include "PlatformTimeRanges.h"
+ #include "RefPtrCairo.h"
+@@ -111,6 +112,10 @@ private:
+     const PlatformTimeRanges& buffered() const final;
+     bool didLoadingProgress() const final { return false; }
+ 
++#if ENABLE(WEB_AUDIO)
++    AudioSourceProvider* audioSourceProvider() final { return &m_audioSourceProvider; }
++#endif
++
+     void paint(GraphicsContext&, const FloatRect&) final;
+     ColorSpace colorSpace() final;
+     std::optional<VideoPlaybackQualityMetrics> videoPlaybackQualityMetrics() final;
+@@ -136,6 +141,9 @@ private:
+     RefPtr<MediaFoundationMSEDecoder> m_videoDecoder;
+     RefPtr<MediaFoundationMSEDecoder> m_audioDecoder;
+     RefPtr<MediaFoundationAudioOutput> m_audio;
++#if ENABLE(WEB_AUDIO)
++    MediaFoundationAudioSourceProvider m_audioSourceProvider;
++#endif
+     RunLoop::Timer m_timer;
+     RunLoop::Timer m_seekTimer;
+ 
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
+index cf787da4e0..6c7b76ab92 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.cpp
+@@ -315,8 +315,8 @@ private:
+         FloatSize naturalSize { static_cast<float>(m_aperture.width()), static_cast<float>(m_aperture.height()) };
+         if (m_pixelAspect > 0 && m_pixelAspect != 1)
+             naturalSize.setWidth(naturalSize.width() * m_pixelAspect);
+-        postToClient([duration, naturalSize, aperture = FloatRect(m_aperture), hasVideo = m_hasVideo, hasAudio, audio = m_audio, sampleRate = m_sampleRate](auto& client) mutable {
+-            client.didLoadMetadata(duration, naturalSize, aperture, hasVideo, hasAudio, WTF::move(audio), sampleRate);
++        postToClient([duration, naturalSize, aperture = FloatRect(m_aperture), hasVideo = m_hasVideo, hasAudio, audio = m_audio, sampleRate = m_sampleRate, channels = m_channels](auto& client) mutable {
++            client.didLoadMetadata(duration, naturalSize, aperture, hasVideo, hasAudio, WTF::move(audio), sampleRate, channels);
+         });
+         return true;
+     }
+@@ -711,6 +711,12 @@ void MediaPlayerPrivateMediaFoundationReader::load(const String& url)
+         protectedThis->m_pipeline->setPlaying(!protectedThis->m_paused);
+         protectedThis->m_pipeline->start();
+     });
++#if ENABLE(WEB_AUDIO)
++    m_byteStream->setOriginHandler([weakThis = WeakPtr { *this }] {
++        if (RefPtr protectedThis = weakThis.get())
++            protectedThis->m_audioSourceProvider.originChanged();
++    });
++#endif
+ }
+ 
+ void MediaPlayerPrivateMediaFoundationReader::cancelLoad()
+@@ -729,6 +735,19 @@ void MediaPlayerPrivateMediaFoundationReader::stopPipeline()
+         pipeline->stop();
+     m_byteStream = nullptr;
+     m_audio = nullptr;
++#if ENABLE(WEB_AUDIO)
++    m_audioSourceProvider.setOutput(nullptr, 0, 0);
++#endif
++}
++
++bool MediaPlayerPrivateMediaFoundationReader::didPassCORSAccessCheck() const
++{
++    return m_byteStream && m_byteStream->didPassAccessControlCheck();
++}
++
++std::optional<bool> MediaPlayerPrivateMediaFoundationReader::isCrossOrigin(const SecurityOrigin& origin) const
++{
++    return m_byteStream ? m_byteStream->isCrossOrigin(origin) : std::nullopt;
+ }
+ 
+ void MediaPlayerPrivateMediaFoundationReader::play()
+@@ -948,7 +967,7 @@ ColorSpace MediaPlayerPrivateMediaFoundationReader::colorSpace()
+     return ColorSpace::SRGB();
+ }
+ 
+-void MediaPlayerPrivateMediaFoundationReader::didLoadMetadata(MediaTime duration, FloatSize naturalSize, FloatRect videoAperture, bool hasVideo, bool hasAudio, RefPtr<MediaFoundationAudioOutput>&& audio, uint32_t sampleRate)
++void MediaPlayerPrivateMediaFoundationReader::didLoadMetadata(MediaTime duration, FloatSize naturalSize, FloatRect videoAperture, bool hasVideo, bool hasAudio, RefPtr<MediaFoundationAudioOutput>&& audio, uint32_t sampleRate, [[maybe_unused]] uint32_t channels)
+ {
+     m_duration = duration;
+     m_naturalSize = naturalSize;
+@@ -957,6 +976,9 @@ void MediaPlayerPrivateMediaFoundationReader::didLoadMetadata(MediaTime duration
+     m_hasAudio = hasAudio;
+     m_audio = WTF::move(audio);
+     m_audioSampleRate = sampleRate;
++#if ENABLE(WEB_AUDIO)
++    m_audioSourceProvider.setOutput(m_audio.copyRef(), sampleRate, channels);
++#endif
+     if (m_audio) {
+         m_audio->setVolume(m_muted ? 0 : m_volume);
+         if (!m_paused && !m_ended && m_rate == 1)
+diff --git a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h
+index dfcbd1acc9..58ff937aa1 100644
+--- a/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h
++++ b/Source/WebCore/platform/graphics/win/MediaPlayerPrivateMediaFoundationReader.h
+@@ -29,6 +29,7 @@
+ 
+ #include "COMPtr.h"
+ #include "MediaFoundationAudioOutput.h"
++#include "MediaFoundationAudioSourceProvider.h"
+ #include "MediaPlayerPrivate.h"
+ #include "PlatformTimeRanges.h"
+ #include "RefPtrCairo.h"
+@@ -100,11 +101,17 @@ public:
+     const PlatformTimeRanges& buffered() const final { return m_buffered; }
+     bool didLoadingProgress() const final;
+ 
++    bool didPassCORSAccessCheck() const final;
++    std::optional<bool> isCrossOrigin(const SecurityOrigin&) const final;
++#if ENABLE(WEB_AUDIO)
++    AudioSourceProvider* audioSourceProvider() final { return &m_audioSourceProvider; }
++#endif
++
+     void paint(GraphicsContext&, const FloatRect&) final;
+     ColorSpace colorSpace() final;
+ 
+     // Called by the pipeline, on the main thread.
+-    void didLoadMetadata(MediaTime duration, FloatSize naturalSize, FloatRect videoAperture, bool hasVideo, bool hasAudio, RefPtr<MediaFoundationAudioOutput>&&, uint32_t sampleRate);
++    void didLoadMetadata(MediaTime duration, FloatSize naturalSize, FloatRect videoAperture, bool hasVideo, bool hasAudio, RefPtr<MediaFoundationAudioOutput>&&, uint32_t sampleRate, uint32_t channels);
+     void didFail(MediaPlayer::NetworkState);
+     void didDecode();
+     void didSeek(MediaTime);
+@@ -123,6 +130,9 @@ private:
+     COMPtr<MediaFoundationLoaderByteStream> m_byteStream;
+     RefPtr<MediaFoundationAudioOutput> m_audio;
+     uint32_t m_audioSampleRate { 0 };
++#if ENABLE(WEB_AUDIO)
++    MediaFoundationAudioSourceProvider m_audioSourceProvider;
++#endif
+     // Set when the sound has all played (or its device went away): the system clock takes over.
+     bool m_audioClockDone { false };
+     MediaTime m_lastAudioClockTime { MediaTime::zeroTime() };
+diff --git a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp
+index 7bc799ed88..1fffcb63c0 100644
+--- a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp
++++ b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.cpp
+@@ -104,7 +104,7 @@
+ #include "UserMediaCaptureManagerProxyMessages.h"
+ #endif
+ 
+-#if ENABLE(WEB_AUDIO)
++#if ENABLE(WEB_AUDIO) && !PLATFORM(WIN)
+ #include "RemoteAudioDestinationManager.h"
+ #include "RemoteAudioDestinationManagerMessages.h"
+ #endif
+@@ -549,7 +549,7 @@ bool GPUConnectionToWebProcess::allowsExitUnderMemoryPressure() const
+         return false;
+ #endif
+ 
+-#if ENABLE(WEB_AUDIO)
++#if ENABLE(WEB_AUDIO) && !PLATFORM(WIN)
+     RefPtr remoteAudioDestinationManager = m_remoteAudioDestinationManager.get();
+     if (remoteAudioDestinationManager && !remoteAudioDestinationManager->allowsExitUnderMemoryPressure())
+         return false;
+@@ -611,7 +611,7 @@ void GPUConnectionToWebProcess::lowMemoryHandler(Critical critical, Synchronous
+ #endif
+ }
+ 
+-#if ENABLE(WEB_AUDIO)
++#if ENABLE(WEB_AUDIO) && !PLATFORM(WIN)
+ RemoteAudioDestinationManager& GPUConnectionToWebProcess::remoteAudioDestinationManager() LIFETIME_BOUND
+ {
+     if (!m_remoteAudioDestinationManager)
+@@ -1083,7 +1083,7 @@ void GPUConnectionToWebProcess::setMediaOverridesForTesting(MediaOverridesForTes
+ 
+ bool GPUConnectionToWebProcess::dispatchMessage(IPC::Connection& connection, IPC::Decoder& decoder)
+ {
+-#if ENABLE(WEB_AUDIO)
++#if ENABLE(WEB_AUDIO) && !PLATFORM(WIN)
+     if (decoder.messageReceiverName() == Messages::RemoteAudioDestinationManager::messageReceiverName()) {
+         protect(remoteAudioDestinationManager())->didReceiveMessageFromWebProcess(connection, decoder);
+         return true;
+diff --git a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.h b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.h
+index 2a41b77925..cf348c2cd5 100644
+--- a/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.h
++++ b/Source/WebKit/GPUProcess/GPUConnectionToWebProcess.h
+@@ -316,7 +316,7 @@ public:
+ private:
+     GPUConnectionToWebProcess(GPUProcess&, WebCore::ProcessIdentifier, PAL::SessionID, IPC::Connection::Identifier&&, GPUProcessConnectionParameters&&);
+ 
+-#if ENABLE(WEB_AUDIO)
++#if ENABLE(WEB_AUDIO) && !PLATFORM(WIN)
+     RemoteAudioDestinationManager& remoteAudioDestinationManager() LIFETIME_BOUND;
+ #endif
+ #if PLATFORM(COCOA) && ENABLE(MEDIA_STREAM)
+@@ -406,7 +406,7 @@ private:
+     const Ref<GPUProcess> m_gpuProcess;
+     const WebCore::ProcessIdentifier m_webProcessIdentifier;
+     const WebCore::ProcessIdentity m_webProcessIdentity;
+-#if ENABLE(WEB_AUDIO)
++#if ENABLE(WEB_AUDIO) && !PLATFORM(WIN)
+     const std::unique_ptr<RemoteAudioDestinationManager> m_remoteAudioDestinationManager;
+ #endif
+     const RefPtr<RemoteSharedResourceCache> m_sharedResourceCache;
+diff --git a/Source/WebKit/GPUProcess/media/RemoteAudioDestinationManager.messages.in b/Source/WebKit/GPUProcess/media/RemoteAudioDestinationManager.messages.in
+index 58a274a69c..1ae04c6313 100644
+--- a/Source/WebKit/GPUProcess/media/RemoteAudioDestinationManager.messages.in
++++ b/Source/WebKit/GPUProcess/media/RemoteAudioDestinationManager.messages.in
+@@ -21,7 +21,7 @@
+ # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+ # THE POSSIBILITY OF SUCH DAMAGE.
+ 
+-#if ENABLE(GPU_PROCESS) && ENABLE(WEB_AUDIO)
++#if ENABLE(GPU_PROCESS) && ENABLE(WEB_AUDIO) && !PLATFORM(WIN)
+ 
+ [
+     DispatchedFrom=WebContent,
+diff --git a/Source/WebKit/Shared/win/AudioOutputRing.h b/Source/WebKit/Shared/win/AudioOutputRing.h
+index cb05224526..3b6bb4f658 100644
+--- a/Source/WebKit/Shared/win/AudioOutputRing.h
++++ b/Source/WebKit/Shared/win/AudioOutputRing.h
+@@ -45,7 +45,7 @@ struct AudioOutputRingHeader {
+     std::atomic<uint64_t> playedFrames; // readFrames minus what the device has not played yet.
+     std::atomic<uint64_t> flushGeneration; // The last flush done.
+     std::atomic<uint32_t> state;
+-    uint32_t padding;
++    std::atomic<uint32_t> timesDry; // How often the device had played everything before more came.
+ };
+ static_assert(sizeof(AudioOutputRingHeader) == 40);
+ 
+diff --git a/Source/WebKit/UIProcess/WebProcessProxy.cpp b/Source/WebKit/UIProcess/WebProcessProxy.cpp
+index f17d272c6e..9342dcdab9 100644
+--- a/Source/WebKit/UIProcess/WebProcessProxy.cpp
++++ b/Source/WebKit/UIProcess/WebProcessProxy.cpp
+@@ -2562,11 +2562,11 @@ void WebProcessProxy::requestTermination(ProcessTerminationReason reason, std::o
+ // A page process may play a few media elements at once; more than this is a broken or hostile one.
+ static constexpr unsigned maximumAudioOutputsPerProcess = 32;
+ 
+-void WebProcessProxy::createAudioOutput(uint64_t identifier, uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle&& ring)
++void WebProcessProxy::createAudioOutput(uint64_t identifier, uint32_t sampleRate, uint32_t channels, bool shortDelay, WebCore::SharedMemory::Handle&& ring)
+ {
+     if (!decltype(m_audioOutputs)::isValidKey(identifier) || m_audioOutputs.contains(identifier) || m_audioOutputs.size() >= maximumAudioOutputsPerProcess)
+         return;
+-    if (auto output = WebAudioOutputProxyWin::create(sampleRate, channels, WTF::move(ring)))
++    if (auto output = WebAudioOutputProxyWin::create(sampleRate, channels, shortDelay, WTF::move(ring)))
+         m_audioOutputs.add(identifier, WTF::move(output));
+ }
+ 
+diff --git a/Source/WebKit/UIProcess/WebProcessProxy.h b/Source/WebKit/UIProcess/WebProcessProxy.h
+index 0870fcc068..d9fa808612 100644
+--- a/Source/WebKit/UIProcess/WebProcessProxy.h
++++ b/Source/WebKit/UIProcess/WebProcessProxy.h
+@@ -841,7 +841,7 @@ private:
+ 
+ #if PLATFORM(WIN)
+     // Sound for the page process's media players, which cannot open an audio device.
+-    void createAudioOutput(uint64_t identifier, uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle&&);
++    void createAudioOutput(uint64_t identifier, uint32_t sampleRate, uint32_t channels, bool shortDelay, WebCore::SharedMemory::Handle&&);
+     void startAudioOutput(uint64_t identifier);
+     void stopAudioOutput(uint64_t identifier);
+     void flushAudioOutput(uint64_t identifier, uint64_t generation);
+diff --git a/Source/WebKit/UIProcess/WebProcessProxy.messages.in b/Source/WebKit/UIProcess/WebProcessProxy.messages.in
+index 99403f4858..3385be7714 100644
+--- a/Source/WebKit/UIProcess/WebProcessProxy.messages.in
++++ b/Source/WebKit/UIProcess/WebProcessProxy.messages.in
+@@ -142,7 +142,7 @@ messages -> WebProcessProxy WantsDispatchMessage {
+     EnsureMediaKeysStorageDirectory(WebCore::FrameIdentifier frameID)
+ 
+ #if PLATFORM(WIN)
+-    CreateAudioOutput(uint64_t identifier, uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle ring)
++    CreateAudioOutput(uint64_t identifier, uint32_t sampleRate, uint32_t channels, bool shortDelay, WebCore::SharedMemory::Handle ring)
+     StartAudioOutput(uint64_t identifier)
+     StopAudioOutput(uint64_t identifier)
+     FlushAudioOutput(uint64_t identifier, uint64_t generation)
+diff --git a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp
+index 8de966c0fa..45e77a51fa 100644
+--- a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp
++++ b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp
+@@ -37,6 +37,8 @@ namespace WebKit {
+ 
+ // The device buffer: 100 ms, in 100 ns units.
+ static constexpr REFERENCE_TIME deviceBufferDuration = 1000000;
++// Web Audio: the shortest Windows gives, about 20 ms.
++static constexpr REFERENCE_TIME shortDeviceBufferDuration = 0;
+ static constexpr DWORD idleWakeMilliseconds = 50;
+ 
+ // Crisp's entry in Windows' volume mixer. Its volume belongs to the user and is never set here. Not the default
+@@ -60,19 +62,20 @@ public:
+     }
+ };
+ 
+-std::unique_ptr<WebAudioOutputProxyWin> WebAudioOutputProxyWin::create(uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle&& handle)
++std::unique_ptr<WebAudioOutputProxyWin> WebAudioOutputProxyWin::create(uint32_t sampleRate, uint32_t channels, bool shortDelay, WebCore::SharedMemory::Handle&& handle)
+ {
+     if (sampleRate < audioOutputRingMinimumSampleRate || sampleRate > audioOutputRingMaximumSampleRate || !channels || channels > audioOutputRingMaximumChannels)
+         return nullptr;
+     RefPtr memory = WebCore::SharedMemory::map(WTF::move(handle), WebCore::SharedMemory::Protection::ReadWrite);
+     if (!memory || memory->size() < audioOutputRingSize(sampleRate, channels))
+         return nullptr;
+-    return std::unique_ptr<WebAudioOutputProxyWin>(new WebAudioOutputProxyWin(sampleRate, channels, memory.releaseNonNull()));
++    return std::unique_ptr<WebAudioOutputProxyWin>(new WebAudioOutputProxyWin(sampleRate, channels, shortDelay, memory.releaseNonNull()));
+ }
+ 
+-WebAudioOutputProxyWin::WebAudioOutputProxyWin(uint32_t sampleRate, uint32_t channels, Ref<WebCore::SharedMemory>&& memory)
++WebAudioOutputProxyWin::WebAudioOutputProxyWin(uint32_t sampleRate, uint32_t channels, bool shortDelay, Ref<WebCore::SharedMemory>&& memory)
+     : m_sampleRate(sampleRate)
+     , m_channels(channels)
++    , m_shortDelay(shortDelay)
+     , m_capacityFrames(audioOutputRingCapacityFrames(sampleRate))
+     , m_memory(WTF::move(memory))
+ {
+@@ -139,6 +142,9 @@ void WebAudioOutputProxyWin::post(Command command)
+ void WebAudioOutputProxyWin::run()
+ {
+     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
++    // It only copies samples, every 10 ms, and has about that long to do it.
++    if (m_shortDelay)
++        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+     if (!openDevice())
+         header().state.store(static_cast<uint32_t>(AudioOutputRingState::Failed), std::memory_order_release);
+     else
+@@ -223,7 +229,7 @@ bool WebAudioOutputProxyWin::openDevice()
+ 
+     // The audio engine converts the stream's rate and channels to the device's.
+     DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+-    if (FAILED(device->client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, deviceBufferDuration, 0, &format.Format, &audioSession)))
++    if (FAILED(device->client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, m_shortDelay ? shortDeviceBufferDuration : deviceBufferDuration, 0, &format.Format, &audioSession)))
+         return false;
+     device->event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+     if (!device->event || FAILED(device->client->SetEventHandle(device->event)))
+@@ -254,6 +260,9 @@ void WebAudioOutputProxyWin::fill()
+         return;
+     }
+ 
++    if (m_running && !padding)
++        header().timesDry.store(++m_timesDry, std::memory_order_relaxed);
++
+     // Untrusted: a count that runs backwards or past the ring means a broken page process; play
+     // nothing until it makes sense again.
+     uint64_t written = header().writtenFrames.load(std::memory_order_acquire);
+diff --git a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h
+index 93e4a56f95..3a88bdc38a 100644
+--- a/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h
++++ b/Source/WebKit/UIProcess/win/WebAudioOutputProxyWin.h
+@@ -42,7 +42,7 @@ class WebAudioOutputProxyWin {
+     WTF_DEPRECATED_MAKE_FAST_ALLOCATED(WebAudioOutputProxyWin);
+ public:
+     // Null if the arguments do not describe a valid ring.
+-    static std::unique_ptr<WebAudioOutputProxyWin> create(uint32_t sampleRate, uint32_t channels, WebCore::SharedMemory::Handle&&);
++    static std::unique_ptr<WebAudioOutputProxyWin> create(uint32_t sampleRate, uint32_t channels, bool shortDelay, WebCore::SharedMemory::Handle&&);
+     ~WebAudioOutputProxyWin();
+ 
+     void start();
+@@ -51,7 +51,7 @@ public:
+     void setVolume(float);
+ 
+ private:
+-    WebAudioOutputProxyWin(uint32_t sampleRate, uint32_t channels, Ref<WebCore::SharedMemory>&&);
++    WebAudioOutputProxyWin(uint32_t sampleRate, uint32_t channels, bool shortDelay, Ref<WebCore::SharedMemory>&&);
+ 
+     enum class CommandType : uint8_t { Start, Stop, Flush, Volume, Quit };
+     struct Command {
+@@ -73,6 +73,7 @@ private:
+ 
+     const uint32_t m_sampleRate;
+     const uint32_t m_channels;
++    const bool m_shortDelay;
+     const uint64_t m_capacityFrames;
+     const Ref<WebCore::SharedMemory> m_memory;
+     RefPtr<Thread> m_thread;
+@@ -86,6 +87,7 @@ private:
+     struct Device;
+     std::unique_ptr<Device> m_device;
+     bool m_running { false };
++    uint32_t m_timesDry { 0 };
+     float m_volume { 1 };
+     float m_appliedVolume { 1 };
+     uint64_t m_readFrames { 0 };
+diff --git a/Source/WebKit/WebProcess/GPU/media/RemoteAudioDestinationProxy.cpp b/Source/WebKit/WebProcess/GPU/media/RemoteAudioDestinationProxy.cpp
+index bc6da887f5..0fd2be7034 100644
+--- a/Source/WebKit/WebProcess/GPU/media/RemoteAudioDestinationProxy.cpp
++++ b/Source/WebKit/WebProcess/GPU/media/RemoteAudioDestinationProxy.cpp
+@@ -26,7 +26,7 @@
+ #include "config.h"
+ #include "RemoteAudioDestinationProxy.h"
+ 
+-#if ENABLE(GPU_PROCESS) && ENABLE(WEB_AUDIO)
++#if ENABLE(GPU_PROCESS) && ENABLE(WEB_AUDIO) && !PLATFORM(WIN)
+ 
+ #include "GPUConnectionToWebProcess.h"
+ #include "Logging.h"
+diff --git a/Source/WebKit/WebProcess/GPU/media/RemoteAudioDestinationProxy.h b/Source/WebKit/WebProcess/GPU/media/RemoteAudioDestinationProxy.h
+index 74a3edad87..537371e7af 100644
+--- a/Source/WebKit/WebProcess/GPU/media/RemoteAudioDestinationProxy.h
++++ b/Source/WebKit/WebProcess/GPU/media/RemoteAudioDestinationProxy.h
+@@ -25,7 +25,7 @@
+ 
+ #pragma once
+ 
+-#if ENABLE(GPU_PROCESS) && ENABLE(WEB_AUDIO)
++#if ENABLE(GPU_PROCESS) && ENABLE(WEB_AUDIO) && !PLATFORM(WIN)
+ 
+ #include "Connection.h"
+ #include "GPUProcessConnection.h"
+diff --git a/Source/WebKit/WebProcess/GPU/media/WebMediaStrategy.cpp b/Source/WebKit/WebProcess/GPU/media/WebMediaStrategy.cpp
+index 11a9f97d3c..6b05158474 100644
+--- a/Source/WebKit/WebProcess/GPU/media/WebMediaStrategy.cpp
++++ b/Source/WebKit/WebProcess/GPU/media/WebMediaStrategy.cpp
+@@ -62,7 +62,8 @@ WebMediaStrategy::~WebMediaStrategy() = default;
+ Ref<WebCore::AudioDestination> WebMediaStrategy::createAudioDestination(const WebCore::AudioDestinationCreationOptions& options)
+ {
+     ASSERT(isMainRunLoop());
+-#if ENABLE(GPU_PROCESS)
++    // On Windows the page process makes the sound and the browser process plays it.
++#if ENABLE(GPU_PROCESS) && !PLATFORM(WIN)
+     if (m_useGPUProcess)
+         return WebCore::SharedAudioDestination::create(options, [] (auto& options) {
+             return RemoteAudioDestinationProxy::create(options);
+diff --git a/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.cpp b/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.cpp
+index be24683a3b..efebc49d28 100644
+--- a/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.cpp
++++ b/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.cpp
+@@ -43,7 +43,7 @@ template<typename Message> static void sendToBrowserProcess(Message&& message)
+         connection->send(std::forward<Message>(message), 0);
+ }
+ 
+-RefPtr<WebCore::MediaFoundationAudioOutput> WebMediaAudioOutputWin::create(uint32_t sampleRate, uint32_t channels)
++RefPtr<WebCore::MediaFoundationAudioOutput> WebMediaAudioOutputWin::create(uint32_t sampleRate, uint32_t channels, Delay delay)
+ {
+     if (sampleRate < audioOutputRingMinimumSampleRate || sampleRate > audioOutputRingMaximumSampleRate || !channels || channels > audioOutputRingMaximumChannels)
+         return nullptr;
+@@ -54,12 +54,13 @@ RefPtr<WebCore::MediaFoundationAudioOutput> WebMediaAudioOutputWin::create(uint3
+     if (!handle)
+         return nullptr;
+     uint64_t identifier = ++lastAudioOutputIdentifier;
+-    sendToBrowserProcess(Messages::WebProcessProxy::CreateAudioOutput(identifier, sampleRate, channels, WTF::move(*handle)));
+-    return adoptRef(*new WebMediaAudioOutputWin(identifier, channels, audioOutputRingCapacityFrames(sampleRate), memory.releaseNonNull()));
++    sendToBrowserProcess(Messages::WebProcessProxy::CreateAudioOutput(identifier, sampleRate, channels, delay == Delay::Short, WTF::move(*handle)));
++    return adoptRef(*new WebMediaAudioOutputWin(identifier, sampleRate, channels, audioOutputRingCapacityFrames(sampleRate), memory.releaseNonNull()));
+ }
+ 
+-WebMediaAudioOutputWin::WebMediaAudioOutputWin(uint64_t identifier, uint32_t channels, uint64_t capacityFrames, Ref<WebCore::SharedMemory>&& memory)
++WebMediaAudioOutputWin::WebMediaAudioOutputWin(uint64_t identifier, uint32_t sampleRate, uint32_t channels, uint64_t capacityFrames, Ref<WebCore::SharedMemory>&& memory)
+     : m_identifier(identifier)
++    , m_sampleRate(sampleRate)
+     , m_channels(channels)
+     , m_capacityFrames(capacityFrames)
+     , m_memory(WTF::move(memory))
+@@ -93,7 +94,9 @@ size_t WebMediaAudioOutputWin::writableFramesLocked() const
+         return 0;
+     uint64_t read = header().readFrames.load(std::memory_order_acquire);
+     uint64_t queued = m_writtenFrames >= read ? m_writtenFrames - read : 0;
+-    return m_capacityFrames - std::min(queued, m_capacityFrames);
++    // What the device holds and has not played yet stays in the ring for readTapped().
++    uint64_t usable = m_capacityFrames - m_sampleRate / 5;
++    return usable - std::min(queued, usable);
+ }
+ 
+ size_t WebMediaAudioOutputWin::writableFrames()
+@@ -102,14 +105,19 @@ size_t WebMediaAudioOutputWin::writableFrames()
+     return writableFramesLocked();
+ }
+ 
++std::span<float> WebMediaAudioOutputWin::ring() const
++{
++    auto bytes = m_memory->mutableSpan().subspan(sizeof(AudioOutputRingHeader), m_capacityFrames * m_channels * sizeof(float));
++    return unsafeMakeSpan(reinterpret_cast<float*>(bytes.data()), m_capacityFrames * m_channels);
++}
++
+ size_t WebMediaAudioOutputWin::write(std::span<const float> interleavedFrames)
+ {
+     Locker locker { m_lock };
+     uint64_t frames = std::min<uint64_t>(interleavedFrames.size() / m_channels, writableFramesLocked());
+     if (!frames)
+         return 0;
+-    auto ringBytes = m_memory->mutableSpan().subspan(sizeof(AudioOutputRingHeader), m_capacityFrames * m_channels * sizeof(float));
+-    auto ring = unsafeMakeSpan(reinterpret_cast<float*>(ringBytes.data()), m_capacityFrames * m_channels);
++    auto ring = this->ring();
+     uint64_t start = m_writtenFrames % m_capacityFrames;
+     uint64_t first = std::min(frames, m_capacityFrames - start);
+     memcpySpan(ring.subspan(start * m_channels, first * m_channels), interleavedFrames.first(first * m_channels));
+@@ -137,13 +145,81 @@ uint64_t WebMediaAudioOutputWin::writtenFrames()
+     return m_writtenFrames - m_flushStart;
+ }
+ 
++size_t WebMediaAudioOutputWin::queuedFrames()
++{
++    Locker locker { m_lock };
++    uint64_t read = header().readFrames.load(std::memory_order_acquire);
++    return m_writtenFrames >= read ? m_writtenFrames - read : 0;
++}
++
++uint32_t WebMediaAudioOutputWin::timesDry()
++{
++    return header().timesDry.load(std::memory_order_relaxed);
++}
++
++bool WebMediaAudioOutputWin::hasFailed()
++{
++    return header().state.load(std::memory_order_acquire) == static_cast<uint32_t>(AudioOutputRingState::Failed);
++}
++
++void WebMediaAudioOutputWin::setTapped(bool tapped)
++{
++    float volume;
++    {
++        Locker locker { m_lock };
++        if (m_tapped == tapped)
++            return;
++        m_tapped = tapped;
++        m_tapPosition = std::nullopt;
++        volume = m_tapped ? 0 : m_volume;
++    }
++    sendToBrowserProcess(Messages::WebProcessProxy::SetAudioOutputVolume(m_identifier, volume));
++}
++
++size_t WebMediaAudioOutputWin::readTapped(std::span<float> interleavedFrames)
++{
++    Locker locker { m_lock };
++    if (!m_tapped || !m_running || !isReadyLocked())
++        return 0;
++    // Web Audio is heard about 40 ms after it reads. The device's count moves in steps, so the reading goes on by itself
++    // and only jumps when it is far off: when one of the two was held up. It begins with the first sample there is, before
++    // the device does, so that no beginning of a sound is lost, and goes on where it was after a pause.
++    uint64_t played = header().playedFrames.load(std::memory_order_acquire);
++    uint64_t target = played + m_sampleRate / 25;
++    uint64_t tolerance = m_sampleRate / 20;
++    if (!m_tapPosition)
++        m_tapPosition = std::max(played, m_flushStart);
++    else if (*m_tapPosition > target + tolerance || *m_tapPosition + tolerance < target)
++        m_tapPosition = target;
++    uint64_t position = *m_tapPosition;
++    if (position >= m_writtenFrames || position + m_capacityFrames < m_writtenFrames || position < m_flushStart)
++        return 0;
++    uint64_t frames = std::min<uint64_t>(interleavedFrames.size() / m_channels, m_writtenFrames - position);
++    auto ring = this->ring();
++    for (uint64_t frame = 0; frame < frames; ++frame) {
++        auto source = ring.subspan((position + frame) % m_capacityFrames * m_channels, m_channels);
++        for (uint32_t channel = 0; channel < m_channels; ++channel)
++            interleavedFrames[frame * m_channels + channel] = source[channel] * m_volume;
++    }
++    m_tapPosition = position + frames;
++    return frames;
++}
++
+ void WebMediaAudioOutputWin::start()
+ {
++    {
++        Locker locker { m_lock };
++        m_running = true;
++    }
+     sendToBrowserProcess(Messages::WebProcessProxy::StartAudioOutput(m_identifier));
+ }
+ 
+ void WebMediaAudioOutputWin::stop()
+ {
++    {
++        Locker locker { m_lock };
++        m_running = false;
++    }
+     sendToBrowserProcess(Messages::WebProcessProxy::StopAudioOutput(m_identifier));
+ }
+ 
+@@ -154,12 +230,19 @@ void WebMediaAudioOutputWin::flush()
+         Locker locker { m_lock };
+         generation = ++m_generation;
+         m_flushStart = m_writtenFrames;
++        m_tapPosition = std::nullopt;
+     }
+     sendToBrowserProcess(Messages::WebProcessProxy::FlushAudioOutput(m_identifier, generation));
+ }
+ 
+ void WebMediaAudioOutputWin::setVolume(float volume)
+ {
++    {
++        Locker locker { m_lock };
++        m_volume = volume;
++        if (m_tapped)
++            return;
++    }
+     sendToBrowserProcess(Messages::WebProcessProxy::SetAudioOutputVolume(m_identifier, volume));
+ }
+ 
+diff --git a/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.h b/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.h
+index f6044ddecf..d3af9217c5 100644
+--- a/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.h
++++ b/Source/WebKit/WebProcess/win/WebMediaAudioOutputWin.h
+@@ -39,7 +39,7 @@ struct AudioOutputRingHeader;
+ // browser process plays them (WebAudioOutputProxyWin).
+ class WebMediaAudioOutputWin final : public WebCore::MediaFoundationAudioOutput {
+ public:
+-    static RefPtr<WebCore::MediaFoundationAudioOutput> create(uint32_t sampleRate, uint32_t channels);
++    static RefPtr<WebCore::MediaFoundationAudioOutput> create(uint32_t sampleRate, uint32_t channels, Delay);
+     ~WebMediaAudioOutputWin();
+ 
+     size_t writableFrames() final;
+@@ -47,6 +47,11 @@ public:
+     bool isReady() final;
+     std::optional<uint64_t> playedFrames() final;
+     uint64_t writtenFrames() final;
++    size_t queuedFrames() final;
++    uint32_t timesDry() final;
++    bool hasFailed() final;
++    size_t readTapped(std::span<float>) final;
++    void setTapped(bool) final;
+ 
+     void start() final;
+     void stop() final;
+@@ -54,13 +59,15 @@ public:
+     void setVolume(float) final;
+ 
+ private:
+-    WebMediaAudioOutputWin(uint64_t identifier, uint32_t channels, uint64_t capacityFrames, Ref<WebCore::SharedMemory>&&);
++    WebMediaAudioOutputWin(uint64_t identifier, uint32_t sampleRate, uint32_t channels, uint64_t capacityFrames, Ref<WebCore::SharedMemory>&&);
+ 
+     AudioOutputRingHeader& header() const;
+     bool isReadyLocked() const WTF_REQUIRES_LOCK(m_lock);
+     size_t writableFramesLocked() const WTF_REQUIRES_LOCK(m_lock);
++    std::span<float> ring() const;
+ 
+     const uint64_t m_identifier;
++    const uint32_t m_sampleRate;
+     const uint32_t m_channels;
+     const uint64_t m_capacityFrames;
+     const Ref<WebCore::SharedMemory> m_memory;
+@@ -69,6 +76,11 @@ private:
+     uint64_t m_writtenFrames WTF_GUARDED_BY_LOCK(m_lock) { 0 };
+     uint64_t m_flushStart WTF_GUARDED_BY_LOCK(m_lock) { 0 };
+     uint64_t m_generation WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    bool m_running WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_tapped WTF_GUARDED_BY_LOCK(m_lock) { false };
++    float m_volume WTF_GUARDED_BY_LOCK(m_lock) { 1 };
++    // The next frame Web Audio reads.
++    std::optional<uint64_t> m_tapPosition WTF_GUARDED_BY_LOCK(m_lock);
+ };
+ 
+ } // namespace WebKit
+diff --git a/Source/cmake/OptionsWin.cmake b/Source/cmake/OptionsWin.cmake
+index e1353d5c22..e842c9add3 100644
+--- a/Source/cmake/OptionsWin.cmake
++++ b/Source/cmake/OptionsWin.cmake
+@@ -88,7 +88,7 @@ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_WEBASSEMBLY PRIVATE ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_WEBASSEMBLY_BBQJIT PRIVATE ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_WEBASSEMBLY_OMGJIT PRIVATE ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_WEBKIT_OVERFLOW_SCROLLING_CSS_PROPERTY PUBLIC OFF)
+-WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_WEB_AUDIO PUBLIC OFF)
++WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_WEB_AUDIO PUBLIC ON)
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_XSLT PUBLIC ON)
+ 
+ WEBKIT_OPTION_DEFAULT_PORT_VALUE(ENABLE_SMOOTH_SCROLLING PRIVATE OFF)

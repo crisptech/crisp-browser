@@ -777,6 +777,8 @@ fn create_engine(opts: &Options) -> (Ref, Ref, Ref) {
         crate::automation::use_test_net(wk, store);
 
         let preferences = (wk.WKPreferencesCreate)();
+        #[cfg(feature = "automation")]
+        crate::automation::free_sound(wk, preferences);
         // Frames from other sites can only be drawn by putting the page together in the GPU process.
         (wk.WKPreferencesSetAcceleratedCompositingEnabled)(preferences, opts.site_isolation);
         let feature = wk.string("SiteIsolationEnabled");

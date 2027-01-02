@@ -1,35 +1,35 @@
 ﻿{
-    "date":  "2027-01-01T08:18:38",
+    "date":  "2027-01-01T21:42:21",
     "checks":  {
                    "local page":  {
                                       "pass":  true,
                                       "title":  "result small:true big:true picture:37 style:123px",
-                                      "ms":  433
+                                      "ms":  411
                                   },
                    "odd names":  {
                                      "pass":  true,
                                      "title":  "result odd",
-                                     "ms":  318
+                                     "ms":  315
                                  },
                    "video":  {
                                  "pass":  true,
                                  "title":  "result plays",
-                                 "ms":  1399
+                                 "ms":  1359
                              },
                    "missing file":  {
                                         "pass":  true,
                                         "title":  "Not loaded: the page could not be loaded",
-                                        "ms":  332
+                                        "ms":  315
                                     },
                    "folder":  {
                                   "pass":  true,
                                   "title":  "Not loaded: the page could not be loaded",
-                                  "ms":  292
+                                  "ms":  314
                               },
                    "web page":  {
                                     "pass":  true,
                                     "title":  "result refused",
-                                    "ms":  330
+                                    "ms":  344
                                 }
                },
     "passed":  6,

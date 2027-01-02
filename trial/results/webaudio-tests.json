@@ -1,0 +1,2853 @@
+{
+ "date": "2027-01-02T02:38:27.480Z",
+ "summary": {
+  "pages": 301,
+  "pagesAllPassed": 258,
+  "checks": 4616,
+  "passed": 4422,
+  "percent": 95.8,
+  "passOnMacFailHere": 28,
+  "pagesNotFinished": 10,
+  "seconds": 27
+ },
+ "missing": [
+  "common/dispatcher/dispatcher.js",
+  "common/get-host-info.sub.js",
+  "common/utils.js",
+  "html/browsers/browsing-the-web/back-forward-cache/resources/helper.sub.js",
+  "interfaces/cssom.idl",
+  "interfaces/dom.idl",
+  "interfaces/html.idl",
+  "interfaces/mediacapture-streams.idl",
+  "interfaces/uievents.idl",
+  "interfaces/webaudio.idl",
+  "media/sound_5.oga",
+  "resources/WebIDLParser.js",
+  "resources/testdriver-vendor.js",
+  "resources/testdriver.js"
+ ],
+ "results": {
+  "webaudio/historical.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/idlharness.https.window.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "idl_test setup",
+     "message": "promise_test: Unhandled rejection with value: object \"Error fetching /interfaces/webaudio.idl.\"",
+     "mac": true
+    }
+   ],
+   "expected": 1136
+  },
+  "webaudio/the-audio-api/media-playback-while-not-visible-permission-policy/interrupt-when-created-hidden.tentative.sub.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "null null: AudioContext in an iframe created hidden should be interrupted (visibility=null)",
+     "message": "step_wait_func: waiting for AudioContext to be interrupted Timed out waiting on condition",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/media-playback-while-not-visible-permission-policy/interrupt-when-hidden.tentative.sub.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "null null: hide/show an iframe with a running AudioContext (visibility=null)",
+     "message": "step_wait_func: waiting for AudioContext to be interrupted Timed out waiting on condition",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/media-playback-while-not-visible-permission-policy/resume-while-hidden.tentative.sub.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "null null: resume() a suspended AudioContext while its iframe is hidden (visibility=null)",
+     "message": "step_wait_func: waiting for AudioContext to be interrupted after resume Timed out waiting on condition",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/media-playback-while-not-visible-permission-policy/suspended-hide-show.tentative.sub.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/media-playback-while-not-visible-permission-policy/viewport.tentative.sub.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/processing-model/cycle-without-delay.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Test that cycles that don't contain a DelayNode are muted",
+     "message": "assert_true: expected true got false",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/processing-model/delay-time-clamping.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Test that a DelayNode allows a feedback loop of a single rendering quantum",
+     "message": "assert_equals: Silent audio found instead of a delayed impulse expected 1 but got 0",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/processing-model/feedback-delay-time.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Test that a DelayNode allows a feedback loop of a single rendering quantum",
+     "message": "assert_equals: Silent audio found instead of a delayed impulse expected 1 but got 0",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/rendersizehint-smoke-tests.https.html": {
+   "state": "ok",
+   "passed": 45,
+   "failed": [
+    {
+     "name": "OscillatorNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "AudioBufferSourceNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "ConstantSourceNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "GainNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "BiquadFilterNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "DelayNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "DynamicsCompressorNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "WaveShaperNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "PannerNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "StereoPannerNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "AnalyserNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "IIRFilterNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "ConvolverNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "ChannelMergerNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    },
+    {
+     "name": "ChannelSplitterNode smoke test at 768000Hz & hint 256",
+     "message": "promise_test: Unhandled rejection with value: object \"NotSupportedError: sampleRate is not in range\"",
+     "mac": false
+    }
+   ],
+   "expected": 45
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/analysernode-rendersizehint.https.html": {
+   "state": "ok",
+   "passed": 10,
+   "failed": [],
+   "expected": 10
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/ctor-analyser.html": {
+   "state": "ok",
+   "passed": 78,
+   "failed": [],
+   "expected": 78
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/realtimeanalyser-basic.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/realtimeanalyser-fft-scaling.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/realtimeanalyser-fft-sizing.html": {
+   "state": "ok",
+   "passed": 43,
+   "failed": [],
+   "expected": 43
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/test-analyser-gain.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/test-analyser-minimum.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/test-analyser-output.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/test-analyser-resume-after-suspended.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/test-analyser-scale.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-analysernode-interface/test-analysernode.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audiobuffer-interface/acquire-the-content.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [
+    {
+     "name": "AudioBufferSourceNode setter set with non-null buffer",
+     "message": "assert_true: Invalid value at index 0, expected close to 1.0, found 0.5 when reading back expected true got false",
+     "mac": false
+    },
+    {
+     "name": "AudioBufferSourceNode buffer setter set with null",
+     "message": "assert_true: Invalid value at index 0, expected close to 1.0, found 0.5 when reading back expected true got false",
+     "mac": false
+    }
+   ],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html": {
+   "state": "ok",
+   "passed": 62,
+   "failed": [],
+   "expected": 62
+  },
+  "webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-getChannelData.html": {
+   "state": "ok",
+   "passed": 13,
+   "failed": [],
+   "expected": 13
+  },
+  "webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-reuse.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffer-interface/ctor-audiobuffer.html": {
+   "state": "ok",
+   "passed": 62,
+   "failed": [],
+   "expected": 62
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/active-processing.https.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-basic.html": {
+   "state": "ok",
+   "passed": 18,
+   "failed": [],
+   "expected": 18
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-channels.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-duration-loop-playbackrate.html": {
+   "state": "ok",
+   "passed": 6,
+   "failed": [],
+   "expected": 6
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-duration-loop.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-ended.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-grain.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-loop-continuous.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-loop-short-duration.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-multi-channels.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-null.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-one-sample-loop.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-output-channel-count.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-playbackrate-dynamic-direction.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-playbackrate-negative.html": {
+   "state": "ok",
+   "passed": 15,
+   "failed": [],
+   "expected": 15
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-playbackrate-zero.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-reverse-long-buffer.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-start-null-buffer.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiobuffersource-start.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiosource-onended.html": {
+   "state": "ok",
+   "passed": 4,
+   "failed": [],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/audiosource-time-limits.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/buffer-resampling.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/ctor-audiobuffersource.html": {
+   "state": "ok",
+   "passed": 44,
+   "failed": [],
+   "expected": 44
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/looped-constant-buffer.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/note-grain-on-play.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/note-grain-on-timing.html": {
+   "state": "ok",
+   "passed": 111,
+   "failed": [],
+   "expected": 111
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/sample-accurate-scheduling.html": {
+   "state": "ok",
+   "passed": 18,
+   "failed": [],
+   "expected": 18
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/sub-sample-buffer-stitching.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audiobuffersourcenode-interface/sub-sample-scheduling.html": {
+   "state": "ok",
+   "passed": 51,
+   "failed": [],
+   "expected": 51
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-detached-execution-context.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-getoutputtimestamp-cross-realm.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-getoutputtimestamp.html": {
+   "state": "ok",
+   "passed": 10,
+   "failed": [],
+   "expected": 10
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-not-fully-active.html": {
+   "state": "error",
+   "passed": 0,
+   "failed": [],
+   "expected": 10,
+   "message": "ReferenceError: Can't find variable: get_host_info"
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-playbackstats.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Test that the stats increase during playback",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: undefined is not an object (evaluating 'stats.totalDuration')\"",
+     "mac": false
+    },
+    {
+     "name": "Test that toJSON reflects the current stats",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: undefined is not an object (evaluating 'stats.totalDuration')\"",
+     "mac": false
+    },
+    {
+     "name": "Test PlaybackStats.resetLatency()",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: undefined is not an object (evaluating 'stats.totalDuration')\"",
+     "mac": false
+    },
+    {
+     "name": "Test that stats are unchanged within the same execution cycle.",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: undefined is not an object (evaluating 'stats.totalDuration')\"",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-rendersizehint.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "AudioContext with no hint hint",
+     "message": "assert_equals: renderQuantumSize with no hint hint expected (number) 128 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext with \"default\" hint",
+     "message": "assert_equals: renderQuantumSize with \"default\" hint expected (number) 128 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext with \"hardware\" hint",
+     "message": "assert_greater_than: renderQuantumSize with \"hardware\" hint expected a number but got a \"undefined\"",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 1",
+     "message": "assert_equals: renderQuantumSize should be exactly 1 expected (number) 1 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 13",
+     "message": "assert_equals: renderQuantumSize should be exactly 13 expected (number) 13 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 127",
+     "message": "assert_equals: renderQuantumSize should be exactly 127 expected (number) 127 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 129",
+     "message": "assert_equals: renderQuantumSize should be exactly 129 expected (number) 129 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 256",
+     "message": "assert_equals: renderQuantumSize should be exactly 256 expected (number) 256 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 500",
+     "message": "assert_equals: renderQuantumSize should be exactly 500 expected (number) 500 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 16383",
+     "message": "assert_equals: renderQuantumSize should be exactly 16383 expected (number) 16383 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 3000, renderSizeHint 18000",
+     "message": "assert_equals: renderQuantumSize should be exactly 18000 expected (number) 18000 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 288000",
+     "message": "assert_equals: renderQuantumSize should be exactly 288000 expected (number) 288000 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Honored Exactly]: sampleRate 44100.1, renderSizeHint 264600",
+     "message": "assert_equals: renderQuantumSize should be exactly 264600 expected (number) 264600 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Throws Exception]: sampleRate 48000, renderSizeHint 0",
+     "message": "assert_throws_dom: function \"() => {\n        if (isOffline) {\n          new OfflineAudioContext(\n              {\n                length: OFFLINE_CONTEXT_LENGTH,\n                sampleRate,\n                renderSizeHint: hint\n              });\n        } else {\n          new AudioContext({ sampleRate",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Throws Exception]: sampleRate 3000, renderSizeHint 18001",
+     "message": "assert_throws_dom: function \"() => {\n        if (isOffline) {\n          new OfflineAudioContext(\n              {\n                length: OFFLINE_CONTEXT_LENGTH,\n                sampleRate,\n                renderSizeHint: hint\n              });\n        } else {\n          new AudioContext({ sampleRate",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Throws Exception]: sampleRate 48000, renderSizeHint 288001",
+     "message": "assert_throws_dom: function \"() => {\n        if (isOffline) {\n          new OfflineAudioContext(\n              {\n                length: OFFLINE_CONTEXT_LENGTH,\n                sampleRate,\n                renderSizeHint: hint\n              });\n        } else {\n          new AudioContext({ sampleRate",
+     "mac": false
+    },
+    {
+     "name": "AudioContext [Throws Exception]: sampleRate 48000, renderSizeHint -1",
+     "message": "assert_throws_dom: function \"() => {\n        if (isOffline) {\n          new OfflineAudioContext(\n              {\n                length: OFFLINE_CONTEXT_LENGTH,\n                sampleRate,\n                renderSizeHint: hint\n              });\n        } else {\n          new AudioContext({ sampleRate",
+     "mac": false
+    },
+    {
+     "name": "Base latency scales with render quantum size",
+     "message": "assert_greater_than: Large quantum should increase latency expected a number greater than 0.0026666666666666666 but got 0.0026666666666666666",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-sinkid-constructor.https.html": {
+   "state": "error",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Setting sinkId to the empty string at construction should succeed.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "Setting sinkId with a valid device identifier at construction should succeed.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "Setting sinkId with an AudioSinkOptions at construction should succeed.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "Invalid sinkId argument with a wrong type should throw an appropriate exception.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "Invalid sinkId argument with a wrong ID should dispatch an onerror event.",
+     "message": "",
+     "mac": true
+    }
+   ],
+   "expected": 5,
+   "message": "TypeError: undefined is not an object (evaluating 'navigator.mediaDevices.getUserMedia')"
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-sinkid-setsinkid.https.html": {
+   "state": "error",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "default AudioContext.sinkId should be the empty string.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "setSinkId() with a valid device identifier and setting the same ID should succeed.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "setSinkId() with AudioSinkOptions.type of \"none\" and setting the same option should succeed.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "setSinkId() should fail with TypeError on an invalid AudioSinkOptions.type value.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "setSinkId() should fail with NotFoundError on an invalid device identifier.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "setSinkId() should fail with InvalidStateError when calling from a stopped AudioContext.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "setSinkId() should fail with InvalidStateError when calling from a detached document.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "pending setSinkId() should be rejected with InvalidStateError when AudioContext is closed.",
+     "message": "",
+     "mac": true
+    }
+   ],
+   "expected": 8,
+   "message": "TypeError: undefined is not an object (evaluating 'navigator.mediaDevices.getUserMedia')"
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-sinkid-state-change.https.html": {
+   "state": "error",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Calling setSinkId() on a suspended AudioContext should fire only sink change events.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "Calling setSinkId() on a running AudioContext should fire both state and sink change events.",
+     "message": "",
+     "mac": true
+    },
+    {
+     "name": "setSinkId() promise should resolve before the sinkchange event is fired.",
+     "message": "",
+     "mac": true
+    }
+   ],
+   "expected": 3,
+   "message": "TypeError: undefined is not an object (evaluating 'navigator.mediaDevices.getUserMedia')"
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-state-change-after-close.http.window.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-suspend-resume-close.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [
+    {
+     "name": "testOfflineAudioContext",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: new AudioContext().createMediaStreamDestination is not a function. (In 'new AudioContext().createMediaStreamDestination()', 'new AudioContext().createMediaStreamDestination' is undefined)\"",
+     "mac": true
+    },
+    {
+     "name": "testAudioContext",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: new AudioContext().createMediaStreamDestination is not a function. (In 'new AudioContext().createMediaStreamDestination()', 'new AudioContext().createMediaStreamDestination' is undefined)\"",
+     "mac": false
+    },
+    {
+     "name": "testMultiContextOutput",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: ac1.createMediaStreamDestination is not a function. (In 'ac1.createMediaStreamDestination()', 'ac1.createMediaStreamDestination' is undefined)\"",
+     "mac": false
+    },
+    {
+     "name": "testMultiContextInput",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: ac1.createMediaStreamDestination is not a function. (In 'ac1.createMediaStreamDestination()', 'ac1.createMediaStreamDestination' is undefined)\"",
+     "mac": false
+    }
+   ],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontext-suspend-resume.html": {
+   "state": "ok",
+   "passed": 4,
+   "failed": [],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/audiocontextoptions.html": {
+   "state": "ok",
+   "passed": 37,
+   "failed": [
+    {
+     "name": "X context = new AudioContext({sampleRate: 768000}) incorrectly threw NotSupportedError: \"sampleRate is not in range\".",
+     "message": "assert_true: expected true got false",
+     "mac": false
+    },
+    {
+     "name": "X sampleRate inrange is not equal to 768000. Got 3000.",
+     "message": "assert_true: expected true got false",
+     "mac": false
+    },
+    {
+     "name": "< [test-audiocontextoptions-sampleRate] 2 out of 10 assertions were failed.",
+     "message": "assert_true: expected true got false",
+     "mac": false
+    },
+    {
+     "name": "# AUDIT TASK RUNNER FINISHED: 1 out of 3 tasks were failed.",
+     "message": "assert_true: expected true got false",
+     "mac": false
+    }
+   ],
+   "expected": 37
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/callback-detached-buffer.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/constructor-allowed-to-start.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "AudioContext state around \"allowed to start\" in constructor",
+     "message": "ReferenceError: Can't find variable: test_driver",
+     "mac": true
+    }
+   ],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/context-time-monotonic-on-setsinkid.https.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "currentTime and getOutputTimestamp().contextTime should not reset after setSinkId",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: undefined is not an object (evaluating 'navigator.mediaDevices.enumerateDevices')\"",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/processing-after-resume.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/promise-methods-after-discard.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/suspend-after-construct.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-audiocontext-interface/suspend-with-navigation.html": {
+   "state": "error",
+   "passed": 0,
+   "failed": [],
+   "expected": 1,
+   "message": "ReferenceError: Can't find variable: runBfcacheTest"
+  },
+  "webaudio/the-audio-api/the-audionode-interface/audionode-channel-rules.html": {
+   "state": "ok",
+   "passed": 178,
+   "failed": [],
+   "expected": 178
+  },
+  "webaudio/the-audio-api/the-audionode-interface/audionode-connect-method-chaining.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [
+    {
+     "name": "Verify connect() method chaining for MediaElementSourceNode and MediaStreamSourceNode",
+     "message": "audioContext.createMediaStreamDestination is not a function. (In 'audioContext.createMediaStreamDestination()', 'audioContext.createMediaStreamDestination' is undefined)",
+     "mac": true
+    }
+   ],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-audionode-interface/audionode-connect-order.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audionode-interface/audionode-connect-return-value.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audionode-interface/audionode-disconnect-audioparam.html": {
+   "state": "ok",
+   "passed": 21,
+   "failed": [],
+   "expected": 21
+  },
+  "webaudio/the-audio-api/the-audionode-interface/audionode-disconnect.html": {
+   "state": "ok",
+   "passed": 40,
+   "failed": [],
+   "expected": 40
+  },
+  "webaudio/the-audio-api/the-audionode-interface/audionode-iframe.window.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audionode-interface/audionode.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Basic tests for AudioNode API.",
+     "message": "assert_equals: AudioContext.destination.numberOfOutputs expected 1 but got 0",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-audionode-interface/channel-mode-interp-basic.html": {
+   "state": "ok",
+   "passed": 13,
+   "failed": [],
+   "expected": 13
+  },
+  "webaudio/the-audio-api/the-audionode-interface/different-contexts.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/adding-events.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-cancel-and-hold.html": {
+   "state": "ok",
+   "passed": 106,
+   "failed": [],
+   "expected": 106
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-close.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-connect-audioratesignal.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-default-value.window.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-exceptional-values.html": {
+   "state": "ok",
+   "passed": 66,
+   "failed": [],
+   "expected": 66
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-exponentialRampToValueAtTime.html": {
+   "state": "ok",
+   "passed": 6,
+   "failed": [],
+   "expected": 6
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-large-endtime.html": {
+   "state": "ok",
+   "passed": 11,
+   "failed": [],
+   "expected": 11
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-linearRampToValueAtTime.html": {
+   "state": "ok",
+   "passed": 6,
+   "failed": [],
+   "expected": 6
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-method-chaining.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-nominal-range.html": {
+   "state": "ok",
+   "passed": 324,
+   "failed": [
+    {
+     "name": "Executing \"Online createMediaStreamDestination\"",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: onlineContext[c.creator] is not a function. (In 'onlineContext[c.creator](...c.args)', 'onlineContext[c.creator]' is undefined)\"",
+     "mac": true
+    }
+   ],
+   "expected": 327
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-setTargetAtTime.html": {
+   "state": "ok",
+   "passed": 6,
+   "failed": [],
+   "expected": 6
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-setValueAtTime.html": {
+   "state": "ok",
+   "passed": 6,
+   "failed": [],
+   "expected": 6
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-setValueCurve-exceptions.html": {
+   "state": "ok",
+   "passed": 66,
+   "failed": [],
+   "expected": 66
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-setValueCurveAtTime.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-summingjunction.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/audioparam-zero-duration-ramp.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/automation-rate.html": {
+   "state": "ok",
+   "passed": 10,
+   "failed": [],
+   "expected": 10
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/cancel-scheduled-values.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/event-insertion.html": {
+   "state": "ok",
+   "passed": 67,
+   "failed": [],
+   "expected": 67
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/exponentialRamp-special-cases.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-audiobuffersource-connections.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-audioworklet-connections.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-audioworklet.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-biquad-connection.html": {
+   "state": "ok",
+   "passed": 100,
+   "failed": [],
+   "expected": 100
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-biquad.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-connections.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-constant-source.html": {
+   "state": "ok",
+   "passed": 40,
+   "failed": [],
+   "expected": 40
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-delay-connections.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-delay.html": {
+   "state": "ok",
+   "passed": 14,
+   "failed": [],
+   "expected": 14
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-dynamics-compressor-connections.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-gain.html": {
+   "state": "ok",
+   "passed": 14,
+   "failed": [],
+   "expected": 14
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-oscillator-connections.html": {
+   "state": "ok",
+   "passed": 73,
+   "failed": [],
+   "expected": 73
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-oscillator.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-panner-connections.html": {
+   "state": "ok",
+   "passed": 93,
+   "failed": [],
+   "expected": 93
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-panner.html": {
+   "state": "ok",
+   "passed": 14,
+   "failed": [],
+   "expected": 14
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/k-rate-stereo-panner.html": {
+   "state": "ok",
+   "passed": 14,
+   "failed": [],
+   "expected": 14
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/moderate-exponentialRamp.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/nan-param.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/retrospective-exponentialRampToValueAtTime.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/retrospective-linearRampToValueAtTime.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/retrospective-setTargetAtTime.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/retrospective-setValueAtTime.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/retrospective-setValueCurveAtTime.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/set-target-conv.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/setTargetAtTime-after-event-within-block.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [
+    {
+     "name": "setTargetAtTime() after setTargetAtTime()",
+     "message": "assert_approx_equals: scheduled value at startSample2 expected 0.9999999403953552 +/- 5.960464477539063e-8 but got 0",
+     "mac": false
+    }
+   ],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioparam-interface/setValueAtTime-within-block.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-addmodule-resolution.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-audioparam-iterable.https.html": {
+   "state": "ok",
+   "passed": 54,
+   "failed": [],
+   "expected": 54
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-audioparam-range.https.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-audioparam-size.https.html": {
+   "state": "ok",
+   "passed": 15,
+   "failed": [],
+   "expected": 15
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-audioparam.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-denormals.https.window.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-messageport-wasm.https.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-messageport.https.html": {
+   "state": "ok",
+   "passed": 4,
+   "failed": [],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-postmessage-sharedarraybuffer.https.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-registerprocessor-called-on-globalthis.https.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-registerprocessor-constructor.https.window.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-registerprocessor-dynamic.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-rendersizehint.https.html": {
+   "state": "timeout",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Worklet inherits context render quantum size",
+     "message": "Test timed out",
+     "mac": false
+    },
+    {
+     "name": "Worklet process block size matches hint",
+     "message": "",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-suspend.https.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworklet-throw-onmessage.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletglobalscope-creation-time.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletglobalscope-event-timestamp.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletglobalscope-sample-rate.https.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletglobalscope-timing-info.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletnode-automatic-pull.https.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletnode-channel-count.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletnode-construction.https.html": {
+   "state": "ok",
+   "passed": 12,
+   "failed": [],
+   "expected": 12
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletnode-constructor-no-coop-coep.https.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "non cross-origin isolated shared memory clone error in AudioWorkletNodeOptions processorOptions",
+     "message": "assert_throws_dom: SharedArrayBuffer function \"() => {\n    new AudioWorkletNode(context, 'dummy', {\n      processorOptions: {buffer: memory.buffer}\n    });\n  }\" did not throw",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletnode-constructor-options.https.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletnode-disconnected-input.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletnode-lifetime.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletnode-onerror.https.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletnode-output-channel-count.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletprocessor-no-process-function.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletprocessor-options.https.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletprocessor-param-getter-overridden.https.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Test if AudioWorkletProcessor with invalid parameters array getter",
+     "message": "assert_approx_equals: The rendered buffer sample[0] expected 0 +/- 1e-7 but got 1",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletprocessor-process-frozen-array.https.html": {
+   "state": "ok",
+   "passed": 13,
+   "failed": [],
+   "expected": 13
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletprocessor-process-zero-outputs.https.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletprocessor-promises.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/audioworkletprocessor-unconnected-outputs.https.window.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/baseaudiocontext-audioworklet.https.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/extended-audioworkletnode-with-parameters.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/process-getter.https.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/process-parameters.https.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/processor-construction-port.https.html": {
+   "state": "ok",
+   "passed": 4,
+   "failed": [],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/simple-input-output.https.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-audioworklet-interface/suspended-context-messageport.https.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-allpass.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-automation.html": {
+   "state": "ok",
+   "passed": 27,
+   "failed": [],
+   "expected": 27
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-bandpass.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-basic.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-getFrequencyResponse.html": {
+   "state": "ok",
+   "passed": 90,
+   "failed": [],
+   "expected": 90
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-highpass.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-highshelf.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-lowpass.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-lowshelf.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-notch.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-peaking.html": {
+   "state": "ok",
+   "passed": 9,
+   "failed": [],
+   "expected": 9
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquad-tail.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquadfilter-rendersizehint.https.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/biquadfilternode-basic.html": {
+   "state": "ok",
+   "passed": 29,
+   "failed": [],
+   "expected": 29
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/ctor-biquadfilter.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-biquadfilternode-interface/no-dezippering.html": {
+   "state": "ok",
+   "passed": 48,
+   "failed": [],
+   "expected": 48
+  },
+  "webaudio/the-audio-api/the-channelmergernode-interface/active-processing.https.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-channelmergernode-interface/audiochannelmerger-basic.html": {
+   "state": "ok",
+   "passed": 17,
+   "failed": [],
+   "expected": 17
+  },
+  "webaudio/the-audio-api/the-channelmergernode-interface/audiochannelmerger-disconnect.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-channelmergernode-interface/audiochannelmerger-input-non-default.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-channelmergernode-interface/audiochannelmerger-input.html": {
+   "state": "ok",
+   "passed": 4,
+   "failed": [],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-channelmergernode-interface/ctor-channelmerger.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-channelsplitternode-interface/audiochannelsplitter.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-channelsplitternode-interface/ctor-channelsplitter.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-constantsourcenode-interface/constant-source-basic.html": {
+   "state": "ok",
+   "passed": 4,
+   "failed": [],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-constantsourcenode-interface/constant-source-onended-not-connected.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-constantsourcenode-interface/constant-source-onended.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-constantsourcenode-interface/constant-source-output.html": {
+   "state": "ok",
+   "passed": 31,
+   "failed": [],
+   "expected": 31
+  },
+  "webaudio/the-audio-api/the-constantsourcenode-interface/ctor-constantsource.html": {
+   "state": "ok",
+   "passed": 24,
+   "failed": [],
+   "expected": 24
+  },
+  "webaudio/the-audio-api/the-constantsourcenode-interface/test-constantsourcenode.html": {
+   "state": "ok",
+   "passed": 6,
+   "failed": [],
+   "expected": 6
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/active-processing.https.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolution-mono-mono.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [
+    {
+     "name": "X Deviation (in dB) of triangular portion of convolution is not less than or equal to -124.41. Got -122.67911262155866.",
+     "message": "assert_true: expected true got false",
+     "mac": false
+    },
+    {
+     "name": "< [test] 1 out of 4 assertions were failed.",
+     "message": "assert_true: expected true got false",
+     "mac": false
+    },
+    {
+     "name": "# AUDIT TASK RUNNER FINISHED: 1 out of 1 tasks were failed.",
+     "message": "assert_true: expected true got false",
+     "mac": false
+    }
+   ],
+   "expected": 10
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolver-cascade.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolver-channels.html": {
+   "state": "ok",
+   "passed": 38,
+   "failed": [],
+   "expected": 38
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolver-rendersizehint.https.html": {
+   "state": "ok",
+   "passed": 5,
+   "failed": [],
+   "expected": 5
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolver-response-1-chan.html": {
+   "state": "ok",
+   "passed": 59,
+   "failed": [],
+   "expected": 59
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolver-response-2-chan.html": {
+   "state": "ok",
+   "passed": 52,
+   "failed": [],
+   "expected": 52
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolver-response-4-chan.html": {
+   "state": "ok",
+   "passed": 51,
+   "failed": [],
+   "expected": 51
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolver-setBuffer-already-has-value.html": {
+   "state": "ok",
+   "passed": 12,
+   "failed": [],
+   "expected": 12
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolver-setBuffer-null.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/convolver-upmixing-1-channel-response.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/ctor-convolver.html": {
+   "state": "ok",
+   "passed": 6,
+   "failed": [],
+   "expected": 6
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/realtime-conv.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-convolvernode-interface/transferred-buffer-output.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/ctor-delay.html": {
+   "state": "ok",
+   "passed": 53,
+   "failed": [],
+   "expected": 53
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/delay-test.html": {
+   "state": "ok",
+   "passed": 10,
+   "failed": [],
+   "expected": 10
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/delaynode-channel-count-1.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Test that DelayNode output channelCount matches that of the delayed input",
+     "message": "assert_equals: Initial mono at 0 expected 0 but got 0.25",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/delaynode-max-default-delay.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/delaynode-max-nondefault-delay.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/delaynode-maxdelay.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/delaynode-maxdelaylimit.html": {
+   "state": "ok",
+   "passed": 12,
+   "failed": [],
+   "expected": 12
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/delaynode-scheduling.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/delaynode.html": {
+   "state": "ok",
+   "passed": 12,
+   "failed": [],
+   "expected": 12
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/maxdelay-rounding.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-delaynode-interface/no-dezippering.html": {
+   "state": "ok",
+   "passed": 19,
+   "failed": [],
+   "expected": 19
+  },
+  "webaudio/the-audio-api/the-destinationnode-interface/destination.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-dynamicscompressornode-interface/ctor-dynamicscompressor.html": {
+   "state": "ok",
+   "passed": 4,
+   "failed": [],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-dynamicscompressornode-interface/dynamicscompressor-basic.html": {
+   "state": "ok",
+   "passed": 13,
+   "failed": [],
+   "expected": 13
+  },
+  "webaudio/the-audio-api/the-gainnode-interface/ctor-gain.html": {
+   "state": "ok",
+   "passed": 4,
+   "failed": [],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-gainnode-interface/gain-basic.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-gainnode-interface/gain.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-gainnode-interface/no-dezippering.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-iirfilternode-interface/ctor-iirfilter.html": {
+   "state": "ok",
+   "passed": 6,
+   "failed": [],
+   "expected": 6
+  },
+  "webaudio/the-audio-api/the-iirfilternode-interface/iirfilter-basic.html": {
+   "state": "ok",
+   "passed": 43,
+   "failed": [],
+   "expected": 43
+  },
+  "webaudio/the-audio-api/the-iirfilternode-interface/iirfilter-getFrequencyResponse.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-iirfilternode-interface/iirfilter-normalization-precision.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-iirfilternode-interface/iirfilter.html": {
+   "state": "ok",
+   "passed": 68,
+   "failed": [],
+   "expected": 68
+  },
+  "webaudio/the-audio-api/the-iirfilternode-interface/test-iirfilternode.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface/cors-check.https.html": {
+   "state": "error",
+   "passed": 0,
+   "failed": [],
+   "expected": 13,
+   "message": "ReferenceError: Can't find variable: get_host_info"
+  },
+  "webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface/mediaElementAudioSourceToScriptProcessorTest.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [
+    {
+     "name": "Channel 0 processed some data",
+     "message": "assert_greater_than: processed data array (C0) length greater than 0 expected a number greater than 0 but got 0",
+     "mac": true
+    },
+    {
+     "name": "All data processed correctly",
+     "message": "assert_array_approx_equals: comparing expected and rendered buffers (channel 0) lengths differ, expected 44098 got 0",
+     "mac": false
+    }
+   ],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface/mediaElementAudioSource_volumeChange.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "createMediaElementSource() output reflects HTMLMediaElement effective volume changes (volume/muted)(src-file)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: test_driver\"",
+     "mac": true
+    },
+    {
+     "name": "createMediaElementSource() output reflects HTMLMediaElement effective volume changes (volume/muted)(src-stream)",
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: ac.createMediaStreamDestination is not a function. (In 'ac.createMediaStreamDestination()', 'ac.createMediaStreamDestination' is undefined)\"",
+     "mac": false
+    }
+   ],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface/no-cors.https.html": {
+   "state": "error",
+   "passed": 0,
+   "failed": [],
+   "expected": 13,
+   "message": "ReferenceError: Can't find variable: get_host_info"
+  },
+  "webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface/setSinkId-with-MediaElementAudioSourceNode.https.html": {
+   "state": "timeout",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "setSinkId on default audio output should always work",
+     "message": "",
+     "mac": false
+    },
+    {
+     "name": "setSinkId fails with NotFoundError on made up deviceid",
+     "message": "",
+     "mac": false
+    },
+    {
+     "name": "setSinkId() with output device ID exposed by selectAudioOutput() should resolve",
+     "message": "",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-mediastreamaudiodestinationnode-interface/closed-audiocontext-construction.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Constructing MediaStreamAudioDestinationNode on a closed AudioContext succeeds",
+     "message": "assert_unreached: Constructing MediaStreamAudioDestinationNode should not throw when the context is closed. Threw: ReferenceError: Can't find variable: MediaStreamAudioDestinationNode Reached unreachable code",
+     "mac": true
+    }
+   ],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-mediastreamaudiodestinationnode-interface/ctor-mediastreamaudiodestination.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [
+    {
+     "name": "MediaStreamAudioDestinationNode: invalid constructor cases",
+     "message": "assert_throws_js: no arguments throws TypeError function \"() => {\n              new MediaStreamAudioDestinationNode();\n            }\" threw object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\" (\"ReferenceError\") expected instance of function \"function TypeError() {\n    [nati",
+     "mac": true
+    },
+    {
+     "name": "MediaStreamAudioDestinationNode: default constructor behavior",
+     "message": "Can't find variable: MediaStreamAudioDestinationNode",
+     "mac": true
+    },
+    {
+     "name": "MediaStreamAudioDestinationNode applies channelCount from options",
+     "message": "Can't find variable: MediaStreamAudioDestinationNode",
+     "mac": true
+    }
+   ],
+   "expected": 4
+  },
+  "webaudio/the-audio-api/the-mediastreamaudiosourcenode-interface/mediastreamaudiosourcenode-ctor.html": {
+   "state": "error",
+   "passed": 0,
+   "failed": [],
+   "expected": 4,
+   "message": "ReferenceError: Can't find variable: MediaStream"
+  },
+  "webaudio/the-audio-api/the-mediastreamaudiosourcenode-interface/mediastreamaudiosourcenode-from-context-with-different-rate.https.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Test closing one AudioContext stops only it (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending one AudioContext silences only it (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disconnecting one source node silences only it (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping one MediaStream's tracks silences only its detector (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disabling one MediaStream's tracks silences only its detector (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping the input MediaStream's tracks silences nothing (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending the input AudioContext silences all detectors (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing the input AudioContext silences all detectors (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing one AudioContext stops only it (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending one AudioContext silences only it (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disconnecting one source node silences only it (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping one MediaStream's tracks silences only its detector (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disabling one MediaStream's tracks silences only its detector (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping the input MediaStream's tracks silences nothing (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending the input AudioContext silences all detectors (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing the input AudioContext silences all detectors (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing one AudioContext stops only it (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending one AudioContext silences only it (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disconnecting one source node silences only it (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping one MediaStream's tracks silences only its detector (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disabling one MediaStream's tracks silences only its detector (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping the input MediaStream's tracks silences nothing (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending the input AudioContext silences all detectors (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing the input AudioContext silences all detectors (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing one AudioContext stops only it (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending one AudioContext silences only it (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disconnecting one source node silences only it (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping one MediaStream's tracks silences only its detector (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disabling one MediaStream's tracks silences only its detector (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping the input MediaStream's tracks silences nothing (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending the input AudioContext silences all detectors (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing the input AudioContext silences all detectors (cloned tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector when destination rates are the same (cloned tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@32000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing one AudioContext stops only it (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending one AudioContext silences only it (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disconnecting one source node silences only it (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping one MediaStream's tracks silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disabling one MediaStream's tracks silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping the input MediaStream's tracks silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending the input AudioContext silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing the input AudioContext silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing one AudioContext stops only it (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending one AudioContext silences only it (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disconnecting one source node silences only it (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping one MediaStream's tracks silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disabling one MediaStream's tracks silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping the input MediaStream's tracks silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending the input AudioContext silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing the input AudioContext silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing one AudioContext stops only it (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending one AudioContext silences only it (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disconnecting one source node silences only it (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping one MediaStream's tracks silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disabling one MediaStream's tracks silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping the input MediaStream's tracks silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending the input AudioContext silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing the input AudioContext silences all detectors (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamTrackAudioSourceNode@44100, MediaStreamTrackAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing one AudioContext stops only it (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending one AudioContext silences only it (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disconnecting one source node silences only it (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping one MediaStream's tracks silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test disabling one MediaStream's tracks silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test stopping the input MediaStream's tracks silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test suspending the input AudioContext silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test closing the input AudioContext silences all detectors (shared tracks, MediaStreamTrackAudioSourceNode@32000, MediaStreamAudioSourceNode@44100, MediaStreamAudioSourceNode@96000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    },
+    {
+     "name": "Test removing tracks from one MediaStream does not silence any detector when destination rates are the same (shared tracks, MediaStreamAudioSourceNode@32000, MediaStreamAudioSourceNode@32000)",
+     "message": "promise_test: Unhandled rejection with value: object \"ReferenceError: Can't find variable: MediaStreamAudioDestinationNode\"",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-mediastreamaudiosourcenode-interface/mediastreamaudiosourcenode-routing.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "MediaStreamAudioSourceNode captures the right track.",
+     "message": "ac.createMediaStreamDestination is not a function. (In 'ac.createMediaStreamDestination()', 'ac.createMediaStreamDestination' is undefined)",
+     "mac": true
+    }
+   ],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-offlineaudiocontext-interface/ctor-offlineaudiocontext.html": {
+   "state": "ok",
+   "passed": 44,
+   "failed": [],
+   "expected": 44
+  },
+  "webaudio/the-audio-api/the-offlineaudiocontext-interface/current-time-block-size.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-offlineaudiocontext-interface/decodeAudioData-oversized-resample.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "decodeAudioData rejects when the resampled length exceeds AudioBuffer.length",
+     "message": "sampleRate is not in range",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-detached-execution-context.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-rendersizehint.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "OfflineAudioContext with no hint hint",
+     "message": "assert_equals: renderQuantumSize with no hint hint expected (number) 128 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext with \"default\" hint",
+     "message": "assert_equals: renderQuantumSize with \"default\" hint expected (number) 128 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext with \"hardware\" hint",
+     "message": "assert_equals: renderQuantumSize with \"hardware\" hint expected (number) 128 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 1",
+     "message": "assert_equals: renderQuantumSize should be exactly 1 expected (number) 1 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 13",
+     "message": "assert_equals: renderQuantumSize should be exactly 13 expected (number) 13 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 127",
+     "message": "assert_equals: renderQuantumSize should be exactly 127 expected (number) 127 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 129",
+     "message": "assert_equals: renderQuantumSize should be exactly 129 expected (number) 129 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 256",
+     "message": "assert_equals: renderQuantumSize should be exactly 256 expected (number) 256 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 500",
+     "message": "assert_equals: renderQuantumSize should be exactly 500 expected (number) 500 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 16383",
+     "message": "assert_equals: renderQuantumSize should be exactly 16383 expected (number) 16383 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 3000, renderSizeHint 18000",
+     "message": "assert_equals: renderQuantumSize should be exactly 18000 expected (number) 18000 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 48000, renderSizeHint 288000",
+     "message": "assert_equals: renderQuantumSize should be exactly 288000 expected (number) 288000 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Honored Exactly]: sampleRate 44100.1, renderSizeHint 264600",
+     "message": "assert_equals: renderQuantumSize should be exactly 264600 expected (number) 264600 but got (undefined) undefined",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Throws Exception]: sampleRate 48000, renderSizeHint 0",
+     "message": "assert_throws_dom: function \"() => {\n        if (isOffline) {\n          new OfflineAudioContext(\n              {\n                length: OFFLINE_CONTEXT_LENGTH,\n                sampleRate,\n                renderSizeHint: hint\n              });\n        } else {\n          new AudioContext({ sampleRate",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Throws Exception]: sampleRate 3000, renderSizeHint 18001",
+     "message": "assert_throws_dom: function \"() => {\n        if (isOffline) {\n          new OfflineAudioContext(\n              {\n                length: OFFLINE_CONTEXT_LENGTH,\n                sampleRate,\n                renderSizeHint: hint\n              });\n        } else {\n          new AudioContext({ sampleRate",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Throws Exception]: sampleRate 48000, renderSizeHint 288001",
+     "message": "assert_throws_dom: function \"() => {\n        if (isOffline) {\n          new OfflineAudioContext(\n              {\n                length: OFFLINE_CONTEXT_LENGTH,\n                sampleRate,\n                renderSizeHint: hint\n              });\n        } else {\n          new AudioContext({ sampleRate",
+     "mac": false
+    },
+    {
+     "name": "OfflineAudioContext [Throws Exception]: sampleRate 48000, renderSizeHint -1",
+     "message": "assert_throws_dom: function \"() => {\n        if (isOffline) {\n          new OfflineAudioContext(\n              {\n                length: OFFLINE_CONTEXT_LENGTH,\n                sampleRate,\n                renderSizeHint: hint\n              });\n        } else {\n          new AudioContext({ sampleRate",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-offlineaudiocontext-interface/offlineaudiocontext-suspend-rendersizehint.https.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "Offline suspend quantizes to custom render quantum size",
+     "message": "assert_equals: Suspend should occur at exactly the quantum boundary expected 0.0091875 but got 0.010666666666666666",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-offlineaudiocontext-interface/startrendering-after-discard.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-oscillatornode-interface/ctor-oscillator.html": {
+   "state": "ok",
+   "passed": 62,
+   "failed": [],
+   "expected": 62
+  },
+  "webaudio/the-audio-api/the-oscillatornode-interface/detune-limiting.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-oscillatornode-interface/detune-overflow.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-oscillatornode-interface/osc-basic-waveform.html": {
+   "state": "ok",
+   "passed": 33,
+   "failed": [],
+   "expected": 33
+  },
+  "webaudio/the-audio-api/the-oscillatornode-interface/sub-sample-start.html": {
+   "state": "ok",
+   "passed": 10,
+   "failed": [],
+   "expected": 10
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/automation-changes.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/ctor-panner.html": {
+   "state": "ok",
+   "passed": 125,
+   "failed": [],
+   "expected": 125
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/distance-exponential.html": {
+   "state": "ok",
+   "passed": 108,
+   "failed": [],
+   "expected": 108
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/distance-inverse.html": {
+   "state": "ok",
+   "passed": 108,
+   "failed": [],
+   "expected": 108
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/distance-linear.html": {
+   "state": "ok",
+   "passed": 108,
+   "failed": [],
+   "expected": 108
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/offline-hrtf-active-immediately.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-automation-basic.html": {
+   "state": "ok",
+   "passed": 147,
+   "failed": [],
+   "expected": 147
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-automation-equalpower-stereo.html": {
+   "state": "ok",
+   "passed": 10,
+   "failed": [],
+   "expected": 10
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-automation-position.html": {
+   "state": "ok",
+   "passed": 43,
+   "failed": [],
+   "expected": 43
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-azimuth.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-distance-clamping.html": {
+   "state": "ok",
+   "passed": 51,
+   "failed": [],
+   "expected": 51
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-equalpower-stereo.html": {
+   "state": "ok",
+   "passed": 10,
+   "failed": [],
+   "expected": 10
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-equalpower.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-hrtf-negative-elevation.html": {
+   "state": "ok",
+   "passed": 8,
+   "failed": [],
+   "expected": 8
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-non-finite-distance-params.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-orientation-cone-gain-changes.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/panner-rolloff-clamping.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/pannernode-basic.window.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/pannernode-setposition-throws.html": {
+   "state": "ok",
+   "passed": 15,
+   "failed": [],
+   "expected": 15
+  },
+  "webaudio/the-audio-api/the-pannernode-interface/test-pannernode-automation.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-periodicwave-interface/createPeriodicWaveInfiniteValuesThrows.html": {
+   "state": "ok",
+   "passed": 2,
+   "failed": [],
+   "expected": 2
+  },
+  "webaudio/the-audio-api/the-periodicwave-interface/periodicWave.html": {
+   "state": "ok",
+   "passed": 31,
+   "failed": [],
+   "expected": 31
+  },
+  "webaudio/the-audio-api/the-scriptprocessornode-interface/scriptprocessor-rendersizehint.https.html": {
+   "state": "ok",
+   "passed": 0,
+   "failed": [
+    {
+     "name": "ScriptProcessor handles block size with renderSizeHint 1 & bufferSize 256",
+     "message": "assert_throws_dom: function \"() => {\n            audioContext.createScriptProcessor(bufferSize, 1, 1);\n          }\" did not throw",
+     "mac": false
+    },
+    {
+     "name": "ScriptProcessor handles block size with renderSizeHint 256 & bufferSize 256",
+     "message": "assert_throws_dom: function \"() => {\n            audioContext.createScriptProcessor(bufferSize, 1, 1);\n          }\" did not throw",
+     "mac": false
+    },
+    {
+     "name": "ScriptProcessor handles block size with renderSizeHint 100 & bufferSize 256",
+     "message": "assert_throws_dom: function \"() => {\n            audioContext.createScriptProcessor(bufferSize, 1, 1);\n          }\" did not throw",
+     "mac": false
+    },
+    {
+     "name": "ScriptProcessor handles block size with renderSizeHint 4096 & bufferSize 4096",
+     "message": "assert_throws_dom: function \"() => {\n            audioContext.createScriptProcessor(bufferSize, 1, 1);\n          }\" did not throw",
+     "mac": false
+    },
+    {
+     "name": "ScriptProcessor handles block size with renderSizeHint 66000 & bufferSize 16384",
+     "message": "assert_throws_dom: function \"() => {\n            audioContext.createScriptProcessor(bufferSize, 1, 1);\n          }\" did not throw",
+     "mac": false
+    }
+   ],
+   "expected": 0
+  },
+  "webaudio/the-audio-api/the-scriptprocessornode-interface/simple-input-output.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-stereopanner-interface/ctor-stereopanner.html": {
+   "state": "ok",
+   "passed": 51,
+   "failed": [],
+   "expected": 51
+  },
+  "webaudio/the-audio-api/the-stereopanner-interface/no-dezippering.html": {
+   "state": "ok",
+   "passed": 38,
+   "failed": [],
+   "expected": 38
+  },
+  "webaudio/the-audio-api/the-stereopanner-interface/stereopannernode-basic.html": {
+   "state": "ok",
+   "passed": 15,
+   "failed": [],
+   "expected": 15
+  },
+  "webaudio/the-audio-api/the-stereopanner-interface/stereopannernode-panning.html": {
+   "state": "ok",
+   "passed": 17,
+   "failed": [],
+   "expected": 17
+  },
+  "webaudio/the-audio-api/the-waveshapernode-interface/ctor-waveshaper.html": {
+   "state": "ok",
+   "passed": 54,
+   "failed": [],
+   "expected": 54
+  },
+  "webaudio/the-audio-api/the-waveshapernode-interface/curve-tests.html": {
+   "state": "ok",
+   "passed": 7,
+   "failed": [],
+   "expected": 7
+  },
+  "webaudio/the-audio-api/the-waveshapernode-interface/silent-inputs.html": {
+   "state": "ok",
+   "passed": 3,
+   "failed": [],
+   "expected": 3
+  },
+  "webaudio/the-audio-api/the-waveshapernode-interface/waveshaper-copy-curve.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-waveshapernode-interface/waveshaper-limits.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  },
+  "webaudio/the-audio-api/the-waveshapernode-interface/waveshaper-simple.html": {
+   "state": "ok",
+   "passed": 18,
+   "failed": [],
+   "expected": 18
+  },
+  "webaudio/the-audio-api/the-waveshapernode-interface/waveshaper.html": {
+   "state": "ok",
+   "passed": 1,
+   "failed": [],
+   "expected": 1
+  }
+ }
+}

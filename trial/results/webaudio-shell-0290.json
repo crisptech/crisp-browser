@@ -1,0 +1,33 @@
+﻿{
+    "when":  "2027-01-01T19:36:35.2253124-05:00",
+    "checks":  {
+                   "tone":  false,
+                   "spectrum":  false,
+                   "echo":  false,
+                   "file-wav":  false,
+                   "file-mp3":  false,
+                   "file-m4a":  false,
+                   "file-flac":  false,
+                   "file-ogg":  false,
+                   "file-webm":  false,
+                   "file-broken":  false,
+                   "space":  false,
+                   "worklet":  false,
+                   "no-click":  false,
+                   "click":  false,
+                   "same-for-all":  false,
+                   "video":  false,
+                   "video-mse":  false,
+                   "other-site":  false,
+                   "other-site-redirect":  false,
+                   "other-site-allowed":  false,
+                   "own-site-redirect":  false,
+                   "many":  false,
+                   "mixer-silent-before":  true,
+                   "mixer-tone":  false,
+                   "mixer-video":  false,
+                   "mixer-many":  false,
+                   "mixer-silent-after":  true,
+                   "tab-stays-awake":  false
+               }
+}

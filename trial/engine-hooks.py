@@ -17,6 +17,12 @@
 #   CRISP_TEST_NOCONTAINER=1    page and drawing processes start without their AppContainer, as if Windows had refused it
 #   CRISP_TEST_LOSS=t5;<file>   the drawing process ends itself at its 5th tile (t), finished painting (f) or picture (u), the next one
 #                               too, and the third one stays (loss-shell.ps1). The file counts them; same rights as above.
+#   CRISP_TEST_SOUND=<file>     the browser process writes every sample it gives to the sound card into <file>.<n>.f32, and for each piece
+#                               "<microseconds> <frames> <frames the card still had> <frames waiting> <times it ran dry>" into <file>.<n>.txt
+#                               (webaudio-shell.ps1 -Part sound)
+#   CRISP_TEST_NODEVICE=1       as on a PC without a sound card
+#   CRISP_TEST_NOFMA=<file>     page processes calculate as on a processor without FMA3, and note in <file> what some sums give then;
+#                               with a + before the name they only make the note. Same rights as above.
 import os, sys
 B = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'third_party', 'WebKit', 'Source', '')
 M='/*HOOK*/'; on=sys.argv[1]=='on'
@@ -32,6 +38,12 @@ lines('WebCore/platform/win/GDIUtilities.cpp',[('float deviceScaleFactorForWindo
 lines('WebKit/UIProcess/RemotePageDrawingAreaProxy.cpp',[
  ('void RemotePageDrawingAreaProxy::didReceiveMessage(IPC::Connection& connection, IPC::Decoder& decoder)\n{\n',
   ['if (getenv("CRISP_TEST_OPEN")) { if (RefPtr drawingArea = m_drawingArea.get()) drawingArea->didReceiveMessage(connection, decoder); return; }'])])
+lines('WebKit/WebProcess/win/WebProcessMainWin.cpp',[('int WebProcessMain(int argc, char** argv)\n{\n',['if (const char* path = getenv("CRISP_TEST_NOFMA")) { if (*path != \'+\') _set_FMA3_enable(0); if (FILE* file = fopen(path + (*path == \'+\'), "a")) { volatile float x = 0; double sum = 0; for (int i = 0; i < 100000; ++i) { x = i * 0.001f; sum += sinf(x) + expf(-x) + powf(x + 1, 0.3f) + sin(static_cast<double>(x)) + log10f(x + 1); } fprintf(file, "FMA3 %d, sum %a\\n", _get_FMA3_enable(), sum); fclose(file); } }'])])
+lines('WebKit/UIProcess/win/WebAudioOutputProxyWin.cpp',[
+ ('            applyVolume(destination);\n',['if (const char* path = getenv("CRISP_TEST_SOUND")) { static std::atomic<int> count; static thread_local FILE* sound; static thread_local FILE* notes;',
+  'if (!sound) { int number = ++count; char name[600]; snprintf(name, sizeof(name), "%s.%d.f32", path, number); sound = fopen(name, "wb"); snprintf(name, sizeof(name), "%s.%d.txt", path, number); notes = fopen(name, "w"); if (notes) fprintf(notes, "rate %u channels %u short %d\\n", m_sampleRate, m_channels, m_shortDelay); }',
+  'if (sound && notes) { fwrite(destination.data(), sizeof(float), destination.size(), sound); fprintf(notes, "%lld %llu %u %llu %u\\n", static_cast<long long>(MonotonicTime::now().secondsSinceEpoch().microseconds()), static_cast<unsigned long long>(frames), padding, static_cast<unsigned long long>(available), m_timesDry); fflush(sound); fflush(notes); } }']),
+ ('bool WebAudioOutputProxyWin::openDevice()\n{\n',['if (getenv("CRISP_TEST_NODEVICE")) return false;'])])
 lines('WebKit/UIProcess/WebFrameProxy.cpp',[
  ('only the frame\'s own process and the one that shows the frame are told.\nstatic LayerHostingContextIdentifier generateLayerHostingContextIdentifier()\n{\n',
   ['if (getenv("CRISP_TEST_OPEN")) return LayerHostingContextIdentifier::generate();'])])

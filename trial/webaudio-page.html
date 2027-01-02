@@ -1,0 +1,179 @@
+<!doctype html><meta charset="utf-8"><title>start</title>
+<style>body { margin: 20px; font: 15px sans-serif } video { width: 160px }</style>
+<p>Web Audio checks (webaudio-shell.ps1). Each one asks the server for /r/name/ok/detail.</p>
+<script>
+// Served by serve.js; ?other=<port> is a second server, another site for the browser.
+const other = new URLSearchParams(location.search).get('other');
+const report = (name, ok, detail) => fetch(`/r/${name}/${ok ? 'ok' : 'no'}/${encodeURIComponent(String(detail).slice(0, 200))}`).catch(() => {});
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function check(name, run) {
+  try { const [ok, detail] = await Promise.race([run(), sleep(20000).then(() => [false, 'no end after 20 s'])]); await report(name, ok, detail); }
+  catch (e) { await report(name, false, `${e.name}: ${e.message}`); }
+}
+const db = v => 20 * Math.log10(v);
+// How strong one frequency is in some samples (1 for a sine of height 1).
+function strength(samples, frequency, rate) {
+  let a = 0, b = 0;
+  samples.forEach((v, i) => { const w = 2 * Math.PI * frequency * i / rate; a += v * Math.cos(w); b += v * Math.sin(w); });
+  return 2 * Math.hypot(a, b) / samples.length;
+}
+const offline = (channels, frames) => new OfflineAudioContext(channels, frames, 48000);
+
+async function withoutClick() {
+  await check('tone', async () => {
+    const ctx = offline(1, 48000), osc = new OscillatorNode(ctx, { frequency: 440 });
+    osc.connect(ctx.destination); osc.start();
+    const got = (await ctx.startRendering()).getChannelData(0);
+    let worst = 0; got.forEach((v, i) => worst = Math.max(worst, Math.abs(v - Math.sin(2 * Math.PI * 440 * i / 48000))));
+    return [worst < 5e-4, `largest error ${worst.toExponential(1)} in one second of 440 Hz`];
+  });
+  await check('spectrum', async () => {
+    // A sine exactly on bin 32 of 1024, through a Blackman window: its parts are known, 0.42 / 2 there and 0.25 / 2 next to it.
+    const ctx = offline(1, 2048), analyser = new AnalyserNode(ctx, { fftSize: 1024, smoothingTimeConstant: 0, minDecibels: -200 });
+    const osc = new OscillatorNode(ctx, { frequency: 1500 }); osc.connect(analyser).connect(ctx.destination); osc.start();
+    await ctx.startRendering();
+    const bins = new Float32Array(512); analyser.getFloatFrequencyData(bins);
+    const want = [[32, db(0.21)], [31, db(0.125)], [33, db(0.125)], [30, db(0.02)], [34, db(0.02)]];
+    const worst = Math.max(...want.map(([i, v]) => Math.abs(bins[i] - v)));
+    const rest = Math.max(...bins.filter((_, i) => i < 28 || i > 36));
+    return [worst < 0.05 && rest < -100, `five known bins within ${worst.toFixed(4)} dB, everything else below ${rest.toFixed(0)} dB`];
+  });
+  await check('echo', async () => {
+    // Reverb: compared with the sum worked out directly. Long enough for several sizes of the transform.
+    let seed = 1; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647 - 0.5;
+    const ctx = offline(1, 24000), x = ctx.createBuffer(1, 400, 48000), h = ctx.createBuffer(1, 20000, 48000);
+    const xs = x.getChannelData(0), hs = h.getChannelData(0); xs.forEach((_, i) => xs[i] = random()); hs.forEach((_, i) => hs[i] = random() / 50);
+    const source = new AudioBufferSourceNode(ctx, { buffer: x }); source.connect(new ConvolverNode(ctx, { buffer: h, disableNormalization: true })).connect(ctx.destination); source.start();
+    const got = (await ctx.startRendering()).getChannelData(0);
+    let worst = 0, peak = 0;
+    for (let n = 0; n < 20400; n += 7) { let sum = 0; for (let k = 0; k < 400; k++) if (n - k >= 0 && n - k < 20000) sum += xs[k] * hs[n - k]; worst = Math.max(worst, Math.abs(sum - got[n])); peak = Math.max(peak, Math.abs(sum)); }
+    return [worst < 1e-5 && peak > 0.05, `largest error ${worst.toExponential(1)}, loudest value ${peak.toFixed(2)}`];
+  });
+  // The silence that encoders add must be gone, or looped music would pause; WebM files do not say how much it is at the end.
+  for (const [type, room, name = `tone.${type}`] of [['wav', 1], ['mp3', 1], ['m4a', 1], ['flac', 1], ['ogg', 1], ['vorbis', 1, 'tone-vorbis.ogg'], ['webm', 700]])
+    await check(`file-${type}`, async () => {
+      // One second at 44,100 Hz: 440 Hz at 0.5 on the left, 880 Hz at 0.25 on the right.
+      const sound = await offline(2, 1).decodeAudioData(await (await fetch(name)).arrayBuffer());
+      const part = i => sound.getChannelData(i).slice(9600, 33600), l = strength(part(0), 440, 48000), r = strength(part(1), 880, 48000);
+      let cos = 0, sin = 0; part(0).forEach((v, i) => { const w = 2 * Math.PI * 440 * (i + 9600) / 48000; cos += v * Math.cos(w); sin += v * Math.sin(w); });
+      const late = -Math.atan2(cos, sin) / (2 * Math.PI * 440) * 48000; // in frames
+      const ok = sound.numberOfChannels === 2 && sound.sampleRate === 48000 && Math.abs(sound.length - 48000) <= room && Math.abs(l - 0.5) < 0.03 && Math.abs(r - 0.25) < 0.02 && Math.abs(late) < 2;
+      return [ok, `${sound.length} frames at ${sound.sampleRate}, left ${l.toFixed(3)}, right ${r.toFixed(3)}, ${late.toFixed(1)} frames late`];
+    });
+  await check('file-broken', async () => {
+    const whole = new Uint8Array(await (await fetch('tone.mp3')).arrayBuffer()); let refused = 0;
+    for (const bytes of [new Uint8Array(0), new Uint8Array(5000), new TextEncoder().encode('RIFF1234WAVEfmt ')])
+      await offline(1, 1).decodeAudioData(bytes.buffer).catch(e => refused += e.name === 'EncodingError');
+    const cut = await offline(1, 1).decodeAudioData(whole.slice(0, 9000).buffer).then(b => b.length, e => e.name);
+    return [refused === 3 && cut > 10000, `${refused} of 3 refused; a cut-off MP3 gives ${cut} frames`];
+  });
+  await check('files-damaged', async () => {
+    // 60 damaged copies of each file: bytes changed near the front, where the notes about the sound are, and ends cut off.
+    let seed = 42, decoded = 0, refused = 0; const random = n => (seed = seed * 16807 % 2147483647) % n;
+    for (const name of ['tone.wav', 'tone.mp3', 'tone.m4a', 'tone.flac', 'tone.ogg', 'tone-vorbis.ogg', 'tone.webm']) {
+      const whole = new Uint8Array(await (await fetch(name)).arrayBuffer());
+      await Promise.all(Array.from({ length: 60 }, (_, i) => {
+        const bytes = whole.slice(0, i % 3 ? whole.length : 1 + random(whole.length));
+        for (let k = 0; k < 1 + i % 8; k++) bytes[random(i % 2 ? Math.min(bytes.length, 300) : bytes.length)] = random(256);
+        return offline(2, 1).decodeAudioData(bytes.buffer).then(() => decoded++, () => refused++);
+      }));
+    }
+    return [decoded + refused === 420 && decoded > 50 && refused > 50, `420 files: ${decoded} decoded, ${refused} refused`];
+  });
+  await check('space', async () => {
+    const from = async x => {
+      const ctx = offline(2, 24000), noise = ctx.createBuffer(1, 24000, 48000); let seed = 7;
+      noise.getChannelData(0).forEach((_, i, a) => a[i] = (seed = seed * 16807 % 2147483647) / 2147483647 - 0.5);
+      const source = new AudioBufferSourceNode(ctx, { buffer: noise });
+      source.connect(new PannerNode(ctx, { panningModel: 'HRTF', positionX: x, positionZ: x ? 0 : -1 })).connect(ctx.destination); source.start();
+      const out = await ctx.startRendering(), level = i => Math.sqrt(out.getChannelData(i).slice(12000).reduce((s, v) => s + v * v, 0) / 12000);
+      return [level(0), level(1)];
+    };
+    const [l, r] = await from(3), [l2, r2] = await from(-3), [a, b] = await from(0);
+    return [r / l > 1.5 && l2 / r2 > 1.5 && Math.abs(db(a / b)) < 1 && a > 0.05, `from the right ${db(r / l).toFixed(1)} dB louder there, from the left ${db(l2 / r2).toFixed(1)}, ahead ${db(a / b).toFixed(1)}`];
+  });
+  await check('worklet', async () => {
+    const ctx = offline(1, 48000), code = `registerProcessor('half', class extends AudioWorkletProcessor { process([[i]], [[o]]) { if (i) for (let n = 0; n < o.length; n++) o[n] = i[n] / 2; return true; } })`;
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+    const osc = new OscillatorNode(ctx, { frequency: 440 }); osc.connect(new AudioWorkletNode(ctx, 'half')).connect(ctx.destination); osc.start();
+    const s = strength((await ctx.startRendering()).getChannelData(0), 440, 48000);
+    return [Math.abs(s - 0.5) < 0.001, `the page's own code halves the tone: ${s.toFixed(4)}`];
+  });
+}
+
+let ctx, tone, level;
+const begin = () => {
+  ctx = new AudioContext(); level = new GainNode(ctx, { gain: 0.001 }); tone = new OscillatorNode(ctx, { frequency: 440 });
+  tone.connect(level).connect(ctx.destination); tone.start(); ctx.resume().catch(() => {});
+};
+const loaded = v => new Promise((yes, no) => { v.addEventListener('playing', yes, { once: true }); v.addEventListener('error', () => no(new Error(`video error ${v.error && v.error.code}`)), { once: true }); });
+// The page's picture of a video, the way sites look whether they may read it.
+function readable(v) { const c = document.createElement('canvas'); c.width = c.height = 8; const g = c.getContext('2d'); g.drawImage(v, 0, 0, 8, 8); try { g.getImageData(0, 0, 1, 1); return true; } catch { return false; } }
+async function throughWebAudio(v, src, seconds = 1.5) {
+  document.body.append(v); v.loop = true;
+  const analyser = new AnalyserNode(ctx, { fftSize: 8192 }), quiet = new GainNode(ctx, { gain: 0.01 });
+  ctx.createMediaElementSource(v).connect(analyser).connect(quiet).connect(ctx.destination);
+  const started = loaded(v); if (src) v.src = src; v.play().catch(() => {}); await started; await sleep(seconds * 1000);
+  const heard = () => { const t = new Float32Array(8192); analyser.getFloatTimeDomainData(t); return strength(t, 440, 48000); };
+  return { heard, end: () => { v.pause(); v.remove(); quiet.disconnect(); } };
+}
+
+async function afterClick() {
+  await check('click', async () => {
+    await sleep(300); const t0 = performance.now(), c0 = ctx.currentTime; await sleep(3000);
+    const rate = (ctx.currentTime - c0) * 1000 / (performance.now() - t0);
+    return [ctx.state === 'running' && Math.abs(rate - 1) < 0.02, `${ctx.state}, its clock runs at ${rate.toFixed(3)} of real time`];
+  });
+  document.title = 'between'; tone.disconnect(); await sleep(500);
+  await check('same-for-all', async () => [ctx.sampleRate === 48000 && ctx.destination.maxChannelCount === 2, `${ctx.sampleRate} Hz, ${ctx.destination.maxChannelCount} channels, baseLatency ${ctx.baseLatency.toFixed(4)}, outputLatency ${ctx.outputLatency}`]);
+  await check('video', async () => {
+    const v = document.createElement('video'), t = await throughWebAudio(v, 'colors.mp4'); document.title = 'video'; await sleep(1500);
+    const full = t.heard(); document.title = 'between'; v.volume = 0.5; await sleep(600); const half = t.heard(); v.muted = true; await sleep(600); const none = t.heard(); t.end();
+    return [full > 0.1 && full < 0.17 && Math.abs(half / full - 0.5) < 0.05 && none < 1e-6, `440 Hz at ${full.toFixed(3)}, at half volume ${half.toFixed(3)}, muted ${none.toExponential(1)}`];
+  });
+  await check('video-mse', async () => {
+    const v = document.createElement('video'), source = new MediaSource(); v.src = URL.createObjectURL(source);
+    source.addEventListener('sourceopen', async () => {
+      const feed = async (type, url) => { const b = source.addSourceBuffer(type); b.appendBuffer(await (await fetch(url)).arrayBuffer()); await new Promise(r => b.addEventListener('updateend', r, { once: true })); };
+      await Promise.all([feed('video/mp4; codecs="avc1.4D400D"', 'colors-v.mp4'), feed('audio/mp4; codecs="mp4a.40.2"', 'colors-a.mp4')]); source.endOfStream();
+    }, { once: true });
+    const t = await throughWebAudio(v), full = t.heard(); t.end();
+    return [full > 0.1 && full < 0.17, `440 Hz at ${full.toFixed(3)}`];
+  });
+  await check('element-whole', async () => {
+    // A sound file played by an element arrives with every sample, from the first to the last.
+    const c = new AudioContext({ sampleRate: 44100 }), want = (await c.decodeAudioData(await (await fetch('tone.wav')).arrayBuffer())).getChannelData(0);
+    const a = new Audio('tone.wav'), p = c.createScriptProcessor(1024), got = [];
+    p.onaudioprocess = e => got.push(...e.inputBuffer.getChannelData(0)); c.createMediaElementSource(a).connect(p).connect(c.destination);
+    await a.play(); await new Promise(r => a.onended = r); await sleep(300); c.close();
+    const trim = x => { let i = 0, j = x.length; while (i < j && !x[i]) i++; while (j > i && !x[j - 1]) j--; return Array.from(x).slice(i, j); };
+    const g = trim(got), w = trim(want); let worst = 0; w.forEach((v, i) => worst = Math.max(worst, Math.abs(v - (g[i] ?? 9))));
+    return [g.length === w.length && worst < 1e-4, `${g.length} of ${w.length} samples, largest difference ${worst.toExponential(1)}`];
+  });
+  const site = `http://127.0.0.1:${other}`;
+  for (const [name, src, allow, mine] of [['other-site', `${site}/colors.mp4`, '', false], ['other-site-redirect', `/to/${other}/colors.mp4`, '', false], ['other-site-allowed', `${site}/colors.mp4?open`, 'anonymous', true], ['own-site-redirect', `/to/${location.port}/colors.mp4`, '', true]])
+    await check(name, async () => {
+      const v = document.createElement('video'); if (allow) v.crossOrigin = allow;
+      const t = await throughWebAudio(v, src), full = t.heard(), sees = readable(v); t.end();
+      return [mine ? full > 0.1 && sees : full === 0 && !sees, `hears ${full.toFixed(3)}, ${sees ? 'sees' : 'does not see'} the picture`];
+    });
+  await check('many', async () => {
+    const all = Array.from({ length: 20 }, () => { const c = new AudioContext(), o = new OscillatorNode(c, { frequency: 440 }); o.connect(new GainNode(c, { gain: 0.0005 })).connect(c.destination); o.start(); return c; });
+    await sleep(700); const at = all.map(c => c.currentTime); document.title = 'many'; await sleep(1500); document.title = 'between';
+    const going = all.filter((c, i) => c.state === 'running' && c.currentTime - at[i] > 1.3).length; await Promise.all(all.map(c => c.close()));
+    return [going === 20, `${going} of 20 run at once`];
+  });
+  document.title = 'silent'; await sleep(2000);
+  document.title = 'done';
+}
+
+(async () => {
+  await withoutClick();
+  const made = typeof AudioContext === 'function';
+  if (made) begin();
+  await sleep(1500);
+  await report('no-click', made && ctx.state === 'suspended' && ctx.currentTime === 0, made ? `${ctx.state} at ${ctx.currentTime} s without a click` : 'no AudioContext');
+  addEventListener('click', async () => { if (!made) { document.title = 'done'; return; } ctx.resume(); document.title = 'tone'; await afterClick(); }, { once: true });
+  document.title = 'click me';
+})();
+</script>

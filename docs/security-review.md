@@ -10,9 +10,9 @@ Found something? Report it privately: [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| Version | [0.29.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.29.0), tag `v0.29.0` |
-| Zip | `crisp-0.29.0-win64.zip`, SHA-256 `a1276202e30d1eca46f61a5bd8524c070e4ea06b0ac684e902673e3812e54b61` |
-| Engine | WebKit commit `3e4efe55b6c040253b91c68fe58c24a86f772aea` (2026-12-28) with the 62 patches in `patches/webkit/` |
+| Version | [0.30.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.30.0), tag `v0.30.0` |
+| Zip | `crisp-0.30.0-win64.zip`, SHA-256 `666026b96f6a53a21cc2297048de24d9f62f1e77f3993216518ea7421f539687` |
+| Engine | WebKit commit `3e4efe55b6c040253b91c68fe58c24a86f772aea` (2026-12-28) with the 63 patches in `patches/webkit/` |
 | Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
 | System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
 
@@ -92,6 +92,8 @@ page, a local HTML file).
   handles out of a process that is not sandboxed.
 - A frame from another site draws only itself, and the page's contents are not in its process's memory.
 - A page process does not get another site's cookies, stored data or private pages from the network process.
+- A page cannot hear a video or a sound file from another site that does not allow it, also not after a redirect, and cannot make sound
+  with Web Audio before a click or a key.
 - A page gets the whole screen only after a click or a key. Crisp's note says whose page it is, in a window of the browser process above the
   page's, and Esc is handled before the page sees it. Full screen ends before Crisp shows a message, a question or a warning.
 
@@ -105,12 +107,14 @@ page, a local HTML file).
 | Which site's data a page process gets | 0049 | `NetworkProcess/NetworkConnectionToWebProcess.cpp`, `NetworkProcess/NetworkResourceLoader.cpp`, `NetworkProcess/curl/NetworkDataTaskCurl.cpp`, `NetworkProcess/storage/NetworkStorageManager.cpp` |
 | Full screen: who may have it, and what ends it | 0052 | `UIProcess/win/PageClientImpl.cpp`, `UIProcess/API/C/WKPage.cpp`, `crates/crisp-shell/src/fullscreen.rs` and `page_wants_full_screen` in `browser.rs` |
 | Pictures drawn smaller, in the GPU process, with positions and sizes that come from a page process | 0055 | `platform/graphics/cairo/CairoImageScaler.h` in `Source/WebCore` |
+| Web Audio, all in the page process: reading sound files, and whose sound a page may hear | 0063 | `platform/audio/win/AudioFileReaderWin.cpp`, `platform/audio/win/OggToWebM.cpp` and `platform/graphics/win/MediaFoundationLoaderByteStream.cpp` in `Source/WebCore` |
+| Playing the sound of a page process: shared memory that both can write to | 0015, 0063 | `UIProcess/win/WebAudioOutputProxyWin.cpp`, `Shared/win/AudioOutputRing.h` |
 | Memory for the JIT, Control Flow Guard | 0012, 0011 | `wtf/win/OSAllocatorWin.cpp` in `Source/WTF`, `OptionsMSVC.cmake` in `Source/cmake` |
 | Access to the profile folder | none | `crates/crisp-shell/src/lowlabel.rs` |
 
 **Tests**
 
-| Test | Result with 0.29.0 |
+| Test | Result with 0.30.0 |
 |---|---|
 | `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
@@ -122,6 +126,7 @@ page, a local HTML file).
 | `trial\mitigations-shell.ps1` | lists the protections Windows reports for each process |
 | `trial\frames-shell.ps1` | 22 of 22 |
 | `trial\fullscreen-shell.ps1` | 18 of 18 |
+| `trial\webaudio-shell.ps1` | 31 of 31 |
 | `trial\attack-shell.ps1` (needs the test hooks, see below) | 0 of 80 looks wrong; with the defences taken out, 80 and at least 51 of 80 |
 
 **Fixed in 0.23.2, and new** (we found these by reading the code for this brief; whether the fixes hold is worth the most)
@@ -171,6 +176,9 @@ page, a local HTML file).
   downloads, service workers or web sockets.
 - WebKit's own messages from page to browser process: which ones does the Windows port check less than others?
 - Can a page process reach another page's data through the GPU process, now that all tabs share one graphics context?
+- New in 0.30.0: our own readers for WAV, Ogg, MP3 and MP4 sound get whatever a page gives them. We ran them with 1,020,000 damaged
+  files under AddressSanitizer, and nothing was read outside; in the browser 420 damaged files of seven kinds were decoded or refused. The
+  decoders behind them are Windows' own, in the page process.
 - New in 0.25.1: `drawScaledImage` works on memory with sizes a page process chooses. We ran it with 60,000 hostile positions and sizes (not numbers,
   endless, huge) under AddressSanitizer, and nothing was read or written outside. Which combination did we miss?
 
@@ -197,7 +205,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.29.0 |
+| Test | Result with 0.30.0 |
 |---|---|
 | `trial\file-shell.ps1` | 6 of 6 |
 | `trial\file-shell.ps1 -Part ask` (needs the test hooks, see below) | 8 of 8 (0.23.3: 7) |
@@ -246,7 +254,7 @@ The second one asks the browser process for a private file in the name of every 
 
 **Tests**
 
-| Test | Result with 0.29.0 |
+| Test | Result with 0.30.0 |
 |---|---|
 | `trial\passwords-shell.ps1` | 31 of 31 |
 | `trial\import-shell.ps1` (with a stand-in for Windows' answer, in the test build only) | 25 of 25 |
@@ -298,7 +306,7 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 **Tests**
 
-| Test | Result with 0.29.0 |
+| Test | Result with 0.30.0 |
 |---|---|
 | `trial\update-shell.ps1` | 17 of 17 |
 | `trial\package-shell.ps1` | 9 of 9 |
@@ -329,7 +337,7 @@ The names of ad fields change text on youtube.com and youtube-nocookie.com only,
 
 **Tests**
 
-| Test | Result with 0.29.0 |
+| Test | Result with 0.30.0 |
 |---|---|
 | `trial\revoked-shell.ps1` | 8 of 8 |
 | `trial\sites-shell.ps1` | 42 of 42 |

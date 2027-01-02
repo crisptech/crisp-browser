@@ -18,6 +18,8 @@ class CrispDriver {
   constructor(opts = {}) {
     this.filters = opts.filters !== false;
     this.port = opts.port || +process.env.TRIAL_CRISP_PORT || 7112;
+    this.env = opts.env || {};
+    this.stdio = opts.stdio || 'ignore';
   }
 
   async start() {
@@ -28,7 +30,8 @@ class CrispDriver {
     const filters = this.filters && fs.existsSync(filterDir) ? fs.readdirSync(filterDir).filter(f => f.endsWith('.txt')).flatMap(f => ['--filters', path.join(filterDir, f)]) : [];
     const env = { ...process.env, CRISP_AUTOMATION_PORT: String(this.port) };
     for (const k of Object.keys(env)) if (k.startsWith('CRISP_') && k !== 'CRISP_AUTOMATION_PORT') delete env[k];
-    this.proc = spawn(CRISP_EXE, ['--profile', profile, ...filters, ...(process.env.TRIAL_CRISP_ARGS || '').split(' ').filter(Boolean)], { env, stdio: 'ignore' });
+    Object.assign(env, this.env);
+    this.proc = spawn(CRISP_EXE, ['--profile', profile, ...filters, ...(process.env.TRIAL_CRISP_ARGS || '').split(' ').filter(Boolean)], { env, stdio: this.stdio });
     this.rootPid = this.proc.pid;
     const deadline = Date.now() + 60000;
     let state = '';

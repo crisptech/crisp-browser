@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2027-01-01 with WebKit commit 3e4efe55b (0.29.0):
+All of these checks passed again on 2027-01-01 with WebKit commit 3e4efe55b (0.30.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -75,7 +75,7 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.29.0: 120 files, 118.2 MB zipped, 243.3 MB unpacked): `crisp.exe`,
+- Contents (0.30.0: 121 files, 118.9 MB zipped, 244.9 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
   the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
@@ -84,7 +84,7 @@ profile folder.
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (4,450 places in 0.29.0), so the zip does not carry the builder's
+  path of the same length (4,480 places in 0.30.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -596,6 +596,13 @@ full screen, and also when the video is scaled down in the window while other pr
 AV1 and Opus through Media Source (YouTube offers H.264 instead), and playback speeds other than
 1x with sound (they play silently).
 
+Games and web apps that make their own sound (Web Audio) work since 0.30.0. Such sound starts only after you click or type on the page;
+until then the page is told that its sound is suspended, which is when sites show "click to turn on sound". It leaves the page 30 ms before
+the sound card gets it. Sound files can be WAV, MP3, AAC (MP4), FLAC, Ogg and WebM with Opus or Vorbis, and the silence that encoders add
+at both ends is cut off, so looped music has no gap (for WebM only at the beginning). A page cannot hear a video from another site unless
+that site allows it. Every page sees the same sound card, 48,000 Hz and 2 channels, whatever yours is, and a typical test that trackers
+use gives the same answer on two kinds of processor. Not there: microphone, recording, and choosing the device the sound plays on.
+
 Not yet: folder uploads, scriptlets (small scripts of a filter list), and an idle traffic test
 started from the dashboard (run `crisp-guard idle` for now).
 
@@ -760,7 +767,7 @@ Security checks (the results feed the "Security status" table above):
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors, and
   `-NormalPriority` helps when other programs are busy: at low priority the checks then fail for want of processor time). They are muted through
   Windows' volume mixer, which remembers that for the copy tested. `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (53 runs in four lanes side by side, about 8
+- `trial\check-all.ps1` runs all of these that way (55 runs in four lanes side by side, about 8
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -877,6 +884,13 @@ Security checks (the results feed the "Security status" table above):
   20 seconds). `-Clip colors.webm` plays the same tone in Opus; `-Clip mse` plays it through
   Media Source, from `trial\media\colors-v.mp4` and `colors-a.mp4` appended by the page; `-Clip many`
   opens and closes ten muted videos next to the tone, which must stay as quiet as it is.
+- `trial\webaudio-shell.ps1`: sound that pages make themselves (31 checks, about 60 seconds; 0.29.0 passes 2): a tone, a spectrum and an
+  echo against calculated values, seven kinds of sound files, 420 damaged ones, sound from a place in space, the page's own sound code,
+  nothing before the first click, videos through Web Audio, and that a page hears nothing of another site's video. What comes out is read
+  from Windows' volume mixer. `-Part quiet`: what a page costs that opened the sound and plays nothing (under 1% of one core).
+  `-Part sound` needs the test hooks: it records what goes to the sound card, counts the gaps and measures the delay.
+- `node trial\run-webaudio-tests.js`: the official Web Audio tests of all browser makers. They are not in this repository; the script
+  says where they belong. Result: `trial\results\webaudio-tests.json`.
 - `trial\timer-shell.ps1`: whether timers and messages in a page arrive on time, and whether a page that keeps
   changing stays at about 60 frames per second and goes on drawing after a window it opened was closed (11 checks, about 40 seconds;
   0.19.0 passes 3 of the first 10).
@@ -1200,6 +1214,12 @@ play. The network process gives these fields another name of the same length whi
 runs in the page and nothing in the page is changed that YouTube could look for. It happens on youtube.com and youtube-nocookie.com only, over
 HTTPS only, in pages and JSON answers only; those limits are fixed in the engine, and the list (`crisp-youtube.bin`) can only hold names.
 "Block ads on this site" and `--no-block` turn it off. Such answers are not kept in the cache, so the switch always gives the real page.
+
+0063 switches Web Audio on, which WebKit leaves out on Windows, and adds the parts that were missing. A thread in the page process mixes the
+sound and writes it into the shared memory of 0015, and the browser process plays it with a short delay. The Fourier transform is our own. Sound
+files are read in the page process: WAV by us, the rest by Media Foundation from memory. It cannot read Ogg files, so their packets are
+put into a WebM file first. A video that a page sends through Web Audio keeps playing at volume 0, as its clock, while the page reads
+its samples from the same memory; for a video from another site without permission it reads silence.
 
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows

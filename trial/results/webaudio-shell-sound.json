@@ -1,0 +1,9 @@
+﻿{
+    "when":  "2027-01-01T20:56:25.7076244-05:00",
+    "checks":  {
+                   "gaps":  true,
+                   "delay":  true,
+                   "processor":  true,
+                   "no-sound-card":  true
+               }
+}

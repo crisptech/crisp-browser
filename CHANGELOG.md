@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.30.0 - 2027-01-01
+
+- Sound in games and web apps. Pages that make their own sound (Web Audio) were silent or stopped with an error: games, music makers,
+  metronomes, sound effects. They work now. Of the 4,616 checks in the official Web Audio tests Crisp passes 95.8%;
+  0.29.0 had no Web Audio at all. Most of the rest needs a microphone or the choice of a sound device, which Crisp does not have.
+- No such sound before you click or type on the page. Videos behave as before.
+- The sound leaves the page 30 ms before the sound card gets it, without a gap in 60 seconds while other programs kept the PC half busy. A
+  playing tone uses about 1.7% of one processor core (middle of 7 runs, 1.0 to 4.7), a page that is silent 0.3%.
+- Pages can read WAV, MP3, AAC, FLAC, Ogg and WebM sound files, without the silence that encoders add, so looped music has no gap. WebM is
+  the exception: a little silence stays at its end.
+- Nothing about your PC: every page sees the same sound card, whatever yours is, and a typical test that trackers use gives the same
+  answer on two kinds of processor. A page cannot listen to a video from another site without that site's permission.
+- Fixed: a page could read the picture of a video that was sent on to another site, without that site's permission.
+- Not there yet: microphone, recording and video calls.
+- Speed is the same: Speedometer 3.1 gives 1.01 times the score of 0.29.0 (both versions at the same moment in 6 rounds, 0.97 to 1.06), and
+  a local test page builds in 89 ms (0.29.0: 91 and 92).
+- For developers: patch 0063, `trial\webaudio-shell.ps1` (31 checks, 0.29.0 passes 2), `trial\run-webaudio-tests.js`, and
+  `-DENABLE_WEB_AUDIO=ON` in `scripts\build-webkit.ps1`.
+
 ## 0.29.0 - 2027-01-01
 
 - No more ads inside YouTube's videos. Crisp renames the fields that list a video's ads before the page sees them. In 32 videos, signed out,

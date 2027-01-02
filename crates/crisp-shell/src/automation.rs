@@ -12,6 +12,8 @@
 //!
 //! `CRISP_TEST_NET=http://127.0.0.1:<port>` sends all traffic through that proxy and accepts any
 //! certificate, so that a test can play made-up HTTPS and HTTP sites (`trial\mixed-shell.ps1`).
+//! `CRISP_TEST_FREE_SOUND=1` lets pages start Web Audio without a click, which most of the official
+//! tests expect (`trial\run-webaudio-tests.js`).
 //!
 //! Requests are posted to the window procedure (`WM_AUTOMATION`), like every other event.
 
@@ -104,6 +106,18 @@ pub fn use_test_net(api: &crate::webkit::Api, store: Ref) {
     unsafe { set(store, url, ignore) };
     api.release(url);
     api.release(ignore);
+}
+
+/// Web Audio without a click, when a test asks for it.
+pub fn free_sound(api: &crate::webkit::Api, preferences: Ref) {
+    if std::env::var_os("CRISP_TEST_FREE_SOUND").is_none() {
+        return;
+    }
+    let Some(set) = exported::<unsafe extern "C" fn(Ref, bool, Ref)>(c"WKPreferencesSetBoolValueForKeyForTesting") else { return };
+    let key = api.string("WebAudioRequiresUserGesture");
+    // SAFETY: live objects; WebKit copies the key.
+    unsafe { set(preferences, false, key) };
+    api.release(key);
 }
 
 /// The navigation client's answer to a certificate that cannot be verified: null (refused, as in every
