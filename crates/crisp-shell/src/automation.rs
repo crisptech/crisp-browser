@@ -9,6 +9,7 @@
 //! - `LOAD <url>`: types the address into the address bar and goes, as a user would.
 //! - `EVAL <script>`: runs the script in the active tab's page (as a user gesture); its value must
 //!   be a string (wrap objects in `JSON.stringify`).
+//! - `VIEW <script>`: the body of an async function in the viewer of the PDF in the active tab.
 //!
 //! `CRISP_TEST_NET=http://127.0.0.1:<port>` sends all traffic through that proxy and accepts any
 //! certificate, so that a test can play made-up HTTPS and HTTP sites (`trial\mixed-shell.ps1`).
@@ -33,6 +34,7 @@ pub enum Command {
     Ping,
     Load(String),
     Eval(String),
+    View(String),
 }
 
 pub struct Request {
@@ -150,7 +152,8 @@ pub fn start(main: HWND) {
     let main = main as usize;
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            serve(stream, main as HWND);
+            // A script in a page that is just being replaced never answers; the next connection must not wait for it.
+            std::thread::spawn(move || serve(stream, main as HWND));
         }
     });
 }
@@ -178,6 +181,7 @@ fn read_request(reader: &mut impl BufRead) -> Option<Result<Command, String>> {
         "PING" => Ok(Command::Ping),
         "LOAD" => Ok(Command::Load(text)),
         "EVAL" => Ok(Command::Eval(text)),
+        "VIEW" => Ok(Command::View(text)),
         _ => Err(format!("unknown command {name}")),
     })
 }
@@ -228,6 +232,19 @@ pub fn evaluate(api: &'static crate::webkit::Api, page: Ref, script: &str, reply
     // SAFETY: page is live; the script string is released after the call (WebKit copies it);
     // on_result takes back the context box exactly once.
     unsafe { (f.evaluate)(page, s, context, on_result) };
+    api.release(s);
+}
+
+/// The same in the viewer of the PDF the page shows; `script` is the body of an async function.
+pub fn evaluate_viewer(api: &'static crate::webkit::Api, page: Ref, script: &str, reply: Sender<Result<String, String>>) {
+    let Some(viewer) = crate::pdf::viewer(page, std::ptr::null()) else {
+        let _ = reply.send(Err("no PDF".to_string()));
+        return;
+    };
+    let s = api.string(script);
+    let context = Box::into_raw(Box::new((reply, api))) as *const c_void;
+    // SAFETY: as in evaluate.
+    unsafe { (api.WKPageCallPDFViewer)(page, viewer, s, context, Some(on_result)) };
     api.release(s);
 }
 

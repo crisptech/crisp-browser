@@ -193,6 +193,9 @@ webkit_api! {
     WKFrameCopyMIMEType: fn(Ref) -> Ref;
     WKDataGetBytes: fn(Ref) -> *const u8;
     WKDataGetSize: fn(Ref) -> usize;
+    // The viewer inside a PDF (patch 0064).
+    WKPageGetPDFViewerFrame: fn(Ref, Ref) -> Ref;
+    WKPageCallPDFViewer: fn(Ref, Ref, Ref, *const c_void, Option<unsafe extern "C" fn(Ref, Ref, *const c_void)>);
     WKPageLayOutForPaper: fn(Ref, Ref, PrintPaper, unsafe extern "C" fn(*const Rect, usize, f64, PrintPaper, *const c_void), *const c_void);
     WKPageDrawPrintedRect: fn(Ref, Ref, PrintPaper, Rect, u32, u32, unsafe extern "C" fn(*const u8, u32, u32, u32, *const c_void), *const c_void);
     WKPageDrawPaperToPDF: fn(Ref, Ref, PrintPaper, u32, u32, unsafe extern "C" fn(Ref, *const c_void), *const c_void);

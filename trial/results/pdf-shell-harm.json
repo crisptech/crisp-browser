@@ -1,0 +1,24 @@
+{
+    "date":  "2027-01-02T12:22:05",
+    "passed":  14,
+    "total":  14,
+    "measured":  {
+
+                 },
+    "checks":  {
+                   "harm-asks: contained":  true,
+                   "harm-bomb-page: contained":  true,
+                   "harm-bomb-image: contained":  true,
+                   "harm-laughs: contained":  true,
+                   "harm-program: contained":  true,
+                   "harm-itself: contained":  true,
+                   "harm-tiles: contained":  true,
+                   "harm-huge-page: contained":  true,
+                   "harm-cut: contained":  true,
+                   "harm-pages-loop: contained":  true,
+                   "harm-nonsense: contained":  true,
+                   "nothing was asked for by a file":  true,
+                   "no program was started":  true,
+                   "an ordinary PDF still opens":  true
+               }
+}

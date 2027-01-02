@@ -7,6 +7,7 @@ use crate::browser::{main_hwnd, wk};
 use crate::downloads;
 use crate::filedialog::{self, ALL_FILES, Kind};
 use crate::filename;
+use crate::pdf;
 use crate::print::{self, Printed, data_bytes, on_data, wait_for};
 use crate::webkit::Ref;
 use std::ffi::c_void;
@@ -55,6 +56,7 @@ fn suggest(title: &str, url: &str, ending: Option<&str>) -> String {
 /// Asks where, then saves. `only_pdf` is the Save as PDF entry of the menu.
 pub fn save(what: Printed, page: Ref, mime: &str, title: &str, url: &str, only_pdf: bool) {
     let kinds: &[Kind] = match (only_pdf, is_html(mime)) {
+        _ if pdf::is_pdf(mime) => &[PDF],
         (true, _) => &[PDF],
         (_, true) => &[ARCHIVE, HTML, PDF],
         _ => &[ALL_FILES],
@@ -67,6 +69,7 @@ pub fn save(what: Printed, page: Ref, mime: &str, title: &str, url: &str, only_p
     let kind = kinds[chosen.min(kinds.len() - 1)];
     let (path, added) = with_ending(path, kind);
     let made = match kind {
+        PDF if pdf::is_pdf(mime) => original(page),
         PDF => print::pdf(&what).map(|r| r.map_err(str::to_string)),
         ARCHIVE => archive(page),
         _ => original(page),

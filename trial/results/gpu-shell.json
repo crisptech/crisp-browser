@@ -1,7 +1,7 @@
 ﻿{
     "tool":  "gpu-shell.ps1",
-    "date":  "2027-01-01T21:47:19",
-    "exe":  "release\\crisp.exe",
+    "date":  "2027-01-02T12:34:27",
+    "exe":  "n0252\\crisp.exe",
     "gpuProcess":  true,
     "page":  {
                  "webgl":  "0,255,0,255|255,0,0,255",

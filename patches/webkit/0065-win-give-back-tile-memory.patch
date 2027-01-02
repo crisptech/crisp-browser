@@ -1,0 +1,84 @@
+diff --git a/Source/WebKit/GPUProcess/graphics/wc/WCScene.cpp b/Source/WebKit/GPUProcess/graphics/wc/WCScene.cpp
+index a6b7f61481..b4cd850591 100644
+--- a/Source/WebKit/GPUProcess/graphics/wc/WCScene.cpp
++++ b/Source/WebKit/GPUProcess/graphics/wc/WCScene.cpp
+@@ -34,6 +34,8 @@
+ #include "WCRemoteFrameHostLayerManager.h"
+ #include "WCSceneContext.h"
+ #include "WCUpdateInfo.h"
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
+ #include <WebCore/BitmapTexturePool.h>
+ #include <WebCore/NativeImage.h>
+ #include <WebCore/ShareableBitmap.h>
+@@ -42,6 +44,8 @@
+ #include <WebCore/TextureMapperLayer.h>
+ #include <WebCore/TextureMapperPlatformLayer.h>
+ #include <WebCore/TextureMapperSparseBackingStore.h>
++#include <d3d11.h>
++#include <dxgi1_3.h>
+ #include <wtf/NeverDestroyed.h>
+ #include <wtf/StdLibExtras.h>
+ #include <wtf/TZoneMallocInlines.h>
+@@ -255,6 +259,31 @@ WebCore::IntRect WCScene::changedArea(Layer& root, const WebCore::IntSize& size,
+     return intersection(enclosingIntRect(area), all);
+ }
+ 
++// Direct3D frees what was deleted only when its queue is flushed, which the swap of a window's pictures does and
++// offscreen rendering does not: fast scrolling through a long page kept every tile it ever had. The driver keeps some
++// of the freed memory for later until it is told to trim. Used on the work queue only.
++static void giveBackMemory(unsigned removedTiles)
++{
++    static constexpr unsigned tilesBetweenTrims = 64;
++    static unsigned removed;
++    removed += removedTiles;
++    glFlush();
++    if (removed < tilesBetweenTrims)
++        return;
++    removed = 0;
++    EGLAttrib device = 0;
++    EGLAttrib d3dDevice = 0;
++    if (!eglQueryDisplayAttribEXT(eglGetCurrentDisplay(), EGL_DEVICE_EXT, &device) || !device)
++        return;
++    if (!eglQueryDeviceAttribEXT(reinterpret_cast<EGLDeviceEXT>(device), EGL_D3D11_DEVICE_ANGLE, &d3dDevice) || !d3dDevice)
++        return;
++    IDXGIDevice3* dxgiDevice = nullptr;
++    if (FAILED(reinterpret_cast<ID3D11Device*>(d3dDevice)->QueryInterface(__uuidof(IDXGIDevice3), reinterpret_cast<void**>(&dxgiDevice))))
++        return;
++    dxgiDevice->Trim();
++    dxgiDevice->Release();
++}
++
+ WCScene::~WCScene()
+ {
+     if (lastPicture().scene == this)
+@@ -269,6 +298,7 @@ std::optional<UpdateInfo> WCScene::update(WCUpdateInfo&& update)
+     if (!m_context->makeContextCurrent())
+         return std::nullopt;
+     m_textureMapper->releaseUnusedTexturesNow();
++    unsigned removedTiles = 0;
+ 
+     for (auto id : update.addedLayers) {
+         auto layer = makeUnique<Layer>();
+@@ -341,9 +371,10 @@ std::optional<UpdateInfo> WCScene::update(WCUpdateInfo&& update)
+                 auto& backingStore = *layer->backingStore;
+                 backingStore.setSize(layerUpdate.background.backingStoreSize);
+                 for (auto& tileUpdate : layerUpdate.background.tileUpdates) {
+-                    if (tileUpdate.willRemove)
++                    if (tileUpdate.willRemove) {
+                         backingStore.removeTile(tileUpdate.index);
+-                    else {
++                        ++removedTiles;
++                    } else {
+                         auto bitmap = tileUpdate.backingStore.bitmap();
+                         if (bitmap) {
+                             if (RefPtr image = WebCore::NativeImage::create(bitmap->createPlatformImage(WebCore::BackingStoreCopy::DontCopyBackingStore)))
+@@ -484,6 +515,8 @@ std::optional<UpdateInfo> WCScene::update(WCUpdateInfo&& update)
+     if (readPixel)
+         result = readPicture(update.viewport, area, update.needsWholePicture);
+     m_textureMapper->endPainting();
++    if (m_usesOffscreenRendering)
++        giveBackMemory(removedTiles);
+ 
+     if (update.remoteContextHostedIdentifier)
+         WCRemoteFrameHostLayerManager::singleton().updateTexture(*update.remoteContextHostedIdentifier, m_webProcessIdentifier, WTF::move(texture));

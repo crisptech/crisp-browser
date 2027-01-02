@@ -7,6 +7,7 @@
 
 use crate::ask::{Busy, notice};
 use crate::browser::{main_hwnd, wk};
+use crate::pdf;
 use crate::webkit::{PrintPaper, Rect, Ref};
 use crate::win32::*;
 use std::cell::{Cell, RefCell};
@@ -19,6 +20,8 @@ const POINTS: f64 = 72.0;
 const MARGIN: f64 = 36.0;
 /// More would only make the job bigger.
 const MAX_DPI: f64 = 600.0;
+/// The pages of a PDF are pictures by then; 300 dots per inch is what laser printers show of them.
+const PDF_DPI: f64 = 300.0;
 /// Pages are drawn in strips of about this many pixels, so that a strip stays below 16 MB.
 const STRIP_PIXELS: f64 = 4_000_000.0;
 const FAILED: &str = "The page could not be printed.";
@@ -52,6 +55,8 @@ pub struct Printed {
     title: String,
     /// The page's own print() is waiting; WebKit ends printing itself then.
     by_page: bool,
+    /// The frame is the viewer of a PDF, which puts its pages on paper one by one.
+    pdf: bool,
 }
 
 impl Printed {
@@ -64,8 +69,20 @@ impl Printed {
             }
             (wk().WKRetain)(page);
             (wk().WKRetain)(main);
-            Some(Printed { page, frame: main, title: title.to_string(), by_page: frame.is_some() })
+            Some(Printed { page, frame: main, title: title.to_string(), by_page: frame.is_some(), pdf: false })
         }
+    }
+
+    /// The PDF in a frame (null: the main frame), when it shows one.
+    pub fn new_pdf(page: Ref, frame: Ref, title: &str) -> Option<Printed> {
+        let viewer = pdf::viewer(page, frame)?;
+        let mut printed = Self::new(page, Some(viewer), title)?;
+        (printed.by_page, printed.pdf) = (false, true);
+        Some(printed)
+    }
+
+    pub fn page(&self) -> Ref {
+        self.page
     }
 }
 
@@ -76,6 +93,9 @@ impl Drop for Printed {
             if !self.by_page {
                 (wk().WKPageEndPrinting)(self.page);
             }
+        }
+        if self.pdf {
+            pdf::done(self.page, self.frame);
         }
         wk().release(self.frame);
         wk().release(self.page);
@@ -342,18 +362,17 @@ fn print_on(dc: HDC, what: &Printed, range: Option<(usize, usize)>, file: Option
     // SAFETY: dc is a live printer device context throughout, and the texts outlive StartDocW.
     unsafe {
         let sheet = Sheet::of(dc);
-        let Some(layout) = lay_out(&mut busy, what, sheet.paper()) else { return Ok(()) };
         let (from, to) = range.unwrap_or((1, usize::MAX));
+        if what.pdf {
+            return print_pdf(dc, &sheet, what, (from, to), file, &mut busy);
+        }
+        let Some(layout) = lay_out(&mut busy, what, sheet.paper()) else { return Ok(()) };
         let pages: Vec<Rect> = layout.pages.iter().copied().skip(from.saturating_sub(1)).take((to.saturating_add(1)).saturating_sub(from)).collect();
         if pages.is_empty() {
             return Err("The page does not have the pages you asked for.");
         }
-        let name = wide(if what.title.is_empty() { "Web page" } else { &what.title });
-        let file = file.map(wide);
-        let doc = DOCINFOW { cbSize: size_of::<DOCINFOW>() as i32, lpszDocName: name.as_ptr(), lpszOutput: file.as_ref().map_or(null(), |f| f.as_ptr()), lpszDatatype: null(), fwType: 0 };
-        if StartDocW(dc, &doc) <= 0 {
-            const ERROR_CANCELLED: i32 = 1223;
-            return if std::io::Error::last_os_error().raw_os_error() == Some(ERROR_CANCELLED) { Ok(()) } else { Err("The printer did not take the page.") };
+        if !start(dc, what, file)? {
+            return Ok(());
         }
         for (i, page) in pages.iter().enumerate() {
             busy.set(&format!("Printing page {} of {}...", i + 1, pages.len()));
@@ -367,11 +386,64 @@ fn print_on(dc: HDC, what: &Printed, range: Option<(usize, usize)>, file: Option
     }
 }
 
+/// Starts the print job. Ok(false) when the user cancelled, which printers that make files allow.
+unsafe fn start(dc: HDC, what: &Printed, file: Option<&str>) -> Result<bool, &'static str> {
+    const ERROR_CANCELLED: i32 = 1223;
+    let name = wide(if what.title.is_empty() { "Web page" } else { &what.title });
+    let file = file.map(wide);
+    let doc = DOCINFOW { cbSize: size_of::<DOCINFOW>() as i32, lpszDocName: name.as_ptr(), lpszOutput: file.as_ref().map_or(null(), |f| f.as_ptr()), lpszDatatype: null(), fwType: 0 };
+    // SAFETY: a live printer device context, and the texts outlive the call.
+    match unsafe { StartDocW(dc, &doc) } {
+        1.. => Ok(true),
+        _ if std::io::Error::last_os_error().raw_os_error() == Some(ERROR_CANCELLED) => Ok(false),
+        _ => Err("The printer did not take the page."),
+    }
+}
+
+/// Prints the pages of a PDF as they are. Only one is held at a time, so a long file needs no more memory.
+unsafe fn print_pdf(dc: HDC, sheet: &Sheet, what: &Printed, (from, to): (usize, usize), file: Option<&str>, busy: &mut Busy) -> Result<(), &'static str> {
+    let Some(count) = pdf::pages(busy, what.page, what.frame) else { return Ok(()) };
+    let (from, to) = (from.max(1), to.min(count));
+    if from > to {
+        return Err("The page does not have the pages you asked for.");
+    }
+    let paper = PrintPaper { top: 0.0, right: 0.0, bottom: 0.0, left: 0.0, ..sheet.paper() };
+    let dpi = sheet.dpi.0.min(sheet.dpi.1).min(PDF_DPI);
+    // SAFETY: dc is a live printer device context throughout.
+    unsafe {
+        if !start(dc, what, file)? {
+            return Ok(());
+        }
+        for number in from..=to {
+            busy.set(&format!("Printing page {} of {}...", number + 1 - from, to + 1 - from));
+            let mut page = || -> Result<bool, &'static str> {
+                match pdf::put_on_paper(busy, what.page, what.frame, number - 1, &paper, dpi) {
+                    None => return Ok(false),
+                    Some(ready) => ready.then_some(()).ok_or(FAILED)?,
+                }
+                let Some(layout) = lay_out(busy, what, paper) else { return Ok(false) };
+                let rect = *layout.pages.first().ok_or(FAILED)?;
+                if StartPage(dc) <= 0 {
+                    return Err(FAILED);
+                }
+                let done = print_page(dc, sheet, &layout, &rect, what, busy)?;
+                (!done || EndPage(dc) > 0).then_some(done).ok_or(FAILED)
+            };
+            let done = page();
+            if done != Ok(true) {
+                AbortDoc(dc);
+                return done.map(|_| ());
+            }
+        }
+        if EndDoc(dc) <= 0 { Err(FAILED) } else { Ok(()) }
+    }
+}
+
 /// Draws one page. Ok(false) when the user cancelled.
 unsafe fn print_page(dc: HDC, sheet: &Sheet, layout: &Layout, page: &Rect, what: &Printed, busy: &mut Busy) -> Result<bool, &'static str> {
     const COLORONCOLOR: i32 = 3;
     const SRCCOPY: u32 = 0x00CC_0020;
-    let draw_dpi = sheet.dpi.0.min(sheet.dpi.1).min(MAX_DPI);
+    let draw_dpi = sheet.dpi.0.min(sheet.dpi.1).min(if what.pdf { PDF_DPI } else { MAX_DPI });
     let on_drawn = if draw_dpi > MAX_DPI / 2.0 { on_drawn::<true> } else { on_drawn::<false> };
     // Pixels drawn per CSS px, and the printer's dots per pixel drawn.
     let dots = layout.scale * draw_dpi / POINTS;

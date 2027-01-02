@@ -132,6 +132,9 @@ $left = foreach ($f in Get-ChildItem $stage -File | Where-Object Extension -in '
 }
 if ($left) { throw "the user folder is still named in: $($left -join ', ')" }
 
+# The PDF reader and its viewer, as they are in this repository now.
+& (Join-Path $PSScriptRoot 'build-pdf.ps1') -To $bin
+
 # WebKit's resources, without the Web Inspector.
 $res = Join-Path $stage 'WebKit.resources'
 New-Item -ItemType Directory -Force $res | Out-Null
@@ -183,6 +186,7 @@ Get-ChildItem $vcpkgShare -Directory | ForEach-Object {
     $c = Join-Path $_.FullName 'copyright'
     if (Test-Path $c) { Copy-Item $c (Join-Path $lic "$($_.Name).txt") }
 }
+Copy-Item (Join-Path $repo 'target\crisp-pdf\licences.txt') (Join-Path $lic 'pdf-reader.txt')
 $webkitCommit = (git -C $webkit rev-parse --short=9 HEAD).Trim()
 $notice = @"
 Crisp $version
@@ -201,6 +205,9 @@ This folder also contains software by others, unchanged unless noted:
   cairo, pixman, HarfBuzz, zlib, brotli, nghttp2, nghttp3, ngtcp2, libpsl, libjpeg-turbo,
   libpng, libspng, libwebp, libjxl, highway, lcms2, woff2, sfparse, pthreads4w): each under its
   own licence, in licenses\<name>.txt.
+- The PDF reader (WebKit.resources\pdf\crisp-pdf.wasm): hayro by Laurenz Stampfl
+  (https://github.com/LaurenzV/hayro), MIT licence, and the parts it is built from, each under its
+  own licence, in licenses\pdf-reader.txt. The viewer around it (the other files in that folder) is Crisp's.
 - Microsoft Visual C++ runtime ($(( $take.Keys | Where-Object { $_ -match '^(msvcp|vcruntime|concrt)' }) -join ', ')),
   version $($crt.FullName -replace '.*\\MSVC\\([\d.]+)\\.*', '$1'), redistributed under the
   Visual Studio licence terms for redistributable code.

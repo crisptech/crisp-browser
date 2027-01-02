@@ -20,6 +20,7 @@ use crate::keys::{self, Action};
 use crate::library::{self, View};
 use crate::menu;
 use crate::passwords::{self, Secret};
+use crate::pdf;
 use crate::print::{self, Printed, Turn};
 use crate::savepage;
 use crate::security::{self, Connection};
@@ -88,6 +89,8 @@ const WM_WEAK: u32 = WM_APP + 16;
 const WM_FULL_SCREEN: u32 = WM_APP + 17;
 /// The page of the tab in wParam gave the screen back, or is gone.
 const WM_FULL_SCREEN_OVER: u32 = WM_APP + 18;
+/// A PDF waits in `print_next` to be printed.
+const WM_PRINT_PDF: u32 = WM_APP + 19;
 const BLANK: &str = "about:blank";
 const TIME_TO_READ: Duration = Duration::from_secs(3);
 /// Finds sign-in forms and fills them. The page's own scripts cannot reach its world.
@@ -188,6 +191,8 @@ struct Tab {
     opener: Option<usize>,
     /// Page zoom in percent.
     zoom: u32,
+    /// It shows a PDF, which has a zoom of its own.
+    pdf: bool,
     /// The user's click opened the tab (a link or the right-click menu), so a download it turns
     /// into before showing anything was asked for.
     from_click: bool,
@@ -307,6 +312,7 @@ impl Tab {
             left_at: Instant::now(),
             opener: None,
             zoom: 100,
+            pdf: false,
             from_click: false,
             committed: false,
             no_downloads: false,
@@ -440,6 +446,8 @@ struct App {
     /// Ctrl+P or Ctrl+S went to the page first: the time of that key press, and what to do when the page
     /// has no use for it.
     offered_key: (u32, u16),
+    /// The PDF a page asked to print, until its print() has returned.
+    print_next: Option<Printed>,
     /// Ctrl+wheel movement not yet turned into a zoom step.
     wheel: i32,
     /// History will be written when its timer runs out.
@@ -575,6 +583,7 @@ pub fn run(api: Api, opts: Options) -> i32 {
                 password_trouble: String::new(),
                 menu: Default::default(),
                 offered_key: (0, 0),
+                print_next: None,
                 wheel: 0,
                 saving: false,
                 saving_tabs: false,
@@ -2393,6 +2402,10 @@ fn choose_user(users: &[String]) -> Option<usize> {
 
 /// Zooms the page shown: one level up or down, or back to 100%.
 fn zoom(up: Option<bool>) {
+    let shown = with_app(|a| a.tabs.get(a.tabs.active()).map(|t| t.page)).flatten().filter(|p| !p.is_null());
+    if let Some((page, viewer)) = shown.and_then(|p| pdf::viewer(p, std::ptr::null()).map(|v| (p, v))) {
+        return pdf::zoom(page, viewer, up);
+    }
     let Some((page, percent)) = with_app(|a| {
         let i = a.tabs.active();
         let t = a.tabs.get_mut(i)?;
@@ -2575,11 +2588,17 @@ unsafe extern "C" fn on_load_failed(page: Ref, _navigation: Ref, error: Ref, _us
     load_notice(page, &html, &url);
 }
 
-unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, info: *const c_void) {
+unsafe extern "C" fn on_commit(page: Ref, _navigation: Ref, _user_data: Ref, info: *const c_void) {
     let id = info as usize;
     let mut replaced = false;
+    // SAFETY: page is live for this callback, and its main frame with it.
+    let shows_pdf = pdf::is_pdf(&wk().take_string(unsafe { (wk().WKFrameCopyMIMEType)((wk().WKPageGetMainFrame)(page)) }));
+    let mut factor = None;
     with_app(|a| {
         if let Some(t) = a.tabs.position(|t| t.id == id).and_then(|i| a.tabs.get_mut(i)) {
+            // A PDF zooms by itself; stretched, its pages would be blurred.
+            factor = (t.zoom != 100 && (t.pdf || shows_pdf)).then(|| if shows_pdf { 1.0 } else { t.zoom as f64 / 100.0 });
+            t.pdf = shows_pdf;
             t.error = std::mem::take(&mut t.error_pending);
             let was = std::mem::replace(&mut t.new, t.new_pending);
             t.new_pending = false;
@@ -2609,6 +2628,10 @@ unsafe extern "C" fn on_commit(_page: Ref, _navigation: Ref, _user_data: Ref, in
             set_text(a.c.find.count, "");
         }
     });
+    if let Some(f) = factor {
+        // SAFETY: page is live for this callback.
+        unsafe { (wk().WKPageSetPageZoomFactor)(page, f) };
+    }
     post_passwords(id);
     // SAFETY: posting to our own window; the tab id travels in wParam.
     unsafe {
@@ -2704,9 +2727,16 @@ unsafe extern "C" fn on_print(page: Ref, frame: Ref, info: *const c_void) {
     let id = info as usize;
     // A page in the background does not get to open a window over another one.
     let shown = with_app(|a| a.tabs.get(a.tabs.active()).is_some_and(|t| t.id == id)) == Some(true);
-    let Some(_turn) = Turn::take().filter(|_| shown) else { return };
     // SAFETY: page is live for this callback.
     let title = wk().take_string(unsafe { (wk().WKPageCopyTitle)(page) });
+    // The viewer could not put pages on paper while its process waits for this.
+    if shown && let Some(what) = Printed::new_pdf(page, frame, &title) {
+        with_app(|a| a.print_next = Some(what));
+        // SAFETY: posting to our own window.
+        unsafe { PostMessageW(main_hwnd(), WM_PRINT_PDF, 0, 0) };
+        return;
+    }
+    let Some(_turn) = Turn::take().filter(|_| shown) else { return };
     if let Some(what) = Printed::new(page, Some(frame), &title) {
         print::print(&what);
     }
@@ -2719,7 +2749,16 @@ fn page_to_print() -> Option<(Ref, String, String)> {
 
 fn print_page() {
     let Some((_turn, (page, title, _))) = Turn::take().zip(page_to_print()) else { return };
-    if let Some(what) = Printed::new(page, None, &title) {
+    if let Some(what) = Printed::new_pdf(page, std::ptr::null(), &title).or_else(|| Printed::new(page, None, &title)) {
+        print::print(&what);
+    }
+}
+
+/// A page called print() on a PDF it shows.
+fn print_next() {
+    let Some(what) = with_app(|a| a.print_next.take()).flatten() else { return };
+    let shown = with_app(|a| a.tabs.get(a.tabs.active()).is_some_and(|t| t.page == what.page())) == Some(true);
+    if let Some(_turn) = Turn::take().filter(|_| shown) {
         print::print(&what);
     }
 }
@@ -3007,7 +3046,7 @@ fn update_chrome() {
             } else if !t.is_new() {
                 status.push(if t.loading { format!("Loading {:.0}%", t.progress * 100.0) } else { "Done".to_string() });
             }
-            if t.zoom != 100 {
+            if t.zoom != 100 && !t.pdf {
                 status.push(format!("Zoom {}%", t.zoom));
             }
             status.extend(dashboard::weak());
@@ -3176,8 +3215,9 @@ fn automation_request(r: crate::automation::Request) {
             navigate_from_address();
             let _ = r.reply.send(Ok(String::new()));
         }
-        Command::Eval(script) => match active_page() {
-            Some((page, _)) => crate::automation::evaluate(wk(), page, &script, r.reply),
+        Command::Eval(ref script) | Command::View(ref script) => match active_page() {
+            Some((page, _)) if matches!(r.command, Command::View(_)) => crate::automation::evaluate_viewer(wk(), page, script, r.reply),
+            Some((page, _)) => crate::automation::evaluate(wk(), page, script, r.reply),
             None => {
                 let _ = r.reply.send(Err("no tab".to_string()));
             }
@@ -3606,6 +3646,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TAKE_FOCUS => move_focus(None, wp == 1),
         WM_PASSWORDS => passwords_changed(wp),
         WM_DANGER => show_danger(wp),
+        WM_PRINT_PDF => print_next(),
         WM_NEW_TAB_PAGE => {
             let page = with_tab(wp, |t| t.page).filter(|p| !p.is_null());
             // SAFETY: page belongs to a live tab.

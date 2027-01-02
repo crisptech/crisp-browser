@@ -1,0 +1,6 @@
+[build]
+target-dir = "../../target/crisp-pdf"
+
+# At most 1 GB of memory for one PDF, and room for deeply nested files on the stack.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128", "-C", "link-arg=--max-memory=1073741824", "-C", "link-arg=-zstack-size=8388608"]

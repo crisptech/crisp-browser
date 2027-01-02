@@ -50,6 +50,7 @@ mod lowlabel;
 mod menu;
 mod newtab;
 mod passwords;
+mod pdf;
 mod print;
 mod revoked;
 mod savepage;

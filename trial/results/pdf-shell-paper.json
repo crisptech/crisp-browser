@@ -1,0 +1,23 @@
+{
+    "date":  "2027-01-02T12:26:05",
+    "passed":  8,
+    "total":  8,
+    "measured":  {
+                     "memoryMB":  110,
+                     "memoryAfterAllPagesMB":  173,
+                     "longPageMB":  -56,
+                     "printMs":  2474,
+                     "print30Ms":  514,
+                     "print30FileMs":  45177
+                 },
+    "checks":  {
+                   "100 pages take at most 150 MB":  true,
+                   "a long page gives back what scrolled away":  true,
+                   "the printer gets every page":  true,
+                   "and they are the pages of the PDF":  true,
+                   "the tab looks as before":  true,
+                   "a page can print the PDF it shows":  true,
+                   "30 pages print too":  true,
+                   "Save as PDF gives the file itself":  true
+               }
+}

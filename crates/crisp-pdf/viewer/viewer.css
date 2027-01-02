@@ -1,0 +1,67 @@
+:root {
+  color-scheme: light dark;
+  --face: #f0f0f0; --text: #000; --gray: #6d6d6d; --light: #fff; --shadow: #a0a0a0; --edge: #696969;
+  --field: #fff; --desk: #8a8a8a; --on-desk: #000; --red: #b00000; --bar: 36px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --face: #2b2b2b; --text: #e6e6e6; --gray: #8c8c8c; --light: #606060; --shadow: #1a1a1a; --edge: #080808;
+    --field: #1c1c1c; --desk: #161616; --on-desk: #e6e6e6; --red: #ff7878;
+  }
+}
+html { background: var(--desk); scroll-padding-top: calc(var(--bar) + 8px); -webkit-text-size-adjust: none; text-size-adjust: none; }
+body { margin: 0; padding-top: var(--bar); font: 13px "Segoe UI", sans-serif; color: var(--text); }
+
+#bar {
+  position: fixed; inset: 0 0 auto 0; z-index: 10; box-sizing: border-box; height: var(--bar); padding: 0 8px;
+  display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap;
+  background: var(--face); border-bottom: 1px solid var(--edge); box-shadow: inset 0 1px var(--light); user-select: none; -webkit-user-select: none;
+}
+#bar .gap { flex: 1; }
+#percent { min-width: 42px; text-align: center; }
+button {
+  font: inherit; color: var(--text); background: var(--face); min-width: 26px; height: 26px; padding: 0 10px; border: 1px solid;
+  border-color: var(--light) var(--edge) var(--edge) var(--light); border-radius: 0; box-shadow: inset -1px -1px var(--shadow);
+}
+button:active:enabled { border-color: var(--edge) var(--light) var(--light) var(--edge); box-shadow: none; }
+button:disabled { color: var(--gray); }
+button:focus-visible, input:focus-visible { outline: 1px dotted var(--text); outline-offset: -4px; }
+input {
+  font: inherit; color: var(--text); background: var(--field); height: 24px; box-sizing: border-box; padding: 0 5px; border: 1px solid;
+  border-color: var(--edge) var(--light) var(--light) var(--edge); border-radius: 0;
+}
+#page { width: 48px; text-align: right; }
+#password { width: 220px; }
+@media (max-width: 480px) { .extra { display: none; } }
+
+#ask, #note { max-width: 420px; margin: 48px auto; padding: 14px 18px; background: var(--face); border: 1px solid; border-color: var(--light) var(--edge) var(--edge) var(--light); }
+#ask p { margin: 6px 0; }
+#wrong { color: var(--red); }
+[hidden] { display: none !important; }
+
+/* Sizes are in points (--w, --h); --s says how many pixels a point has. */
+#pages { padding: 12px 0; display: flow-root; min-width: max-content; }
+.page { --pw: round(calc(var(--w) * var(--s) * 1px), var(--px)); --ph: round(calc(var(--h) * var(--s) * 1px), var(--px)); position: relative; width: var(--pw); height: var(--ph); margin: 0 auto 12px; contain: strict; content-visibility: auto; background: #fff; }
+.sheet { position: absolute; width: var(--pw); height: var(--ph); transform-origin: 0 0; }
+.t1 .page, .t3 .page { width: var(--ph); height: var(--pw); }
+.t1 .sheet { transform: translate(var(--ph), 0) rotate(90deg); }
+.t2 .sheet { transform: translate(var(--pw), var(--ph)) rotate(180deg); }
+.t3 .sheet { transform: translate(0, var(--pw)) rotate(270deg); }
+.sheet canvas { position: absolute; }
+.words { position: absolute; width: calc(var(--w) * 1px); height: calc(var(--h) * 1px); transform: scale(var(--s)); transform-origin: 0 0; font-family: Arial, sans-serif; line-height: 1; color: transparent; cursor: text; }
+.words span { position: absolute; white-space: pre; transform-origin: 0 .8465em; }
+.words a { position: absolute; cursor: pointer; }
+.words a:focus-visible { outline: 1px solid #0050c8; }
+.words ::selection { color: transparent; background: rgb(0 90 200 / .35); }
+.bad { position: absolute; inset: 0; margin: 0; padding: 24px; color: #000; background: #fff; }
+
+/* What the printer gets: only the page that onPaper put there. */
+#paper { display: none; }
+@page { margin: 0; }
+@media print {
+  html, body { background: #fff; margin: 0; padding: 0; overflow: hidden; }
+  #bar, #ask, #note, #pages { display: none !important; }
+  #paper { display: block; position: absolute; left: 0; top: 0; overflow: hidden; color: #000; }
+  #paper canvas { position: absolute; }
+  #paper p { margin: 36pt; }
+}

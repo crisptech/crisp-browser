@@ -1,0 +1,43 @@
+{
+    "date":  "2027-01-02T12:20:50",
+    "passed":  32,
+    "total":  32,
+    "measured":  {
+                     "firstPageMs":  "42",
+                     "nextPageMs":  "29 60"
+                 },
+    "checks":  {
+                   "a PDF opens in the tab":  true,
+                   "the tab has its name":  true,
+                   "its page is drawn":  true,
+                   "Ctrl+minus draws it smaller and sharp":  true,
+                   "Ctrl+plus draws it larger and sharp":  true,
+                   "sharp at 500% too":  true,
+                   "Ctrl+0 goes back":  true,
+                   "Rotate turns it to the right":  true,
+                   "its words can be selected":  true,
+                   "Ctrl+F finds a word on page 2":  true,
+                   "only links to pages and sites":  true,
+                   "a link inside goes to its page":  true,
+                   "a link to a site opens it":  true,
+                   "Back shows the PDF again":  true,
+                   "names come from the address or the site":  true,
+                   "#page=2 opens page 2":  true,
+                   "rules a site sends with the file do not empty the viewer":  true,
+                   "a protected PDF asks for its password":  true,
+                   "a wrong one is refused":  true,
+                   "the right one opens it":  true,
+                   "Download saves the same file":  true,
+                   "marked as from the internet":  true,
+                   "Ctrl+S saves the same file":  true,
+                   "a PDF sent as a download is downloaded":  true,
+                   "a PDF on this PC opens":  true,
+                   "dark bar, white paper":  true,
+                   "frames, embed and object show one":  true,
+                   "the page around it cannot reach in":  true,
+                   "first page within 0.5 s of the file":  true,
+                   "other pages within 0.15 s":  true,
+                   "all 200,000 words of 500 pages are there":  true,
+                   "Ctrl+F finds them from page 1 to 500":  true
+               }
+}

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self'">
+<meta name="referrer" content="no-referrer">
+<title>PDF</title>
+<link rel="stylesheet" href="viewer.css">
+<script src="viewer.js" defer></script>
+</head>
+<body>
+<div id="bar" role="toolbar" aria-label="PDF">
+  <label>Page <input id="page" inputmode="numeric" autocomplete="off" size="4" disabled></label><span id="of"></span>
+  <span class="gap"></span>
+  <button id="smaller" title="Zoom out" aria-label="Zoom out" disabled>&#x2212;</button><output id="percent">100%</output><button id="larger" title="Zoom in" aria-label="Zoom in" disabled>+</button>
+  <button id="fit" class="extra" title="Make the page as wide as the window" disabled>Fit width</button>
+  <button id="turn" class="extra" title="Turn the pages to the right" disabled>Rotate</button>
+  <span class="gap"></span>
+  <button id="download" title="Save the file as it came" disabled>Download</button>
+</div>
+<form id="ask" hidden>
+  <p><label for="password">This PDF is protected. Its password:</label></p>
+  <p><input id="password" type="password" autocomplete="off"> <button>Open</button></p>
+  <p id="wrong" role="alert"></p>
+</form>
+<p id="note" role="status" hidden></p>
+<main id="pages"></main>
+<div id="paper"></div>
+</body>
+</html>

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.31.0 - 2027-01-02
+
+- PDF files open in the tab. Until now Crisp only downloaded them. The bar at the top has the page number, zoom, "Fit width", "Rotate" and
+  "Download"; it is light or dark like the rest of Crisp. Ctrl+F searches all pages, text can be selected, links work, and a protected
+  PDF asks for its password. PDFs inside a web page show there too.
+- Ctrl+S and "Download" save the file exactly as it came. Ctrl+P prints the PDF's own pages. Sites that send a PDF as a download still get one.
+- The first page is there 103 ms after you ask for it (Brave: 266 ms, same file on the same PC, middle of 8), the next one while scrolling after
+  28 ms. All 200,000 words of a 500-page PDF are found.
+- A PDF of 100 pages takes 111 MB more memory than an empty tab, and 176 to 183 MB after rushing through all its pages.
+- No program inside a PDF ever runs, and a PDF contacts nobody by itself. 11 files made to do harm were all contained while the browser kept
+  answering. The reader works inside the page's sandbox and is stopped when it takes too long.
+- Not perfect yet: of 350 difficult test PDFs 349 open. Their pages look like those of Windows' own reader in 76.5% of the cases; most
+  of the others show more than Windows does (colour gradients, pictures), a few show thinner text or miss a rare feature.
+- Not there yet: filling in forms, signing, notes, and showing a PDF while it still loads.
+- Fixed: fast scrolling through long pages kept the graphics memory of everything that had scrolled away. After 80 screens the drawing process
+  had grown from 362 to 1,060 MB; now it ends at 364 MB.
+- Speed is the same: Speedometer 3.1 gives 1.01 times the score of 0.30.0 (both versions at the same moment in 6 rounds, 0.98 to 1.04).
+- For developers: `crates\crisp-pdf` (built on hayro by Laurenz Stampfl), `scripts\build-pdf.ps1`, patches 0064 and 0065, and `trial\pdf-shell.ps1`
+  (54 checks; 0.30.0 shows no PDF). Building needs Rust's `wasm32-unknown-unknown` target.
+
 ## 0.30.0 - 2027-01-01
 
 - Sound in games and web apps. Pages that make their own sound (Web Audio) were silent or stopped with an error: games, music makers,

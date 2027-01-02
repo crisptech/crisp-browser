@@ -17,7 +17,7 @@ public pages and test accounts only. This is a developer preview, measured on 20
 2026-12-16 (0.9.0, WebKit commit 7340174b9 with patches 0001 to 0017); the network and GPU
 process rows and the crisp-guard score on 2026-12-17 to 2026-12-19 (patches 0001 to 0026);
 revoked certificates, downloads, uploads, bookmarks and history on 2026-12-20 (patches 0027 to 0030).
-All of these checks passed again on 2027-01-01 with WebKit commit 3e4efe55b (0.30.0):
+All of these checks passed again on 2027-01-02 with WebKit commit 3e4efe55b (0.31.0):
 
 | Check | Result | Brave, for comparison |
 |---|---|---|
@@ -31,6 +31,7 @@ All of these checks passed again on 2027-01-01 with WebKit commit 3e4efe55b (0.3
 | Error shown when HTTPS is refused | Yes: an error page names the site and the reason, with no way to continue past a refused certificate. 9 of 9 refused pages explained (the 8 above plus an unknown site), against 0 in 0.1.0. | Warning page |
 | Revoked certificates | **Checked on this PC, with gaps.** Crisp carries a list of 8,364,380 revoked certificates and looks every site up in it, so nobody is told which sites you visit. revoked.badssl.com is refused, with no way past it (it loaded up to 0.14.0). Of 145 test sites that certificate companies keep with a revoked certificate, the list catches 121; it flags none of their 149 test sites with a good one. **Gaps:** certificates issued by Google (YouTube, Discord and Notion use them) are not covered, because Crisp never contacts Google, and the list is only as new as your last update: when we measured it on 2026-12-19, 9% of the entries were less than a week old. See "Revoked certificates" below. | Partly checked |
 | Downloaded files | Never opened by Crisp. Each is marked as coming from the internet before its first byte arrives, so Windows can warn before running it (not on FAT or exFAT disks, which cannot hold the mark). Incomplete files are deleted. The network process can only write to the one file the browser process created for it (`trial\downloads-shell.ps1`, 29 of 29). A file from a site on the list of dangerous ones asks first. **Gap:** the files themselves are not checked against a list of known malware, beyond what your antivirus does. | Marked, and checked with Safe Browsing |
+| PDF files | **Read inside the page's sandbox, and no program in a PDF ever runs.** The reader is WebAssembly with at most 1 GB of memory of its own; one that takes too long is stopped. 11 PDFs made to do harm (endless loops, huge pages and pictures, programs, damaged files) never kept the browser from answering for more than half a second, and none contacted anybody (`trial\pdf-shell.ps1 -Part harm`, 14 of 14). The code that reads the files, hayro, is young, and nobody outside has looked at how Crisp uses it. | Google's PDFium, in a sandboxed process |
 | Uploaded files | Only the files you pick, never their folder. The browser process opens each one for reading and hands it to the network process, which still cannot open your files itself. A page cannot open the file window without a click, and a file that changed after you picked it is not sent (`trial\upload-shell.ps1`, 26 of 26; on 0.16.0 picked files never reached the page). | Picked files only |
 | Bookmarks and history | Kept on this PC only, in a `Private` folder of the profile that the sandboxed network process can neither read nor write (`crisp-guard probe --dir`; it can in the rest of the profile). History is encrypted with Windows DPAPI for your account. Bookmarks are a plain HTML file, so other programs running as you can read them. The open tabs are kept there too, encrypted in the same way, so that they can come back after a crash or an update (`trial\session-shell.ps1`, 15 of 15); a normal end of Crisp deletes them unless you chose tabs at every start. Address bar suggestions come from history and bookmarks only: nothing you type is sent anywhere until you press Enter (`trial\library-shell.ps1`, 21 of 21; 3 of 21 on 0.16.0, all of them checks that pass when the feature is missing). | Kept on the PC; synced through Brave's servers if you turn Brave Sync on |
 | Saved passwords | Kept on this PC only, in `Private\passwords.bin`, encrypted with Windows DPAPI for your account, sites and user names included; each password is encrypted once more by itself and opened only to be filled in, shown or compared. Offered only after you sign in, and only on HTTPS pages (and servers on this PC). Filled in only after you click, and only on the exact site it was saved for: same host name and port. The page's own scripts cannot see or reach the part of Crisp that fills the form. In 20 seconds of pressing "Fill in" while two sites kept replacing each other, the right one got its password and the other never did (`trial\passwords-shell.ps1`, 31 of 31). Since 0.24.0 Windows asks who is there before Crisp shows a password or exports them (`trial\import-shell.ps1`, 25 of 25). **Gaps:** as with cookies, other programs running as you can ask Windows to open the file; the question does not stop them. Someone at your unlocked PC can still have a password filled in on its site. The checks answer the question with a stand-in. Windows' real one was tried by hand once, on 2026-12-25, with a Windows password: Cancel, a wrong one, then the right one. A PIN has not been tried (this PC has none). A script a hostile page managed to run on the right site can read what you fill in there, as in other browsers. No one outside Crisp Tech has checked this code. | Encrypted; synced if you turn Brave Sync on |
@@ -75,16 +76,16 @@ profile folder.
   editions of Windows, video needs Microsoft's Media Feature Pack.
 - The zip is not code-signed yet, so Windows SmartScreen may warn before the first start
   ("More info", then "Run anyway").
-- Contents (0.30.0: 121 files, 118.9 MB zipped, 244.9 MB unpacked): `crisp.exe`,
+- Contents (0.31.0: 127 files, 120.5 MB zipped, 248.9 MB unpacked): `crisp.exe`,
   `crisp-guard.exe`, the WebKit files they need (found by reading each file's import table),
-  the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, EasyList
+  the Visual C++ runtime DLLs, WebKit's page resources without the Web Inspector, the PDF viewer, EasyList
   and EasyPrivacy in `filters\` (when present in `third_party\filters`), the lists of revoked
   certificates (`crisp-revoked.bin`), dangerous sites (`crisp-dangerous.bin`) and well-known ones
   (`crisp-known.bin`), the names of YouTube's ad fields (`crisp-youtube.bin`), README, CHANGELOG,
   LICENSE, `THIRD-PARTY-NOTICES.txt` and every bundled licence in `licenses\`.
 - The build writes its own folder into the WebKit binaries (debug symbol paths, assertion
   messages). The packaged copies have that folder rewritten to `C:\src\crisp-browser` with a
-  path of the same length (4,480 places in 0.30.0), so the zip does not carry the builder's
+  path of the same length (4,480 places in 0.31.0), so the zip does not carry the builder's
   user name; the build folder itself is not changed.
 
 Checked by `trial\package-shell.ps1` (9 of 9): the zip unpacks to a temporary folder outside
@@ -257,9 +258,10 @@ the list of that day, the last two on 2026-12-28 with the list Crisp carries now
 |---|---|
 | `crates/crisp-guard` | The privacy and safety monitor behind the dashboard. Built. |
 | `crates/crisp-shell` | The browser window: classic Win32 toolbar, tabs, address bar and status bar around WebKit, the RAM cap that puts least-used tabs to sleep (`src/sleep.rs`) the privacy dashboard (`src/dashboard.rs`, settings in `src/settings.rs`) updates on request (`src/update.rs`), downloads (`src/downloads.rs`), the right-click menu (`src/menu.rs`) the list of revoked certificates (`src/revoked.rs`) the lists of dangerous and well-known sites (`src/sites.rs`) and the names of YouTube's ad fields (`src/youtube.rs`). v0 works; see below. |
+| `crates/crisp-pdf` | The PDF viewer: a reader in Rust that is compiled to WebAssembly and runs inside the page's sandbox (`src/`), and the page around it (`viewer/`). It stands on [hayro](https://github.com/LaurenzV/hayro) by Laurenz Stampfl and is the only crate here with outside code; it is not part of `crisp.exe`. |
 | `crates/crisp-engine` | The single plug-in point for the page engine (planned). |
 | `crates/crisp-block` | Ad and tracker blocking: network, cosmetic and scriptlet filtering from standard filter lists, measured against Brave. crisp-shell blocks requests and hides elements with it; scriptlets are not wired in yet. |
-| `scripts/` | `build-webkit.ps1` (builds WebKit from source), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`), `site-lists.py` (builds the lists of dangerous and well-known sites; needs the WebKit build), `youtube-fields.py` (writes the names of YouTube's ad fields), `trim-link-cache.py` (deletes what the linker's cache no longer needs; every WebKit build runs it). |
+| `scripts/` | `build-webkit.ps1` (builds WebKit from source), `build-pdf.ps1` (builds the PDF viewer and puts it next to the engine; `package.ps1` runs it, and `pdf-licences.py` for its licences), `package.ps1` (builds the zip), `update-key.ps1` and `sign-update.ps1` (the update signing key and signed release files), `revoked-list.py` (builds the list of revoked certificates; needs Python with `cryptography` and `numpy`), `site-lists.py` (builds the lists of dangerous and well-known sites; needs the WebKit build), `youtube-fields.py` (writes the names of YouTube's ad fields), `trim-link-cache.py` (deletes what the linker's cache no longer needs; every WebKit build runs it). |
 | `data/` | `crisp-youtube.bin`, the names of YouTube's ad fields. |
 | `trial/` | The engine trial harness, rerun on every build as proof. |
 | `docs/` | `security-review.md` (the brief for someone who wants to look for holes in Crisp) and measurements in `perf/`. |
@@ -524,6 +526,13 @@ is not treated as the site it says it is from (no cookies, no passwords), and no
 internet until you click a link. Anyone can write such a file and put any address in it, so one that comes from a
 website is downloaded instead of shown.
 
+PDF files open in the tab: links to them, files on your PC, and PDFs inside a page. The bar at the top has the page number, zoom, "Fit width",
+"Rotate" and "Download". Ctrl+plus, Ctrl+minus and Ctrl+0 zoom, Ctrl+F searches all pages, and text can be selected and copied. Ctrl+S and
+"Download" save the file exactly as the site sent it. Ctrl+P prints the PDF's own pages. A protected PDF asks for its password, which goes nowhere
+but to the reader in that tab. Links work and go through the same checks as any other link. Programs inside a PDF never run, and a PDF contacts
+nobody by itself. A site that sends a PDF as a download still gets a download. Not yet: filling in forms (filled-in ones are
+shown), signing, notes, and showing a PDF before all of it has arrived. PDFs that name a font without bringing it get the closest one Windows has.
+
 Bookmarks: Ctrl+D (or "Bookmark this page..." in the Menu) asks for a name and a folder: pick one you
 have, type a new one (`Shops / Shoes` for a folder in a folder) or leave it empty. On a page you bookmarked already it changes that bookmark.
 The Bookmarks window (Ctrl+Shift+O) searches, opens, changes and deletes them. "Import..." reads the
@@ -767,7 +776,7 @@ Security checks (the results feed the "Security status" table above):
   CPU limit (15% unless you pass `-Cpu`; `-Cpus 4-11` picks the logical processors, and
   `-NormalPriority` helps when other programs are busy: at low priority the checks then fail for want of processor time). They are muted through
   Windows' volume mixer, which remembers that for the copy tested. `clipboard-shell.ps1` still uses your clipboard.
-- `trial\check-all.ps1` runs all of these that way (55 runs in four lanes side by side, about 8
+- `trial\check-all.ps1` runs all of these that way (58 runs in four lanes side by side, about 11
   minutes), then the speed test, and lists what failed.
 - `trial\file-shell.ps1`: opens local pages from a folder only your account may open (script,
   picture, style sheet, a 5 MB script, odd file names, video), a missing file, a folder, and a
@@ -816,6 +825,8 @@ Security checks (the results feed the "Security status" table above):
   a page may be empty in one and filled in the other), a page that prints itself, a tab that is redrawn while it
   prints, the dark theme, and the print window.
   It prints to Windows' "Microsoft Print to PDF" into a file, never to a real printer, and needs the same test build.
+- `trial\pdf-shell.ps1`: PDF files in a tab (54 checks in three parts, `-Part view`, `paper` and `harm`): zoom, turning, words, find, links, passwords,
+  saving, PDFs inside a page, 100 and 500 pages, printing into a file, and 11 files made to do harm. It makes all its PDFs itself and needs the same test build.
 - `trial\save-shell.ps1`: saving pages and opening saved ones (21 checks, about 55 seconds): the saved file must look the
   same pixel for pixel and ask the site for nothing, a file written the way Chromium browsers write them must be complete, and a file made to do harm must not run a script or
   contact anyone, though the same page as a plain HTML file sends 17 kinds of requests.
@@ -1221,6 +1232,15 @@ files are read in the page process: WAV by us, the rest by Media Foundation from
 put into a WebM file first. A video that a page sends through Web Audio keeps playing at volume 0, as its clock, while the page reads
 its samples from the same memory; for a video from another site without permission it reads silence.
 
+0064 shows PDF files. WebKit has a path for Mozilla's PDF.js, which is off on Windows; the patch switches the path on and puts Crisp's own viewer
+there instead (`crates/crisp-pdf`). For the viewer's address the engine hands out 5 files of ours and 17 fonts of Windows by name, and
+nothing else. The patch also lets `crisp.exe` ask the viewer to zoom and to put its pages on paper one by one. A page with a PDF in a frame now gets its
+load event, and the rules a site sends with a PDF no longer leave the viewer empty.
+
+0065 gives graphics memory back. What scrolled out of a page was deleted but not handed back until a window's pictures were swapped, and that never
+happens with the offscreen drawing of 0042. After 80 screens of an ordinary long page the GPU process had grown from 362 to 1,060 MB and stayed there; now it ends
+at 364 MB.
+
 Requirements: Visual Studio 2026 with "Desktop development with C++" (includes vcpkg), LLVM
 (clang-cl), CMake, Ninja, Strawberry Perl, Ruby, gperf (GnuWin32), Python 3.11, Git, and Windows
 Developer Mode. About 25 GB of disk.
@@ -1230,6 +1250,8 @@ git init third_party/WebKit
 git -C third_party/WebKit fetch --depth 1 https://github.com/WebKit/WebKit.git 3e4efe55b6c040253b91c68fe58c24a86f772aea
 git -C third_party/WebKit checkout FETCH_HEAD
 powershell -File scripts\build-webkit.ps1        # uses 8 threads at below-normal priority
+rustup target add wasm32-unknown-unknown         # once, for the PDF viewer
+powershell -File scripts\build-pdf.ps1           # builds the PDF viewer and puts it next to the engine
 powershell -File trial\smoke-minibrowser.ps1 -NoCompositing   # opens a page, screenshots it
 ```
 
@@ -1262,7 +1284,7 @@ python scripts\webkit-update.py fetch     # downloads the newest commit
 python scripts\webkit-update.py fit       # merges the patches inside git's database; nothing on disk changes
 python scripts\webkit-update.py switch    # moves the source, keeps a copy of the built programs
 powershell -File scripts\build-webkit.ps1 -AsIs
-powershell -File trial\check-all.ps1      # every browser check, off the screen, about 8 minutes
+powershell -File trial\check-all.ps1      # every browser check, off the screen, about 11 minutes
 python scripts\webkit-update.py finish    # writes the patches for the new commit and proves them
 ```
 
@@ -1345,7 +1367,7 @@ Each stage ends with measured pass marks, checked by crisp-guard and the trial h
    (Brave is about 1.1 times as fast on Speedometer in 0.27.0, 2.5 times in 0.19.0).
 6. **De-Google over time:** zero Google contact from day one. Google-written libraries still
    inside (ANGLE for GPU graphics; libwebp, brotli, woff2, highway and libjxl for image, font
-   and compression formats) get replaced by Crisp Tech libraries one at a time, with the count
+   and compression formats; skrifa and read-fonts for the fonts in PDF files) get replaced by Crisp Tech libraries one at a time, with the count
    shown on the dashboard.
 
 ## License

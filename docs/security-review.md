@@ -10,10 +10,10 @@ Found something? Report it privately: [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| Version | [0.30.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.30.0), tag `v0.30.0` |
-| Zip | `crisp-0.30.0-win64.zip`, SHA-256 `666026b96f6a53a21cc2297048de24d9f62f1e77f3993216518ea7421f539687` |
-| Engine | WebKit commit `3e4efe55b6c040253b91c68fe58c24a86f772aea` (2026-12-28) with the 63 patches in `patches/webkit/` |
-| Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates |
+| Version | [0.31.0](https://github.com/crisptech/crisp-browser/releases/tag/v0.31.0), tag `v0.31.0` |
+| Zip | `crisp-0.31.0-win64.zip`, SHA-256 `da2ab7458d4effaa9c0016830b0ae9d7e0aedc0e47221c4ee06851732c316074` |
+| Engine | WebKit commit `3e4efe55b6c040253b91c68fe58c24a86f772aea` (2026-12-28) with the 65 patches in `patches/webkit/` |
+| Our own code | `crates/crisp-shell` (the browser, `crisp.exe`), `crates/crisp-guard` (the monitor), `crates/crisp-block` (filters): Rust, no third-party crates. `crates/crisp-pdf` (the PDF viewer) stands on hayro and 66 more crates, and runs inside the page's sandbox only |
 | System | 64-bit Windows. Tested on Windows 11 Pro, build 26200, only |
 
 If you have time for one thing, take part 1, and in it the handles that processes pass to each other.
@@ -114,7 +114,7 @@ page, a local HTML file).
 
 **Tests**
 
-| Test | Result with 0.30.0 |
+| Test | Result with 0.31.0 |
 |---|---|
 | `trial\probe-shell.ps1` | page process: 7 of 7 blocked |
 | `trial\probe-shell.ps1 -Process gpu` | 7 of 7 blocked |
@@ -191,6 +191,7 @@ page, a local HTML file).
 - A download goes only into the file the browser process made for it. An upload has only the files
   the user picked, for the page process they were picked for.
 - A saved page (`.mhtml`) runs no scripts and contacts nobody.
+- A PDF runs nothing and contacts nobody. A file that is made to do harm can at worst stop its own viewer.
 
 **Where**
 
@@ -202,18 +203,35 @@ page, a local HTML file).
 | Downloads | 0028 | `UIProcess/Downloads/DownloadProxy.cpp`, `crates/crisp-shell/src/downloads.rs`, `filename.rs` |
 | Uploads | 0029 | `sharePickedFiles` in `NetworkProcessProxy.cpp`, `platform/win/PickedFiles.cpp` in `Source/WebCore`, `crates/crisp-shell/src/upload.rs` |
 | Saved pages | 0040 | `loader/DocumentLoader.cpp` and `loader/archive/mhtml/MHTMLParser.cpp` in `Source/WebCore` |
+| PDF files | 0064 | `loader/win/PDFViewerFilesWin.cpp` and `html/PDFJSDocument.cpp` in `Source/WebCore`, `crates/crisp-pdf`, `crates/crisp-shell/src/pdf.rs` |
 
 **Tests**
 
-| Test | Result with 0.30.0 |
+| Test | Result with 0.31.0 |
 |---|---|
 | `trial\file-shell.ps1` | 6 of 6 |
 | `trial\file-shell.ps1 -Part ask` (needs the test hooks, see below) | 8 of 8 (0.23.3: 7) |
 | `trial\downloads-shell.ps1` | 29 of 29 |
 | `trial\upload-shell.ps1` | 26 of 26 |
 | `trial\save-shell.ps1` | 21 of 21 |
+| `trial\pdf-shell.ps1 -Part harm` (11 files made to do harm) | 14 of 14 |
 
 The second one asks the browser process for a private file in the name of every page process, before, while and after a tab shows a local file.
+
+**What a hostile PDF can reach**
+
+A page process that gets a PDF makes a document for it with one frame inside, `webkit-pdfjs-viewer://pdf/viewer.html`. The address is WebKit's own; nothing of PDF.js is built in.
+Only that frame may go there (`PolicyChecker.cpp`), and for that address the engine answers with 5 files of ours and 17 named fonts of Windows, whatever
+the rest of the address says.
+
+1. The file is read by Rust code compiled to WebAssembly, in a worker of that frame. Its memory is its own, at most 1 GB, and it can call two functions of ours:
+   the size and the bytes of one of the 17 fonts, by number.
+2. What comes out is pixels, words with their places, and links. Words go into the page as text, never as HTML. Links go out only to `http`, `https` and
+   `mailto` addresses and only after a click; they then pass the same checks as any link (part 5).
+3. A reader that takes too long (30 seconds to open, 10 for a page, 5 for its words) or runs out of memory is ended and a new one started. The page that did it is marked as not
+   shown.
+4. The viewer's own rules (Content Security Policy) allow no address but its own files. It takes one file, and only from the engine.
+5. A hole in all of that would leave the attacker in a page process, with what part 1 says about those.
 
 **Known gaps**
 
@@ -226,6 +244,8 @@ The second one asks the browser process for a private file in the name of every 
 - Names Windows reads in more than one way (device names, `\\?\`, streams, short names) against
   `isLocalPathInside` and `filename.rs`.
 - MHTML files that are cut off, nested or lie about their parts, against the parser.
+- New in 0.31.0: can a page get at the PDF's frame, load the viewer's address itself, or make the viewer take a second file?
+- WebAssembly keeps a reading mistake inside the reader's own memory. What could a file that controls the reader send to `viewer.js`?
 
 ## 3. Saved passwords
 
@@ -254,7 +274,7 @@ The second one asks the browser process for a private file in the name of every 
 
 **Tests**
 
-| Test | Result with 0.30.0 |
+| Test | Result with 0.31.0 |
 |---|---|
 | `trial\passwords-shell.ps1` | 31 of 31 |
 | `trial\import-shell.ps1` (with a stand-in for Windows' answer, in the test build only) | 25 of 25 |
@@ -306,7 +326,7 @@ two sites that keep replacing each other while "Fill in" is pressed for 20 secon
 
 **Tests**
 
-| Test | Result with 0.30.0 |
+| Test | Result with 0.31.0 |
 |---|---|
 | `trial\update-shell.ps1` | 17 of 17 |
 | `trial\package-shell.ps1` | 9 of 9 |
@@ -337,7 +357,7 @@ The names of ad fields change text on youtube.com and youtube-nocookie.com only,
 
 **Tests**
 
-| Test | Result with 0.30.0 |
+| Test | Result with 0.31.0 |
 |---|---|
 | `trial\revoked-shell.ps1` | 8 of 8 |
 | `trial\sites-shell.ps1` | 42 of 42 |
